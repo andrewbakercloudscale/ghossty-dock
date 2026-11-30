@@ -16345,6 +16345,23 @@ index 3129acf..b3fde99 100644
          return result
      }
  }
+diff --git a/src/App.zig b/src/App.zig
+index 33c8318..890a23d 100644
+--- a/src/App.zig
++++ b/src/App.zig
+@@ -568,7 +568,11 @@ pub const Message = union(enum) {
+ /// Mailbox is the way that other threads send the app thread messages.
+ pub const Mailbox = struct {
+     /// The type used for sending messages to the app thread.
+-    pub const Queue = BlockingQueue(Message, 64);
++    /// Ghostty Dock: 1024, not 64. Every tab's io and renderer threads
++    /// share this one queue and only the app thread empties it, so 17
++    /// sessions restored at once (each redrawing, retitling, reporting its
++    /// folder) filled 64 while the app thread was busy making their tabs.
++    pub const Queue = BlockingQueue(Message, 1024);
+ 
+     rt_app: *apprt.App,
+     mailbox: *Queue,
 diff --git a/src/Surface.zig b/src/Surface.zig
 index 4d66622..0656fd9 100644
 --- a/src/Surface.zig
@@ -16421,7 +16438,7 @@ index 278ffd7..6eafb4c 100644
  /// Modifies the color used for bold text in the terminal.
  ///
 diff --git a/src/renderer/generic.zig b/src/renderer/generic.zig
-index ff632f6..cce1de4 100644
+index ff632f6..4427ccc 100644
 --- a/src/renderer/generic.zig
 +++ b/src/renderer/generic.zig
 @@ -1062,6 +1062,56 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
@@ -16481,3 +16498,93 @@ index ff632f6..cce1de4 100644
          }
  
          /// Set the new font grid.
+@@ -1728,13 +1778,18 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+             // If our health value hasn't changed, then we do nothing. We don't
+             // do a cmpxchg here because strict atomicity isn't important.
+             if (self.health.load(.seq_cst) != health) {
+-                self.health.store(health, .seq_cst);
+-
+-                // Our health value changed, so we notify the surface so that it
+-                // can do something about it.
+-                _ = self.surface_mailbox.push(.{
++                // Ghostty Dock: never wait for room in the app mailbox here.
++                // The frame's semaphore is only released below, the renderer
++                // thread waits on it (holding the draw mutex), and the app
++                // thread can be waiting on the renderer: a forever push made
++                // that a deadlock whenever the app mailbox was full. If there
++                // is no room the health is left unchanged, so the next
++                // completed frame tries again.
++                if (self.surface_mailbox.push(.{
+                     .renderer_health = health,
+-                }, .{ .forever = {} });
++                }, .{ .instant = {} }) > 0) {
++                    self.health.store(health, .seq_cst);
++                }
+             }
+ 
+             // Always release our semaphore
+diff --git a/src/termio/mailbox.zig b/src/termio/mailbox.zig
+index 2725d02..17037c0 100644
+--- a/src/termio/mailbox.zig
++++ b/src/termio/mailbox.zig
+@@ -1,4 +1,5 @@
+ const std = @import("std");
++const builtin = @import("builtin");
+ const Allocator = std.mem.Allocator;
+ const xev = @import("../global.zig").xev;
+ const renderer = @import("../renderer.zig");
+@@ -89,11 +90,54 @@ pub const Mailbox = union(enum) {
+                 // here.
+                 if (mutex) |m| m.unlock();
+                 defer if (mutex) |m| m.lock();
++
++                // Ghostty Dock: the app (main) thread never waits forever.
++                // It is the only thread that empties the app mailbox, and
++                // this queue's reader (the io thread) can itself be waiting
++                // for room in the app mailbox (child exited, password input),
++                // so a forever wait here froze the whole app for good: seen
++                // when 17 restored sessions filled the app mailbox while the
++                // tabs were still being made, and a focus change then sent
++                // `.focused` to a full queue. Bounded, then dropped and
++                // logged: a lost message beats a frozen app.
++                if (onAppThread()) {
++                    if (mb.queue.push(msg, .{ .ns = app_thread_wait_ns }) == 0) {
++                        log.warn("io mailbox full for {d}ms on the app thread, dropping {s}", .{
++                            app_thread_wait_ns / std.time.ns_per_ms,
++                            @tagName(msg),
++                        });
++                        freeDropped(msg);
++                    }
++                    break :send;
++                }
++
+                 _ = mb.queue.push(msg, .{ .forever = {} });
+             },
+         }
+     }
+ 
++    /// How long the app thread waits for room before dropping a message.
++    const app_thread_wait_ns: u64 = 1500 * std.time.ns_per_ms;
++
++    fn onAppThread() bool {
++        if (comptime !builtin.target.os.tag.isDarwin()) return false;
++        return pthread_main_np() != 0;
++    }
++
++    extern "c" fn pthread_main_np() c_int;
++
++    /// Free what a dropped message owns, as the io thread would have.
++    fn freeDropped(msg: termio.Message) void {
++        switch (msg) {
++            .write_alloc => |v| v.alloc.free(v.data),
++            .change_config => |c| {
++                c.ptr.deinit();
++                c.alloc.destroy(c.ptr);
++            },
++            else => {},
++        }
++    }
++
+     /// Notify that there are new messages. This may be a noop depending
+     /// on the writer type.
+     pub fn notify(self: *Mailbox) void {
