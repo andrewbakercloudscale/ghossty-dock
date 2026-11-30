@@ -213,6 +213,17 @@ reports each session's status.
   ![Find Agents: 647 ready-made agents to search, tick and install](docs/agent-find.png)
 
   New to agents? See [Agents: getting started](#agents-getting-started).
+- **Usage (⌘⇧I)**: a pane at the right of the terminal with four tabs.
+  *Session*: what it has spent, its context against the window with the
+  compaction limit, charts of context and cost per turn (hover for a turn),
+  and what stands out (growth per turn, turns until it compacts, costly
+  turns, cache misses). *Turns*: every reply, newest first, costly ones and
+  cache misses coloured. *Spend*: the last 30 days by day and model, today by
+  hour against a typical day, by project and by model. *This Mac*: memory by
+  Claude, the app and the holders, each session's share, parked sessions,
+  your plan and Claude Burst's state. Read from Claude Code's transcripts
+  (the first 30-day read takes a few seconds, then only what is new); Claude
+  Burst adds the context breakdown and compaction limit when it runs here.
 - **Daily Recap (⌘⇧Y or the 📅 button)**: what the day's sessions did. Tiles
   for spend, how long Claude worked, prompts, sessions, files changed and
   commits, then one card per repo (sessions in its subfolders and worktrees
