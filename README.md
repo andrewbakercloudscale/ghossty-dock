@@ -213,7 +213,9 @@ reports each session's status.
   ![Find Agents: 647 ready-made agents to search, tick and install](docs/agent-find.png)
 
   New to agents? See [Agents: getting started](#agents-getting-started).
-- **Usage (⌘⇧I)**: a pane at the right of the terminal with four tabs.
+- **Usage (⌘⇧I, or Settings → Sidebar)**: a pane at the right of each Claude
+  session (shell tabs hide it; ⌘⇧I on one shows it there too), which » folds
+  to a slim strip of cost, context and $/hour. Four tabs.
   *Session*: what it has spent, its context against the window with the
   compaction limit, charts of context and cost per turn (hover for a turn),
   and what stands out (growth per turn, turns until it compacts, costly

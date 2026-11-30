@@ -8968,10 +8968,10 @@ index 0000000..764cc07
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..3b8c27d
+index 0000000..6b77b5f
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2363 @@
+@@ -0,0 +1,2364 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -9762,7 +9762,8 @@ index 0000000..3b8c27d
 +        runInTab(Self.costPanelSetup)
 +    }
 +
-+    func removeCostPanel() {
++    func removeCostPanel(ask: Bool = true) {
++        guard ask else { runInTab(Self.costPanelRemove); return }
 +        let alert = NSAlert()
 +        alert.messageText = "Remove the cost usage panel?"
 +        alert.informativeText = """
@@ -11337,7 +11338,7 @@ index 0000000..3b8c27d
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 0000000..9e58080
+index 0000000..a87e0f1
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
 @@ -0,0 +1,513 @@
@@ -11457,6 +11458,8 @@ index 0000000..9e58080
 +    @State private var keepAwake = DockAwake.enabled
 +    @AppStorage(DockSettings.holdSessionsKey) private var holdSessions = true
 +    @AppStorage(DockSettings.optimiseMemoryKey) private var optimiseMemory = DockSettings.smallMac
++    @ObservedObject private var usage = DockUsageModel.shared
++    private var usageOpen: Binding<Bool> { Binding(get: { usage.open }, set: { usage.open = $0 }) }
 +    @AppStorage(DockSettings.themeKey) private var theme = ""
 +    @AppStorage(DockSettings.groupingKey) private var grouping = DockSettings.Grouping.none
 +    @AppStorage(DockSettings.showCostKey) private var showCost = true
@@ -11524,10 +11527,8 @@ index 0000000..9e58080
 +                    .font(.callout)
 +            }
 +            Section("Usage") {
-+                LabeledContent("Usage pane") {
-+                    Button("Show or Hide") { DockUsageModel.toggle() }
-+                }
-+                Text("⌘⇧I shows the session's cost, context and turns with charts, the last 30 days' spend by day, project and model, and this Mac's memory, beside the terminal. Read from Claude Code's transcripts; Claude Burst adds the context breakdown and compaction limit when it runs here.")
++                Toggle("Show the Usage pane", isOn: usageOpen)
++                Text("Beside each Claude session (⌘⇧I): its cost, context and turns with charts, the last 30 days' spend by day, project and model, and this Mac's memory. Shell tabs hide it; ⌘⇧I on one shows it there too. » folds it to a slim strip. Read from Claude Code's transcripts; Claude Burst adds the context breakdown and compaction limit when it runs here.")
 +                    .font(.callout)
 +            }
 +            Section("Cost usage panel") {
@@ -15488,10 +15489,10 @@ index 0000000..b36d7d9
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageModel.swift b/macos/Sources/Features/Dock/DockUsageModel.swift
 new file mode 100644
-index 0000000..86407e6
+index 0000000..40f72ea
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageModel.swift
-@@ -0,0 +1,253 @@
+@@ -0,0 +1,305 @@
 +import AppKit
 +import Combine
 +import Darwin
@@ -15506,6 +15507,8 @@ index 0000000..86407e6
 +    static let openKey = "dock.usage.open"
 +    static let tabKey = "dock.usage.tab"
 +    static let widthKey = "dock.usage.width"
++    static let collapsedKey = "dock.usage.collapsed"
++    static let askedOldPanelKey = "dock.usage.askedOldPanel"
 +
 +    enum Tab: String, CaseIterable {
 +        case session, turns, spend, mac
@@ -15519,7 +15522,21 @@ index 0000000..86407e6
 +        }
 +    }
 +
-+    @Published var open: Bool { didSet { UserDefaults.standard.set(open, forKey: Self.openKey); schedule() } }
++    @Published var open: Bool {
++        didSet {
++            UserDefaults.standard.set(open, forKey: Self.openKey)
++            if !open { shellToo = false }
++            schedule()
++            if open && !oldValue { offerOldPanelRemoval() }
++        }
++    }
++    /// Folded to a slim rail of the main figures.
++    @Published var collapsed: Bool {
++        didSet { UserDefaults.standard.set(collapsed, forKey: Self.collapsedKey); refreshNow() }
++    }
++    /// Shown beside shell tabs too: asked for with ⌘⇧I on one. Otherwise
++    /// the pane shows only beside Claude sessions.
++    @Published var shellToo = false
 +    @Published var tab: Tab { didSet { UserDefaults.standard.set(tab.rawValue, forKey: Self.tabKey); refreshNow() } }
 +
 +    /// Session id to its turns.
@@ -15574,12 +15591,48 @@ index 0000000..86407e6
 +
 +    private init() {
 +        open = UserDefaults.standard.bool(forKey: Self.openKey)
++        collapsed = UserDefaults.standard.bool(forKey: Self.collapsedKey)
 +        tab = Tab(rawValue: UserDefaults.standard.string(forKey: Self.tabKey) ?? "") ?? .session
 +        schedule()
 +    }
 +
-+    /// ⌘⇧I.
-+    static func toggle() { shared.open.toggle() }
++    /// ⌘⇧I. On a shell tab it shows the pane there too, at Spend, or hides it.
++    static func toggle() {
++        let m = shared
++        let row = DockSessions.shared.rows.first(where: \.selected)
++        guard row != nil, row?.sessionId == nil else {
++            m.open.toggle()
++            return
++        }
++        if m.open && m.shellToo {
++            m.shellToo = false
++        } else {
++            m.shellToo = true
++            if m.tab == .session || m.tab == .turns { m.tab = .spend }
++            m.collapsed = false
++            m.open = true
++        }
++    }
++
++    /// The first time the pane opens with the old text panel installed:
++    /// offers to remove it, once.
++    private func offerOldPanelRemoval() {
++        guard DockSessions.costPanelInstalled, !UserDefaults.standard.bool(forKey: Self.askedOldPanelKey) else { return }
++        UserDefaults.standard.set(true, forKey: Self.askedOldPanelKey)
++        DispatchQueue.main.async {
++            let alert = NSAlert()
++            alert.messageText = "Remove the old usage panel?"
++            alert.informativeText = """
++                The Usage pane shows what the old text panel beside Claude did, with charts. \
++                Removing the old one runs its uninstaller in a new tab: it backs up each file it edits. \
++                You can also do it later in Settings → Sidebar → Cost usage panel.
++                """
++            alert.addButton(withTitle: "Remove the Old Panel")
++            alert.addButton(withTitle: "Keep Both")
++            guard alert.runModal() == .alertFirstButtonReturn else { return }
++            DockSessions.shared.removeCostPanel(ask: false)
++        }
++    }
 +
 +    /// A pane showing session `sid` came on screen (true) or went (false).
 +    func watch(_ sid: String?, _ on: Bool) {
@@ -15613,7 +15666,7 @@ index 0000000..86407e6
 +            sessions.rows.contains { $0.sessionId == sid && $0.controller?.window?.occlusionState.contains(.visible) == true }
 +        }
 +        let files = sids.compactMap { sid in sessions.transcriptURL(sid).map { (sid, $0) } }
-+        if tab == .session || tab == .turns {
++        if tab == .session || tab == .turns || collapsed {
 +            let worker = worker
 +            worker.queue.async {
 +                var got: [String: [DockTurn]] = [:]
@@ -15624,7 +15677,7 @@ index 0000000..86407e6
 +            }
 +        }
 +        if tick % 2 == 0 {
-+            if tab == .session || tab == .mac { fetchBurst(sids) }
++            if tab == .session || tab == .mac || collapsed { fetchBurst(sids) }
 +            if tab == .mac { readMac() }
 +        }
 +        if tab == .spend && tick % 12 == 0 { updateSpend() }
@@ -15747,10 +15800,10 @@ index 0000000..86407e6
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..06e6c45
+index 0000000..dff5ec7
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,713 @@
+@@ -0,0 +1,787 @@
 +import Charts
 +import SwiftUI
 +
@@ -15765,22 +15818,29 @@ index 0000000..06e6c45
 +    @AppStorage(DockSettings.themeKey) private var themeName = ""
 +    @State private var dragWidth: Double?
 +
-+    private var width: Double { dragWidth ?? savedWidth }
++    static let railWidth = 58.0
 +    private var row: DockSessions.Row? {
 +        sessions.rows.first { $0.controller.map(ObjectIdentifier.init) == ObjectIdentifier(owner) }
 +    }
++    /// Beside Claude sessions; beside a shell only when asked for there.
++    private var shown: Bool { model.open && (row?.sessionId != nil || model.shellToo) }
++    private var width: Double { model.collapsed ? Self.railWidth : (dragWidth ?? savedWidth) + 7 }
 +
 +    var body: some View {
 +        HStack(spacing: 0) {
-+            if model.open {
-+                DockBrowserHandle(width: width,
-+                                  onDrag: { dragWidth = max(320, min(900, $0)) },
-+                                  onEnd: { if let w = dragWidth { savedWidth = w }; dragWidth = nil })
-+                    .frame(width: 7)
++            if shown {
++                if !model.collapsed {
++                    DockBrowserHandle(width: dragWidth ?? savedWidth,
++                                      onDrag: { dragWidth = max(320, min(900, $0)) },
++                                      onEnd: { if let w = dragWidth { savedWidth = w }; dragWidth = nil })
++                        .frame(width: 7)
++                }
 +                // Only the tab in front draws its pane: every tab has one,
 +                // and the hidden ones redrawing charts would cost for nothing.
 +                if row?.selected != false {
-+                    DockUsagePane(row: row)
++                    Group {
++                        if model.collapsed { DockUsageRail(row: row) } else { DockUsagePane(row: row) }
++                    }
 +                        .onAppear { model.watch(row?.sessionId, true) }
 +                        .onDisappear { model.watch(row?.sessionId, false) }
 +                        .onChange(of: row?.sessionId) { [old = row?.sessionId] new in
@@ -15793,8 +15853,72 @@ index 0000000..06e6c45
 +                }
 +            }
 +        }
-+        .frame(width: model.open ? width : 0)
++        .frame(width: shown ? width : 0)
 +        .clipped()
++    }
++}
++
++/// The pane folded: the session's main figures in a slim strip.
++struct DockUsageRail: View {
++    let row: DockSessions.Row?
++    @ObservedObject private var model = DockUsageModel.shared
++    @ObservedObject private var sessions = DockSessions.shared
++
++    var body: some View {
++        let sid = row?.sessionId
++        let turns = sid.flatMap { model.turns[$0] } ?? []
++        let burst = sid.flatMap { model.burst[$0] }
++        let context = (burst?.context ?? 0) > 0 ? burst!.context : (turns.last?.context ?? sid.flatMap { sessions.contexts[$0] } ?? 0)
++        let window = DockUsage.window(model: turns.last?.model ?? "", seen: max(context, turns.map(\.context).max() ?? 0))
++        let limit = burst?.compactAt ?? 0
++        let cost = sid.flatMap { sessions.costs[$0] } ?? turns.reduce(0) { $0 + $1.cost }
++        let start = row?.started ?? turns.first?.date
++        let rate = start.map { cost / max(Date().timeIntervalSince($0) / 3600, 1.0 / 60) }
++        VStack(spacing: 10) {
++            Button { model.collapsed = false } label: { Image(systemName: "chevron.left.2") }
++                .buttonStyle(.borderless)
++                .help("Expand the Usage pane")
++            if sid != nil {
++                figure(money(cost), "spent", DockPalette.green)
++                GeometryReader { g in
++                    let h = g.size.height
++                    ZStack(alignment: .bottom) {
++                        RoundedRectangle(cornerRadius: 3).fill(UsageColor.free)
++                        RoundedRectangle(cornerRadius: 3)
++                            .fill(limit > 0 && context >= limit ? UsageColor.red : DockPalette.blue)
++                            .frame(height: h * min(1, Double(context) / Double(max(window, 1))))
++                        if limit > 0, limit < window {
++                            Rectangle().fill(UsageColor.red).frame(width: 18, height: 2)
++                                .offset(y: -h * Double(limit) / Double(window))
++                        }
++                    }
++                }
++                .frame(width: 12, height: 110)
++                .help("Context \(tokens(context)) of \(tokens(window))" + (limit > 0 ? ", compacts at \(tokens(limit))" : ""))
++                figure("\(Int((Double(context) / Double(max(window, 1)) * 100).rounded()))%", tokens(context), DockPalette.text)
++                if let rate { figure(money(rate), "an hour", DockPalette.text) }
++                if let last = turns.last { figure(money(last.cost), "last turn", DockPalette.text) }
++            } else {
++                figure(money(sessions.velocity.today), "today", DockPalette.green)
++                figure(money(sessions.velocity.nowPerHour), "an hour", DockPalette.text)
++            }
++            Spacer()
++        }
++        .padding(.top, 10)
++        .frame(maxWidth: .infinity)
++        .foregroundStyle(DockPalette.text)
++        .background(DockPalette.base)
++        .preferredColorScheme(DockPalette.scheme)
++        .contentShape(Rectangle())
++        .onTapGesture { model.collapsed = false }
++    }
++
++    private func figure(_ value: String, _ label: String, _ color: Color) -> some View {
++        VStack(spacing: 1) {
++            Text(value).font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(color)
++                .lineLimit(1).minimumScaleFactor(0.7)
++            Text(label).font(.system(size: 8.5)).foregroundStyle(DockPalette.grey).lineLimit(1).minimumScaleFactor(0.7)
++        }
 +    }
 +}
 +
@@ -15845,6 +15969,9 @@ index 0000000..06e6c45
 +                }
 +                .pickerStyle(.segmented)
 +                .labelsHidden()
++                Button { model.collapsed = true } label: { Image(systemName: "chevron.right.2") }
++                    .buttonStyle(.borderless)
++                    .help("Fold to a slim strip of the main figures")
 +                Button { model.open = false } label: { Image(systemName: "xmark") }
 +                    .buttonStyle(.borderless)
 +                    .help("Hide the Usage pane (⌘⇧I)")
