@@ -8968,10 +8968,10 @@ index 0000000..764cc07
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..bee0c9d
+index 0000000..3b8c27d
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2262 @@
+@@ -0,0 +1,2363 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -9033,6 +9033,8 @@ index 0000000..bee0c9d
 +        /// restart does) that has not said it is up yet: shown as Starting…
 +        /// under the session's own name, colour and place from the start.
 +        var starting = false
++        /// Parked to free memory: Claude ended, the tab kept; a key resumes it.
++        var parked = false
 +        weak var controller: TerminalController?
 +
 +        /// Its turn is over but it is waiting on a script it started.
@@ -9045,7 +9047,7 @@ index 0000000..bee0c9d
 +                && a.ask == b.ask && a.askSurface == b.askSurface
 +                && a.pinned == b.pinned && a.tag == b.tag && a.hatch == b.hatch && a.renamed == b.renamed
 +                && a.failed == b.failed && a.pid == b.pid && a.parent == b.parent && a.scripts == b.scripts
-+                && a.waitKind == b.waitKind && a.starting == b.starting
++                && a.waitKind == b.waitKind && a.starting == b.starting && a.parked == b.parked
 +        }
 +    }
 +
@@ -9108,7 +9110,19 @@ index 0000000..bee0c9d
 +    /// Row key to its folder's git branch, pull request and ports.
 +    @Published private(set) var workspaces: [String: DockWorkspace] = [:]
 +    private let workspaceMeter = DockWorkspaces()
++    /// Row key to the uncommitted files it and another session in its
++    /// folder have both edited.
++    @Published private(set) var clashes: [String: [String]] = [:]
++    private let editedFiles = DockEditedFiles()
++    /// Folder to its repo's top, on `costQueue`.
++    private var repoRoots: [String: String?] = [:]
 +    private var remoteTimer: Timer?
++    private var parkTimer: Timer?
++    /// Tabs whose session was parked, to the session and its name.
++    private var parkedTabs: [ObjectIdentifier: (sid: String, name: String, folder: String)] = [:]
++    /// When each session was last seen not idle, to time how long it has been.
++    private var busyAt: [String: Date] = [:]
++    static let parkMinutes = 30
 +    private var staleTimer: Timer?
 +    /// Sessions already resumed out of an ended login, once each.
 +    private var staleResumed: Set<String> = []
@@ -9381,6 +9395,7 @@ index 0000000..bee0c9d
 +        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.refreshCosts() }
 +        agentTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.refreshAgentsRunning() }
 +        // Every second, and only reads a transcript that has changed.
++        parkTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.parkIdle() }
 +        statusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.checkStatus() }
 +        remoteTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
 +            self?.refreshRemoteNames()
@@ -10131,10 +10146,15 @@ index 0000000..bee0c9d
 +        if DockSettings.showWorkspace {
 +            for r in rows where !r.detail.isEmpty { folders[r.key] = (r.detail, r.pid) }
 +        }
++        let shared = sharedFolders()
 +        costQueue.async { [weak self] in
 +            guard let self else { return }
 +            let spaces = self.workspaceMeter.gather(folders)
-+            DispatchQueue.main.async { if spaces != self.workspaces { self.workspaces = spaces } }
++            let clashes = self.findClashes(shared)
++            DispatchQueue.main.async {
++                if spaces != self.workspaces { self.workspaces = spaces }
++                if clashes != self.clashes { self.clashes = clashes }
++            }
 +            if !self.costLoaded {
 +                self.costLoaded = true
 +                self.costMeter.load(from: self.costCache)
@@ -10295,13 +10315,18 @@ index 0000000..bee0c9d
 +            let resuming = best == nil && !failed
 +                && Date().timeIntervalSince(firstSeen[id] ?? Date()) < Self.startingSecs
 +                ? DockSurfaceRetry.resumedSession(focused?.startConfig?.command) : nil
++            // Parked: its session ended to free memory, the tab waiting on
++            // a key to resume it. Still that session's row.
++            if best != nil { parkedTabs[id] = nil }
++            let parked = best == nil ? parkedTabs[id] : nil
 +            let pwd = focused?.pwd
 +                ?? (failed || resuming != nil ? focused?.startConfig?.workingDirectory : nil) ?? ""
 +            let name = best?.name.isEmpty == false ? best!.name
++                : parked != nil ? parked!.name
 +                : resuming != nil ? Self.folderName(pwd)
 +                : !title.isEmpty ? title
 +                : Self.folderName(pwd)
-+            let key = best?.sid ?? resuming ?? "dir:" + pwd
++            let key = best?.sid ?? parked?.sid ?? resuming ?? "dir:" + pwd
 +            // A session being restarted keeps its place: its old tab turns
 +            // into a shell for a moment before closing, and handing the
 +            // place to that shell sent the new tab to the bottom.
@@ -10318,7 +10343,7 @@ index 0000000..bee0c9d
 +            }
 +            tabKeys[id] = TabKey(key: key, folder: folder, controller: controller)
 +            let m = meta[key]
-+            var status = best?.status ?? .shell
++            var status = best?.status ?? (parked != nil ? .idle : .shell)
 +            // Claude's own count of what it is waiting on, when it shows one:
 +            // background agents are not shell children, so the process count
 +            // misses them.
@@ -10342,7 +10367,7 @@ index 0000000..bee0c9d
 +                             selected: selected,
 +                             sessionId: best?.sid,
 +                             started: best?.sid.flatMap(started),
-+                             project: best?.project,
++                             project: best?.project ?? parked?.folder,
 +                             prompt: best?.status == .waiting ? best?.prompt : nil,
 +                             ask: best?.status == .waiting ? best?.ask : nil,
 +                             askSurface: best?.status == .waiting ? best?.key : nil,
@@ -10356,11 +10381,13 @@ index 0000000..bee0c9d
 +                             scripts: background?.count ?? ((status == .idle || status == .unread) ? best?.pid.map(DockScripts.count) ?? 0 : 0),
 +                             waitKind: background?.kind ?? "script",
 +                             starting: resuming != nil,
++                             parked: parked != nil,
 +                             controller: controller))
 +        }
 +        order.removeAll { id in !built.contains { $0.id == id } }
 +        tabKeys = tabKeys.filter { id, _ in built.contains { $0.id == id } }
 +        firstSeen = firstSeen.filter { id, _ in built.contains { $0.id == id } }
++        parkedTabs = parkedTabs.filter { id, _ in built.contains { $0.id == id } }
 +        // Tab order: windows in the order first seen, tabs as in each window.
 +        func place(_ r: Row) -> (Int, Int) {
 +            guard let w = r.controller?.window else { return (0, 0) }
@@ -10512,9 +10539,82 @@ index 0000000..bee0c9d
 +
 +    /// Another session's row started in the same folder: both can edit the
 +    /// same files. Nil when it is the only one.
-+    func sharesFolder(_ row: Row) -> Row? {
-+        guard row.sessionId != nil, let folder = row.project else { return nil }
-+        return rows.first { $0.id != row.id && $0.sessionId != nil && $0.project == folder }
++    /// Optimise for Memory Use: ends the claude of each session idle for
++    /// `parkMinutes`, not selected, with nothing of its own running and
++    /// nothing unread, keeping the tab. Its holder shows it is parked and
++    /// resumes the session on the first key.
++    private func parkIdle() {
++        let now = Date()
++        for r in rows {
++            guard let sid = r.sessionId else { continue }
++            if r.status != .idle || r.selected || r.scripts > 0 || withAgents.contains(sid) || busyAt[sid] == nil {
++                busyAt[sid] = now
++            }
++        }
++        busyAt = busyAt.filter { sid, _ in rows.contains { $0.sessionId == sid } || parkedTabs.values.contains { $0.sid == sid } }
++        guard DockSettings.optimiseMemory, DockSettings.holdSessions,
++              FileManager.default.isExecutableFile(atPath: DockHold.binary) else { return }
++        for r in rows {
++            guard let sid = r.sessionId, !r.parked, !r.starting, r.parent == nil,
++                  let since = busyAt[sid], now.timeIntervalSince(since) >= Double(Self.parkMinutes * 60),
++                  !restarting.contains(sid), !undocking.contains(sid),
++                  let controller = r.controller, Array(controller.surfaceTree).count == 1,
++                  let holder = holders(r).first else { continue }
++            let folder = r.project ?? r.detail
++            let flags = savedFlags(sid)
++            let command = "cd \(DockHold.quote(folder)) && " + DockAwake.command("claude --resume \(sid) \(DockBypass.flags(flags))")
++            DockLog.sessions.notice("park \(r.name, privacy: .public) (\(sid, privacy: .public)): idle \(Self.parkMinutes) min")
++            parkedTabs[r.id] = (sid, r.name, folder)
++            busyAt[sid] = now
++            _ = DockProcess.launch(DockHold.binary, ["park", holder, command], log: DockLog.sessions)
++        }
++    }
++
++    /// What session `sid` was started with besides its id, from the restart record.
++    private func savedFlags(_ sid: String) -> String {
++        let saved = (try? String(contentsOf: stateDir.appendingPathComponent("open-sessions.tsv"), encoding: .utf8)) ?? ""
++        for line in saved.split(separator: "\n") {
++            let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
++            if f.count >= 2, f[1] == sid { return f.count > 2 ? f[2] : "" }
++        }
++        return ""
++    }
++
++    /// Only once both have edited a file not yet committed: sessions there
++    /// on purpose, each on its own files, are not flagged.
++    func sharesFolder(_ row: Row) -> (other: Row, files: [String])? {
++        guard row.sessionId != nil, let folder = row.project, let files = clashes[row.key],
++              let other = rows.first(where: { $0.id != row.id && $0.sessionId != nil && $0.project == folder })
++        else { return nil }
++        return (other, files)
++    }
++
++    /// Rows whose session shares its folder with another's, by folder.
++    private func sharedFolders() -> [String: [(key: String, transcript: URL)]] {
++        var byFolder: [String: [(key: String, transcript: URL)]] = [:]
++        for r in rows {
++            guard let sid = r.sessionId, let folder = r.project, let url = transcript(sid) else { continue }
++            byFolder[folder, default: []].append((r.key, url))
++        }
++        return byFolder.filter { $0.value.count > 1 }
++    }
++
++    /// On `costQueue`.
++    private func findClashes(_ shared: [String: [(key: String, transcript: URL)]]) -> [String: [String]] {
++        var groups: [(keys: [String], root: String, dirty: [String])] = []
++        var edited: [String: Set<String>] = [:]
++        for (folder, members) in shared {
++            if repoRoots[folder] == nil { repoRoots[folder] = .some(Self.repoRoot(folder)) }
++            guard let root = repoRoots[folder] ?? nil,
++                  let status = DockWorkspace.run("git", ["status", "--porcelain=v1", "-z", "--untracked-files=all"], in: root)
++            else { continue }
++            let dirty = DockClash.dirtyPaths(status)
++            guard !dirty.isEmpty else { continue }
++            for m in members { edited[m.key] = editedFiles.files(session: m.transcript) }
++            groups.append((members.map(\.key), (root as NSString).standardizingPath, dirty))
++        }
++        editedFiles.prune(keeping: Set(shared.values.flatMap { $0.map(\.transcript) }))
++        return DockClash.clashes(groups: groups, edited: edited)
 +    }
 +
 +    /// The git repo `folder` is in, if any: its top level.
@@ -10838,6 +10938,7 @@ index 0000000..bee0c9d
 +        var gone: [Closed] = []
 +        for (id, row) in lastRows where !present.contains(id) {
 +            guard let sid = row.sessionId, !undocking.contains(sid), !restarting.contains(sid),
++                  !parkedTabs.values.contains(where: { $0.sid == sid }),
 +                  !now.contains(where: { $0.sessionId == sid }) else { continue }
 +            closed.removeAll { $0.sessionId == sid }
 +            var c = Closed(sessionId: sid, name: row.name, folder: row.project ?? row.detail)
@@ -11236,10 +11337,10 @@ index 0000000..bee0c9d
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 0000000..10cfb04
+index 0000000..7030b1c
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,495 @@
+@@ -0,0 +1,506 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -11256,6 +11357,10 @@ index 0000000..10cfb04
 +    static let restoreSessionsKey = "dock.restoreSessions"
 +    static let remoteEverySessionKey = "dock.remoteEverySession"
 +    static let holdSessionsKey = "dock.holdSessions"
++    /// Park sessions idle a long while, to free their memory. On by
++    /// default on Macs with 8 GB or less.
++    static let optimiseMemoryKey = "dock.optimiseMemory"
++    static let smallMac = ProcessInfo.processInfo.physicalMemory <= 8 << 30
 +    static let themeKey = "dock.theme"
 +    static let groupingKey = "dock.grouping"
 +    static let manualOrderKey = "dock.manualOrder"
@@ -11291,6 +11396,7 @@ index 0000000..10cfb04
 +            dockBadgeKey: true,
 +            restoreSessionsKey: true,
 +            holdSessionsKey: true,
++            optimiseMemoryKey: smallMac,
 +            groupingKey: Grouping.none.rawValue,
 +            showCostKey: true,
 +            showImagesKey: true,
@@ -11330,6 +11436,7 @@ index 0000000..10cfb04
 +    static var restoreSessions: Bool { UserDefaults.standard.bool(forKey: restoreSessionsKey) }
 +    static var remoteEverySession: Bool { UserDefaults.standard.bool(forKey: remoteEverySessionKey) }
 +    static var holdSessions: Bool { UserDefaults.standard.bool(forKey: holdSessionsKey) }
++    static var optimiseMemory: Bool { UserDefaults.standard.bool(forKey: optimiseMemoryKey) }
 +    static var bellKeep: Int { max(10, UserDefaults.standard.integer(forKey: bellKeepKey)) }
 +    static var bellWaiting: Bool { UserDefaults.standard.bool(forKey: bellWaitingKey) }
 +    static var bellFinished: Bool { UserDefaults.standard.bool(forKey: bellFinishedKey) }
@@ -11349,6 +11456,7 @@ index 0000000..10cfb04
 +    @State private var skipPermissions = DockBypass.enabled
 +    @State private var keepAwake = DockAwake.enabled
 +    @AppStorage(DockSettings.holdSessionsKey) private var holdSessions = true
++    @AppStorage(DockSettings.optimiseMemoryKey) private var optimiseMemory = DockSettings.smallMac
 +    @AppStorage(DockSettings.themeKey) private var theme = ""
 +    @AppStorage(DockSettings.groupingKey) private var grouping = DockSettings.Grouping.none
 +    @AppStorage(DockSettings.showCostKey) private var showCost = true
@@ -11562,6 +11670,10 @@ index 0000000..10cfb04
 +                    .font(.callout)
 +                Toggle("Keep tabs running when Ghostty Dock quits", isOn: $holdSessions)
 +                Text("Each tab runs in a small holder outside the app, so a quit, crash or restart does not stop it. Shells, dev servers and Claude sessions carry on, and come back as tabs with their scrollback. Applies to tabs opened after you change it.")
++                    .font(.callout)
++                Toggle("Optimise for Memory Use", isOn: $optimiseMemory)
++                    .disabled(!holdSessions)
++                Text("A Claude session idle for \(DockSessions.parkMinutes) minutes, not selected and with nothing running, is parked: Claude ends, freeing about 400 MB, and the tab stays. Press any key in it to resume the conversation. On by default on Macs with 8 GB of memory or less. Needs tabs kept running.")
 +                    .font(.callout)
 +                Toggle("Start every session with permissions skipped", isOn: Binding(
 +                    get: { skipPermissions }, set: { skipPermissions = $0; DockBypass.set($0) }))
@@ -11930,10 +12042,10 @@ index 0000000..ea8091f
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..e8d24fa
+index 0000000..40a6ce7
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,1812 @@
+@@ -0,0 +1,1819 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -12774,16 +12886,23 @@ index 0000000..e8d24fa
 +                        .lineLimit(2)
 +                        .truncationMode(.tail)
 +                }
++                if row.parked {
++                    Label("Parked to save memory · a key resumes it", systemImage: "parkingsign.circle")
++                        .font(.system(size: 10, weight: .medium))
++                        .foregroundStyle(DockPalette.text.opacity(0.7))
++                        .lineLimit(1)
++                        .dockTip("Idle a long while, so Claude was ended to free its memory (Settings → App → Optimise for Memory Use). Press any key in the tab to resume the conversation.")
++                }
 +                // Two sessions in one folder can edit the same files.
-+                if let other = DockSessions.shared.sharesFolder(row) {
++                if let (other, files) = DockSessions.shared.sharesFolder(row) {
 +                    // Both rows usually carry the folder's name, so naming
 +                    // the other here only truncated to "wordpress-d…(1)”".
-+                    Label("Shares its folder", systemImage: "exclamationmark.triangle.fill")
++                    Label("Edits clash with another session", systemImage: "exclamationmark.triangle.fill")
 +                        .font(.system(size: 10, weight: .medium))
 +                        .foregroundStyle(DockPalette.color(DockTag.orange))
 +                        .lineLimit(1)
 +                        .onTapGesture { DockSessions.shared.newWorktreeSession(row) }
-+                        .dockTip("Same folder as “\(other.name)”: both can edit the same files. Click for a new session in its own copy of the repo (a worktree).")
++                        .dockTip("“\(other.name)” in the same folder has also edited \(files.prefix(3).joined(separator: ", "))\(files.count > 3 ? " and \(files.count - 3) more" : ""), not yet committed. Click for a new session in its own copy of the repo (a worktree).")
 +                }
 +                // Answered from here, without switching to it.
 +                if row.status == .waiting, let ask = row.ask {
@@ -15613,10 +15732,10 @@ index 0000000..5fba076
 +}
 diff --git a/macos/Sources/Features/Dock/DockWorkspace.swift b/macos/Sources/Features/Dock/DockWorkspace.swift
 new file mode 100644
-index 0000000..f46bdf4
+index 0000000..8cdfa94
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockWorkspace.swift
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,285 @@
 +import Foundation
 +
 +/// What each row's folder is up to: its git branch, commits not pushed,
@@ -15802,6 +15921,104 @@ index 0000000..f46bdf4
 +            .flatMap(DockWorkspace.parsePullRequest)
 +        prCache[key] = (Date(), pr)
 +        return pr
++    }
++}
++
++/// Two sessions in one folder clash only when both have edited a file that
++/// is still not committed: two sessions there on purpose, each on its own
++/// files, are left alone.
++enum DockClash {
++    static let editTools: Set<String> = ["Edit", "Write", "MultiEdit", "NotebookEdit"]
++    private static let toolKey = Data("\"tool_use\"".utf8)
++
++    /// The files edited in transcript lines, as absolute paths.
++    static func editedFiles(in data: Data) -> Set<String> {
++        var out = Set<String>()
++        for line in data.split(separator: 0x0A) where line.range(of: toolKey) != nil {
++            guard let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
++                  d["type"] as? String == "assistant",
++                  let content = (d["message"] as? [String: Any])?["content"] as? [[String: Any]] else { continue }
++            for c in content where c["type"] as? String == "tool_use" {
++                guard let name = c["name"] as? String, editTools.contains(name),
++                      let input = c["input"] as? [String: Any],
++                      let path = (input["file_path"] ?? input["notebook_path"]) as? String else { continue }
++                out.insert((path as NSString).standardizingPath)
++            }
++        }
++        return out
++    }
++
++    /// Uncommitted files from `git status --porcelain=v1 -z
++    /// --untracked-files=all`, relative to the repo's top.
++    static func dirtyPaths(_ data: Data) -> [String] {
++        var out: [String] = []
++        var skipNext = false
++        for entry in data.split(separator: 0) {
++            if skipNext { skipNext = false; continue }
++            guard entry.count > 3 else { continue }
++            let xy = String(decoding: entry.prefix(2), as: UTF8.self)
++            out.append(String(decoding: entry.dropFirst(3), as: UTF8.self))
++            // A rename or copy is followed by the old name.
++            if xy.contains("R") || xy.contains("C") { skipNext = true }
++        }
++        return out
++    }
++
++    /// Row key to the uncommitted files it and another row in its folder
++    /// have both edited. `groups` are the row keys sharing a folder, with
++    /// the folder's repo top and its dirty files; `edited` maps a row key
++    /// to the files its session edited.
++    static func clashes(groups: [(keys: [String], root: String, dirty: [String])],
++                        edited: [String: Set<String>]) -> [String: [String]] {
++        var out: [String: [String]] = [:]
++        for g in groups {
++            let dirty = Set(g.dirty.map { (g.root as NSString).appendingPathComponent($0) })
++            let mine = Dictionary(uniqueKeysWithValues: g.keys.map { ($0, (edited[$0] ?? []).intersection(dirty)) })
++            for k in g.keys {
++                var shared = Set<String>()
++                for other in g.keys where other != k { shared.formUnion(mine[k]!.intersection(mine[other]!)) }
++                if !shared.isEmpty {
++                    out[k] = shared.map { String($0.dropFirst(g.root.count + 1)) }.sorted()
++                }
++            }
++        }
++        return out
++    }
++}
++
++/// The files each transcript has edited, read on from where it was last
++/// read, so a long transcript is read once.
++final class DockEditedFiles {
++    private var seen: [URL: (offset: UInt64, files: Set<String>)] = [:]
++
++    func files(_ url: URL) -> Set<String> {
++        var entry = seen[url] ?? (0, [])
++        guard let h = try? FileHandle(forReadingFrom: url) else { return entry.files }
++        defer { try? h.close() }
++        let size = (try? h.seekToEnd()) ?? 0
++        if size < entry.offset { entry = (0, []) }
++        guard size > entry.offset else { return entry.files }
++        try? h.seek(toOffset: entry.offset)
++        let data = (try? h.readToEnd()) ?? Data()
++        // Only whole lines: a line still being written is read next time.
++        guard let last = data.lastIndex(of: 0x0A) else { return entry.files }
++        entry.files.formUnion(DockClash.editedFiles(in: data[data.startIndex...last]))
++        entry.offset += UInt64(last - data.startIndex + 1)
++        seen[url] = entry
++        return entry.files
++    }
++
++    /// A session's transcript and its subagents' transcripts.
++    func files(session url: URL) -> Set<String> {
++        var out = files(url)
++        let agents = url.deletingPathExtension().appendingPathComponent("subagents")
++        for a in (try? FileManager.default.contentsOfDirectory(at: agents, includingPropertiesForKeys: nil)) ?? []
++        where a.pathExtension == "jsonl" { out.formUnion(files(a)) }
++        return out
++    }
++
++    func prune(keeping urls: Set<URL>) {
++        seen = seen.filter { u, _ in urls.contains { u.path.hasPrefix($0.deletingPathExtension().path) || u == $0 } }
 +    }
 +}
 diff --git a/macos/Sources/Features/Terminal/BaseTerminalController.swift b/macos/Sources/Features/Terminal/BaseTerminalController.swift
