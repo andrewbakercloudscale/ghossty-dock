@@ -247,7 +247,11 @@ reports each session's status.
   (pick straight from the menu) or right-click → Colour…:
   20 colours that sit well together. Its row is tinted in it and its
   terminal's background takes a little of it, so you can tell at a glance
-  which session you are typing in. None takes it off.
+  which session you are typing in. None takes it off. Settings → Sidebar →
+  Session colours sets how strongly: Subtle (a pale wash), Vivid (about half
+  the colour) or Electric (the row filled with the full colour, its text dark
+  or light to read, and a much stronger terminal tint). The third row of the
+  picker holds the 7 electric colours.
 
   <img src="docs/colour-picker.png" width="340" alt="Colour picker: 20 colours for the selected session">
 
