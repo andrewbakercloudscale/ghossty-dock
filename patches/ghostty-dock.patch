@@ -15627,10 +15627,10 @@ index 0000000..ff8593c
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageModel.swift b/macos/Sources/Features/Dock/DockUsageModel.swift
 new file mode 100644
-index 0000000..4db8ac7
+index 0000000..d45ac6c
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageModel.swift
-@@ -0,0 +1,325 @@
+@@ -0,0 +1,334 @@
 +import AppKit
 +import Combine
 +import Darwin
@@ -15735,10 +15735,19 @@ index 0000000..4db8ac7
 +    }
 +
 +    private init() {
-+        open = UserDefaults.standard.bool(forKey: Self.openKey)
++        // On until someone turns it off: a pane nobody knows to open is never seen.
++        let first = UserDefaults.standard.object(forKey: Self.openKey) == nil
++        open = first || UserDefaults.standard.bool(forKey: Self.openKey)
 +        collapsed = UserDefaults.standard.bool(forKey: Self.collapsedKey)
 +        tab = Tab(rawValue: UserDefaults.standard.string(forKey: Self.tabKey) ?? "") ?? .session
 +        schedule()
++        if open {
++            // didSet does not run in init; ask once the window is up.
++            Task { @MainActor in
++                try? await Task.sleep(nanoseconds: 3_000_000_000)
++                self.offerOldPanelRemoval()
++            }
++        }
 +    }
 +
 +    /// ⌘⇧I. On a shell tab it shows the pane there too, at Spend, or hides it.

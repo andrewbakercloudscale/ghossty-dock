@@ -214,7 +214,7 @@ reports each session's status.
 
   New to agents? See [Agents: getting started](#agents-getting-started).
 - **Usage (⌘⇧I, or Settings → Sidebar)**: a pane at the right of each Claude
-  session (shell tabs hide it; ⌘⇧I on one shows it there too), which » folds
+  session, on until you hide it (shell tabs hide it; ⌘⇧I on one shows it there too), which » folds
   to a slim strip of cost, context and $/hour. Four tabs.
   *Session*: what it has spent, its context against the window with the
   compaction limit, charts of context and cost per turn (hover for a turn),
