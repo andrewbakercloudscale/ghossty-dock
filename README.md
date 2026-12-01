@@ -442,6 +442,17 @@ With **Keep tabs running** on, a restart only waits for the sessions that are
 not held (tabs opened before you turned it on). Held tabs are never stopped:
 the app goes, and the new one reattaches them.
 
+Because held sessions keep running, a restart does not give them anything
+new (a login, Claude Burst's certificate, a setting). For that the Restart
+dialog has **Clean Restart…**: each Claude session is asked to write a
+handover (goal, what is done and uncommitted, next steps, your instructions)
+to `~/.local/state/ghostty-dock/handovers/`. Once all have (15 minutes at
+most; the orange line says who it waits for), Ghostty Dock and every tab,
+held tabs and shells included, stop and start again, and each session comes
+back as a new conversation in its folder, with its flags, reading its
+handover. Old conversations stay resumable (`claude --resume <id>`); a
+session that wrote no handover is resumed as usual.
+
 ## Pairs well with: Claude Code Cost Sidebar
 
 <img src="https://raw.githubusercontent.com/andrewbakercloudscale/claude-code-cost-sidebar/main/docs/sidebar-top.png" width="300" align="right" alt="Claude Code Cost Sidebar">

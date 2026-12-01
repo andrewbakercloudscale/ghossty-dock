@@ -43,6 +43,12 @@ RESTARTING="$STATE_DIR/restarting.tsv"
 # copy a restart takes before the app quits.
 LAYOUT="$STATE_DIR/layout.json"
 LAYOUT_KEPT="$STATE_DIR/layout-restart.json"
+# A clean restart's handovers, written by the app: "<session id>\t<file>".
+# Each session was asked to write its handover there; it comes back as a new
+# conversation reading it, and one that wrote none is resumed as usual.
+HANDOVERS="$STATE_DIR/clean-restart.tsv"
+HANDOVER_SECS=$((15 * 60))
+CLEAN=false
 OPENER="$HOME/.local/bin/ghostty-dock-open"
 APP_BIN="$HOME/Applications/Ghostty Dock.app/Contents/MacOS/ghostty"
 HOLD="${GHOSTTY_DOCK_HOLD_BIN:-$HOME/Applications/Ghostty Dock.app/Contents/MacOS/ghostty-dock-hold}"
@@ -84,6 +90,10 @@ usage: ${SCRIPT_NAME} [options]
 
 options:
     --now          Do not wait for busy sessions (interrupts them)
+    --clean        A fresh restart in which each Claude session that wrote
+                   the handover the app asked for (clean-restart.tsv)
+                   starts as a new conversation reading it. Waits up to
+                   15 minutes for the handovers
     --fresh        Start every tab again rather than reattach it: Claude
                    sessions resume in new tabs and shells open in their
                    folders. For after the app's signature changed: tabs
@@ -640,6 +650,53 @@ function session_surface() {
     echo "${file%.json}"
 }
 
+# The handover a clean restart asked session $1 to write, if it has.
+function handover() {
+    $CLEAN && [ -s "$HANDOVERS" ] || return 1
+    local file
+    file=$(awk -F'\t' -v sid="$1" '$1 == sid { print $2; exit }' "$HANDOVERS")
+    [ -n "$file" ] && [ -s "$file" ] && echo "$file"
+}
+
+# The command bringing session $1 back with flags $2: resumed, or after a
+# clean restart a new conversation reading its handover.
+function claude_cmd() {
+    local sid="$1"
+    local flags="$2"
+    local file prompt
+    if file=$(handover "$sid"); then
+        prompt="Ghostty Dock restarted cleanly. Read your handover at $file and carry on from it. The conversation before it was $sid (claude --resume $sid brings it back)."
+        # The prompt before the flags: a flag whose value is optional
+        # (--remote-control) would otherwise take it for its value.
+        printf "%sclaude%s '%s' %s" "$(awake)" "$(rcdebug "handover-$sid")" "${prompt//\'/\'\\\'\'}" "$flags"
+    else
+        printf '%sclaude%s --resume %s %s' "$(awake)" "$(rcdebug "$sid")" "$sid" "$flags"
+    fi
+}
+
+# Waits until every session a clean restart asked has written its handover,
+# for up to HANDOVER_SECS; those that have not are resumed as usual.
+function wait_for_handovers() {
+    [ -s "$HANDOVERS" ] || return 0
+    local deadline=$(($(date +%s) + HANDOVER_SECS))
+    local sid file pending names
+    while true; do
+        pending=0 names=""
+        while IFS=$'\t' read -r sid file; do
+            [ -n "$sid" ] && [ ! -s "$file" ] || continue
+            pending=$((pending + 1))
+            names+="${names:+, }$(basename "$file" .md | sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}-//; s/-[^-]+$//')"
+        done <"$HANDOVERS"
+        [ "$pending" = 0 ] && { log "clean: every handover is written"; return 0; }
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            log "clean: no handover from $names after $((HANDOVER_SECS / 60)) minutes; resuming those as usual"
+            return 0
+        fi
+        status handover "$deadline" "$names"
+        sleep 2
+    done
+}
+
 # Prints "<surface>\t<folder>\t<command>" resuming each session not
 # already running.
 function session_items() {
@@ -649,7 +706,7 @@ function session_items() {
         # Once only: never a second tab on a session already back.
         running_anywhere "$sid" && continue
         surface=$(session_surface "$sid")
-        printf '%s\t%s\t%s\n' "${surface:--}" "$cwd" "$(awake)claude$(rcdebug "$sid") --resume $sid $flags"
+        printf '%s\t%s\t%s\n' "${surface:--}" "$cwd" "$(claude_cmd "$sid" "$flags")"
     done <<<"$1"
 }
 
@@ -773,21 +830,29 @@ function resume_all() {
     local layout="${3:-$LAYOUT}"
     local cwd sid flags
     while IFS=$'\t' read -r cwd sid flags; do
-        [ -n "$sid" ] && log "resuming $(basename "$cwd")"
+        [ -z "$sid" ] && continue
+        if handover "$sid" >/dev/null; then
+            log "starting $(basename "$cwd") from its handover"
+        else
+            log "resuming $(basename "$cwd")"
+        fi
     done <<<"$sessions"
     printf '%s\n%s\n' "$reattach" "$(session_items "$sessions")" | open_items "$layout"
     sleep 20
     while IFS=$'\t' read -r cwd sid flags; do
         [ -z "$sid" ] && continue
+        # A new conversation has a new id, so its old one never shows.
+        handover "$sid" >/dev/null && continue
         running_anywhere "$sid" && continue
         log "$(basename "$cwd") did not start; trying again ($(conditions))"
         wait_for_display
-        "$OPENER" --command "$(awake)claude$(rcdebug "$sid") --resume $sid $flags" "$cwd" >>"$LOG" 2>&1 \
+        "$OPENER" --command "$(claude_cmd "$sid" "$flags")" "$cwd" >>"$LOG" 2>&1 \
             || log "$(basename "$cwd"): opening the tab failed"
     done <<<"$sessions"
     sleep 20
     while IFS=$'\t' read -r cwd sid flags; do
         [ -z "$sid" ] && continue
+        handover "$sid" >/dev/null && continue
         running_anywhere "$sid" && continue
         log "$(basename "$cwd") still not running; recorded in $(basename "$MISSING")"
         record_missing "$cwd" "$sid" "$flags"
@@ -842,6 +907,7 @@ function restart() {
     for other in $(pgrep -f "$SCRIPT_NAME --foreground"); do
         [ "$other" != "$$" ] && kill -TERM "$other" 2>/dev/null && log "replaced the restart already waiting ($other)"
     done
+    $CLEAN && ! $now && wait_for_handovers
     $now || wait_until_quiet "$sessions" || return 1
     $now || wait_for_display
     # Restart Now was just clicked, so the mouse is moving: waiting for
@@ -905,6 +971,7 @@ function restart() {
     done <<<"$shells"
     rm -f "$RESTARTING" "$LAYOUT_KEPT"
     $fresh && rm -f "$fresh_mark"
+    $CLEAN && rm -f "$HANDOVERS"
     log "done"
 }
 
@@ -925,6 +992,7 @@ function main() {
         case $1 in
         --now) now=true ;;
         --fresh) fresh=true ;;
+        --clean) CLEAN=true; fresh=true ;;
         --dry-run) dry=true; foreground=true ;;
         --foreground) foreground=true ;;
         --save)

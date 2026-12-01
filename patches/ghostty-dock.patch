@@ -3942,6 +3942,129 @@ index 0000000..38589ea
 +        return label
 +    }
 +}
+diff --git a/macos/Sources/Features/Dock/DockCleanRestart.swift b/macos/Sources/Features/Dock/DockCleanRestart.swift
+new file mode 100644
+index 0000000..68f7fcb
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockCleanRestart.swift
+@@ -0,0 +1,117 @@
++import AppKit
++
++/// Clean Restart: each Claude session writes a handover, then Ghostty Dock
++/// and every tab (held ones and shells too) start again from nothing, and
++/// each session comes back as a new conversation in its folder reading its
++/// handover. Unlike a restart, which keeps held tabs running, this gives every
++/// claude a new process: a new login, certificate or setting reaches it, and
++/// its context starts small.
++///
++/// The app asks for the handovers and lists them in clean-restart.tsv;
++/// `ghostty-dock-restart --clean` waits for them (15 minutes at most) and
++/// does the rest. A session that wrote none is resumed as usual.
++@MainActor
++enum DockCleanRestart {
++    nonisolated private static var state: URL {
++        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/state/ghostty-dock")
++    }
++    nonisolated static var folder: URL { state.appendingPathComponent("handovers") }
++    nonisolated static var manifest: URL { state.appendingPathComponent("clean-restart.tsv") }
++
++    /// A clean restart has asked for handovers and not yet finished.
++    nonisolated static var pending: Bool { FileManager.default.fileExists(atPath: manifest.path) }
++
++    static func confirm() {
++        let rows = DockSessions.shared.rows.filter { $0.sessionId != nil && $0.controller != nil }
++        guard !rows.isEmpty else { NSSound.beep(); return }
++        let running = rows.filter { $0.status == .running }.map(\.name)
++        let asking = rows.filter { $0.ask != nil }.map(\.name)
++        var text = """
++            Each of the \(rows.count) Claude sessions is asked to write a handover: its goal, what is done \
++            and uncommitted, the next steps and your instructions. Once all have written one (15 minutes \
++            at most), Ghostty Dock and every tab stop, held tabs and shells included, and start again.
++
++            Each session comes back as a new conversation in its folder, with the same flags, reading \
++            its handover: a small context, and the login, certificates and settings you have now. The \
++            old conversations are kept: claude --resume <id> brings one back. A session that writes no \
++            handover is resumed as usual.
++
++            Handovers are saved in \(folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")).
++            """
++        if !running.isEmpty {
++            text += "\n\nRunning now, so they finish their turn first: \(running.joined(separator: ", "))."
++        }
++        if !asking.isEmpty {
++            text += "\n\nWaiting on you, so their question is dropped: \(asking.joined(separator: ", "))."
++        }
++        let alert = NSAlert()
++        alert.messageText = "Clean restart?"
++        alert.informativeText = text
++        alert.addButton(withTitle: "Write Handovers and Restart")
++        alert.addButton(withTitle: "Cancel")
++        guard alert.runModalNearPointer() == .alertFirstButtonReturn else { return }
++        start(rows)
++    }
++
++    private static func start(_ rows: [DockSessions.Row]) {
++        let fm = FileManager.default
++        do {
++            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
++        } catch {
++            DockLog.restart.error("clean restart: no handover folder: \(error.localizedDescription, privacy: .public)")
++            NSSound.beep()
++            return
++        }
++        let stamp = DateFormatter()
++        stamp.locale = Locale(identifier: "en_US_POSIX")
++        stamp.dateFormat = "yyyy-MM-dd-HHmm"
++        let now = stamp.string(from: Date())
++        var lines: [String] = []
++        for row in rows {
++            guard let sid = row.sessionId, let controller = row.controller else { continue }
++            let surface = row.askSurface.flatMap { key in
++                controller.surfaceTree.first(where: { $0.id.uuidString == key })
++            } ?? controller.focusedSurface ?? controller.surfaceTree.first
++            guard let model = surface?.surfaceModel else { continue }
++            let name = row.name.lowercased()
++                .replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
++                .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
++            let file = folder.appendingPathComponent("\(now)-\(name.isEmpty ? "session" : name)-\(sid.prefix(8)).md")
++            try? fm.removeItem(at: file)
++            if row.ask != nil { press(.escape, on: model) }
++            model.sendText(prompt(file.path))
++            press(.enter, on: model)
++            lines.append("\(sid)\t\(file.path)")
++        }
++        guard !lines.isEmpty else { NSSound.beep(); return }
++        do {
++            try (lines.joined(separator: "\n") + "\n").write(to: manifest, atomically: true, encoding: .utf8)
++        } catch {
++            DockLog.restart.error("clean restart: \(error.localizedDescription, privacy: .public)")
++            NSSound.beep()
++            return
++        }
++        DockLog.restart.notice("clean restart: asked \(lines.count) session(s) for a handover")
++        DockUpdates.shared.restartWhenQuiet(clean: true)
++    }
++
++    /// One line: a newline would send it half written.
++    private static func prompt(_ path: String) -> String {
++        "Ghostty Dock is about to do a clean restart: this conversation ends, and a new one in this folder "
++            + "starts from a handover you write now. Write it in Markdown to \(path): the goal, what is done "
++            + "(with commit ids), what is uncommitted and why, what was in progress, the next steps, open "
++            + "questions, the key files, and every instruction or preference I gave in this conversation that "
++            + "the next one must follow. Commit or leave your work as your usual rules say, start nothing new, "
++            + "and end with one line saying the handover is written."
++    }
++
++    private static func press(_ key: Ghostty.Input.Key, on surface: Ghostty.Surface) {
++        surface.sendKeyEvent(Ghostty.Input.KeyEvent(key: key, action: .press, mods: []))
++        surface.sendKeyEvent(Ghostty.Input.KeyEvent(key: key, action: .release, mods: []))
++    }
++
++    /// The restart was cancelled: the handovers stay, the restart does not.
++    nonisolated static func forget() {
++        try? FileManager.default.removeItem(at: manifest)
++    }
++}
 diff --git a/macos/Sources/Features/Dock/DockCost.swift b/macos/Sources/Features/Dock/DockCost.swift
 new file mode 100644
 index 0000000..2bb8414
@@ -12087,7 +12210,7 @@ index 0000000..1fb8226
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..1553dcd
+index 0000000..f74de55
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
 @@ -0,0 +1,1829 @@
@@ -13862,8 +13985,8 @@ index 0000000..1553dcd
 +        } else if updates.restartPending, !updates.restarting {
 +            card(icon: "checkmark.circle.fill", tint: DockPalette.green,
 +                 title: "Update installed", detail: "Restart to use it. Your sessions come back as tabs.",
-+                 button: "Restart", tip: "Restart once no session is busy and you have not typed for 10 seconds",
-+                 action: updates.restartWhenQuiet)
++                 button: "Restart…", tip: "Restart when quiet, now, or clean (each session writes a handover first)",
++                 action: { updates.confirmRestart() })
 +        } else if updates.available, !updates.restartPending, !updates.restarting {
 +            card(icon: "arrow.down.circle.fill", tint: DockPalette.green,
 +                 title: "Ghostty Dock \(updates.latest ?? "update") is out",
@@ -14645,10 +14768,10 @@ index 0000000..0a5e412
 +}
 diff --git a/macos/Sources/Features/Dock/DockUpdates.swift b/macos/Sources/Features/Dock/DockUpdates.swift
 new file mode 100644
-index 0000000..5cf763c
+index 0000000..5ef541d
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUpdates.swift
-@@ -0,0 +1,422 @@
+@@ -0,0 +1,436 @@
 +import AppKit
 +import Combine
 +
@@ -14788,6 +14911,9 @@ index 0000000..5cf763c
 +            case "quiet": line = "Restarting in \(left)s, unless a session gets busy"
 +            case "typing": line = left > 0 ? "Restarting in \(left)s, once you stop typing" : "Restarting once you stop typing"
 +            case "screen": line = "Restart waits for the screen to come on"
++            case "handover": line = left > 0
++                ? "Clean restart waits for handovers from \(names) (\(left / 60 + 1) min at most)"
++                : "Clean restart waits for handovers from \(names)"
 +            case "quitting": line = "Restarting now…"
 +            default: break
 +            }
@@ -14828,7 +14954,9 @@ index 0000000..5cf763c
 +        restartClicked = Date()
 +        readRestartStatus()
 +        DockLog.restart.notice("restart now")
-+        DockProcess.launch("/bin/bash", [restarter, "--now"], log: DockLog.restart)
++        // A clean restart stays clean, with the handovers written so far.
++        DockProcess.launch("/bin/bash", [restarter, "--now"] + (DockCleanRestart.pending ? ["--clean"] : []),
++                           log: DockLog.restart)
 +    }
 +
 +    /// Stops the restart that is waiting; the sessions carry on as they are.
@@ -14836,6 +14964,7 @@ index 0000000..5cf763c
 +        Self.stopWaitingRestart()
 +        DockLog.restart.notice("restart cancelled")
 +        DockLog.remove(statusURL)
++        DockCleanRestart.forget()
 +        restartClicked = nil
 +        restarting = false
 +        readRestartStatus()
@@ -14848,7 +14977,7 @@ index 0000000..5cf763c
 +    }
 +
 +    /// Asks first, then restarts once sessions are quiet; they come back as tabs.
-+    func confirmRestart() {
++    @MainActor func confirmRestart() {
 +        let alert = NSAlert()
 +        let rows = DockSessions.shared.rows
 +        let running = rows.filter { $0.status == .running }.map(\.name)
@@ -14866,6 +14995,9 @@ index 0000000..5cf763c
 +                + "pick up the Claude login you have now. A restart keeps them on the login they "
 +                + "started with, so use this after logging in as someone else, or when Remote "
 +                + "Control cannot see them.",
++            "Clean Restart: each session writes a handover, then Ghostty Dock and every tab start "
++                + "from nothing, each session as a new conversation reading its handover. Use it when "
++                + "sessions must pick up something new (a certificate, a setting) or have grown large.",
 +        ]
 +        if !waiting.isEmpty {
 +            paragraphs.append("Waiting on you: " + waiting.joined(separator: ", ")
@@ -14878,17 +15010,22 @@ index 0000000..5cf763c
 +        alert.addButton(withTitle: running.isEmpty ? "Restart Now" : "Restart Now (Interrupts \(running.count))")
 +        // Held tabs survive the restart on the login they started with.
 +        alert.addButton(withTitle: "Resume Every Session…")
++        alert.addButton(withTitle: "Clean Restart…")
 +        alert.addButton(withTitle: "Cancel")
 +        let answer = alert.runModalNearPointer()
 +        if answer == .alertSecondButtonReturn { restartNow(); return }
 +        if answer == .alertThirdButtonReturn { DockLogin.shared.confirmResume(all: true); return }
++        if answer.rawValue == NSApplication.ModalResponse.alertThirdButtonReturn.rawValue + 1 {
++            DockCleanRestart.confirm()
++            return
++        }
 +        guard answer == .alertFirstButtonReturn else { return }
 +        restartWhenQuiet()
 +    }
 +
 +    /// Restarts once no session is busy and you have not typed for 10
 +    /// seconds; the sessions come back as tabs.
-+    func restartWhenQuiet() {
++    func restartWhenQuiet(clean: Bool = false) {
 +        let restarter = FileManager.default.homeDirectoryForCurrentUser
 +            .appendingPathComponent(".local/bin/ghostty-dock-restart").path
 +        guard FileManager.default.isExecutableFile(atPath: restarter) else {
@@ -14898,8 +15035,8 @@ index 0000000..5cf763c
 +        restarting = true
 +        restartClicked = Date()
 +        readRestartStatus()
-+        DockLog.restart.notice("restart once sessions are quiet")
-+        DockProcess.launch("/bin/bash", [restarter], log: DockLog.restart)
++        DockLog.restart.notice("\(clean ? "clean restart once handovers are written" : "restart once sessions are quiet", privacy: .public)")
++        DockProcess.launch("/bin/bash", [restarter] + (clean ? ["--clean"] : []), log: DockLog.restart)
 +    }
 +
 +    private static let checkedKey = "dock.updates.dailyCheck"
