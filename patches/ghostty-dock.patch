@@ -15029,10 +15029,10 @@ index 0000000..5cf763c
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsage.swift b/macos/Sources/Features/Dock/DockUsage.swift
 new file mode 100644
-index 0000000..b36d7d9
+index 0000000..ff8593c
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsage.swift
-@@ -0,0 +1,454 @@
+@@ -0,0 +1,548 @@
 +import Foundation
 +
 +/// Ghostty Dock: the figures behind the Usage pane (⌘⇧I), read from Claude
@@ -15211,6 +15211,46 @@ index 0000000..b36d7d9
 +    }
 +
 +    static let usageKey = Data("\"usage\"".utf8)
++    static let userKey = Data("\"type\":\"user\"".utf8)
++    static let assistantKey = Data("\"type\":\"assistant\"".utf8)
++    /// For the one figure that is converted: about four characters a token.
++    static let charsPerToken = 4
++
++    /// A message's characters: (in tool results, everything else). An
++    /// image counts as about 1,500 tokens.
++    static func chars(_ content: Any?) -> (Int, Int) {
++        if let text = content as? String { return (0, text.utf16.count) }
++        guard let blocks = content as? [[String: Any]] else { return (0, 0) }
++        var tool = 0, other = 0
++        for b in blocks {
++            switch b["type"] as? String {
++            case "text": other += (b["text"] as? String)?.utf16.count ?? 0
++            case "tool_use":
++                if let input = b["input"], let data = try? JSONSerialization.data(withJSONObject: input) { other += data.count }
++            case "tool_result":
++                let (t, o) = chars(b["content"])
++                tool += t + o
++            case "image": other += 1500 * charsPerToken
++            default: break
++            }
++        }
++        return (tool, other)
++    }
++
++    /// Where Claude Code compacts on its own, for `window`: a percentage set
++    /// in settings.json (CLAUDE_AUTOCOMPACT_PCT_OVERRIDE), else the middle
++    /// of the sizes it compacted at on this Mac (at least 3, last 30 days),
++    /// else about 95% of the window. True when it is that last guess.
++    static func compactLimit(window: Int, settings: Data?, history: [Int]) -> (tokens: Int, guess: Bool) {
++        if let settings, let o = try? JSONSerialization.jsonObject(with: settings) as? [String: Any],
++           let env = o["env"] as? [String: Any], let v = env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"],
++           let pct = Double("\(v)"), pct > 0, pct <= 100 {
++            return (Int(Double(window) * pct / 100), false)
++        }
++        let same = history.filter { (window > 200_000) == ($0 > 200_000) && $0 <= window }
++        if same.count >= 3, let m = median(same.map(Double.init)) { return (Int(m), false) }
++        return (window * 95 / 100, true)
++    }
 +    static let compactKey = Data("compact_boundary".utf8)
 +
 +    /// Each whole line of `data` up to its last newline, and how many bytes that was.
@@ -15249,6 +15289,12 @@ index 0000000..b36d7d9
 +        var turns: [DockTurn] = []
 +        var keys: Set<String> = []
 +        var compacting = false
++        /// Since the last compaction: the characters of tool results and of
++        /// everything else in the conversation, and the context its first
++        /// reply was sent less those (the system prompt and tools).
++        var toolChars = 0
++        var messageChars = 0
++        var base: Int?
 +    }
 +
 +    private var states: [String: State] = [:]
@@ -15265,12 +15311,22 @@ index 0000000..b36d7d9
 +        let used = DockUsage.lines(data) { line in
 +            if line.range(of: DockUsage.compactKey) != nil, line.range(of: DockUsage.usageKey) == nil {
 +                s.compacting = true
++                s.toolChars = 0
++                s.messageChars = 0
++                s.base = nil
 +                return
 +            }
-+            guard line.range(of: DockUsage.usageKey) != nil,
++            guard line.range(of: DockUsage.userKey) != nil || line.range(of: DockUsage.assistantKey) != nil,
 +                  let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-+                  d["type"] as? String == "assistant", d["isSidechain"] as? Bool != true,
-+                  let msg = d["message"] as? [String: Any],
++                  d["isSidechain"] as? Bool != true, let msg = d["message"] as? [String: Any] else { return }
++            // What it adds to the conversation, counted after its own reply's
++            // context: a reply's text is not in what it was sent.
++            defer {
++                let (tool, other) = DockUsage.chars(msg["content"])
++                s.toolChars += tool
++                s.messageChars += other
++            }
++            guard d["type"] as? String == "assistant",
 +                  let usage = msg["usage"] as? [String: Any],
 +                  let model = msg["model"] as? String, model != "<synthetic>" else { return }
 +            let key = "\(msg["id"] as? String ?? "")|\(d["requestId"] as? String ?? "")"
@@ -15278,6 +15334,9 @@ index 0000000..b36d7d9
 +            func n(_ k: String) -> Int { (usage[k] as? NSNumber)?.intValue ?? 0 }
 +            let context = n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens")
 +            guard context > 0 else { return }
++            if s.base == nil {
++                s.base = max(0, context - (s.toolChars + s.messageChars) / DockUsage.charsPerToken)
++            }
 +            let prev = s.turns.last
 +            let date = (d["timestamp"] as? String).flatMap { DockUsage.date(iso: Substring($0)) } ?? Date()
 +            let delta = prev.map { context - $0.context } ?? 0
@@ -15300,6 +15359,23 @@ index 0000000..b36d7d9
 +    func prune(keeping urls: [URL]) {
 +        let keep = Set(urls.map(\.path))
 +        states = states.filter { keep.contains($0.key) }
++    }
++
++    /// An estimate of what the session's context holds now, for when Claude
++    /// Burst cannot say: the context is the last reply's, exact; the
++    /// system prompt and tools are what its first reply since the last
++    /// compaction was sent less the conversation then; the rest is shared
++    /// between tool results and messages by how much text each has. Read
++    /// after `turns`, which counts them.
++    func estimate(_ url: URL) -> [DockUsage.Burst.Part]? {
++        guard let s = states[url.path], let context = s.turns.last?.context, let base = s.base,
++              s.toolChars + s.messageChars > 0 else { return nil }
++        let system = min(base, context)
++        let rest = context - system
++        let tools = Int(Double(rest) * Double(s.toolChars) / Double(s.toolChars + s.messageChars))
++        return [.init(name: "System prompt and tools", tokens: system),
++                .init(name: "Messages", tokens: rest - tools),
++                .init(name: "Tool results", tokens: tools)]
 +    }
 +}
 +
@@ -15343,6 +15419,8 @@ index 0000000..b36d7d9
 +        /// Its messages, hashed, so a message copied into another
 +        /// transcript (a forked session) is counted once.
 +        var keys: [UInt64] = []
++        /// Claude Code's own compactions: when, and how full it was.
++        var autos: [[Double]]?
 +    }
 +
 +    private var files: [String: FileState] = [:]
@@ -15411,7 +15489,16 @@ index 0000000..b36d7d9
 +        if size < s.offset { forget(url.path); s = FileState() }
 +        s.inode = inode
 +        let assistant = Data("\"assistant\"".utf8)
++        let auto = Data("\"auto\"".utf8)
 +        let used = DockUsage.lines(data) { line in
++            if line.range(of: DockUsage.compactKey) != nil, line.range(of: auto) != nil,
++               let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
++               let m = d["compactMetadata"] as? [String: Any], m["trigger"] as? String == "auto",
++               let pre = (m["preTokens"] as? NSNumber)?.intValue, pre > 0,
++               let date = (d["timestamp"] as? String).flatMap({ DockUsage.date(iso: Substring($0)) }) {
++                s.autos = (s.autos ?? []) + [[date.timeIntervalSince1970, Double(pre)]]
++                return
++            }
 +            guard line.range(of: DockUsage.usageKey) != nil, line.range(of: assistant) != nil,
 +                  let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
 +                  let (key, dollars) = DockCost.cost(of: d) else { return }
@@ -15430,6 +15517,13 @@ index 0000000..b36d7d9
 +    private func forget(_ path: String) {
 +        files[path]?.keys.forEach { seen.remove($0) }
 +        files[path] = nil
++    }
++
++    /// How full the context was at each of Claude Code's own compactions in
++    /// the last 30 days.
++    func compactions(now: Date = Date()) -> [Int] {
++        let since = now.addingTimeInterval(-Double(Self.days) * 86400).timeIntervalSince1970
++        return files.values.flatMap { $0.autos ?? [] }.filter { $0.count == 2 && $0[0] >= since }.map { Int($0[1]) }
 +    }
 +
 +    func summary(now: Date = Date()) -> DockSpend {
@@ -15489,10 +15583,10 @@ index 0000000..b36d7d9
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageModel.swift b/macos/Sources/Features/Dock/DockUsageModel.swift
 new file mode 100644
-index 0000000..40f72ea
+index 0000000..4db8ac7
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageModel.swift
-@@ -0,0 +1,305 @@
+@@ -0,0 +1,325 @@
 +import AppKit
 +import Combine
 +import Darwin
@@ -15541,6 +15635,13 @@ index 0000000..40f72ea
 +
 +    /// Session id to its turns.
 +    @Published private(set) var turns: [String: [DockTurn]] = [:]
++    /// Session id to an estimate of what its context holds, from its transcript.
++    @Published private(set) var estimates: [String: [DockUsage.Burst.Part]] = [:]
++    /// How full the context was at Claude Code's own compactions, last 30 days.
++    @Published private(set) var compactions: [Int] = []
++    /// ~/.claude/settings.json, for an autocompact percentage set there.
++    @Published private(set) var claudeSettings: Data?
++    private var spendAt = Date.distantPast
 +    /// Session id to what Burst says of it.
 +    @Published private(set) var burst: [String: DockUsage.Burst] = [:]
 +    /// Burst's dashboard, when it answers.
@@ -15670,9 +15771,17 @@ index 0000000..40f72ea
 +            let worker = worker
 +            worker.queue.async {
 +                var got: [String: [DockTurn]] = [:]
-+                for (sid, url) in files { got[sid] = worker.reader.turns(url) }
++                var est: [String: [DockUsage.Burst.Part]] = [:]
++                for (sid, url) in files {
++                    got[sid] = worker.reader.turns(url)
++                    est[sid] = worker.reader.estimate(url)
++                }
++                let settings = try? Data(contentsOf: FileManager.default.homeDirectoryForCurrentUser
++                    .appendingPathComponent(".claude/settings.json"))
 +                Task { @MainActor in
 +                    for (sid, t) in got where self.turns[sid] != t { self.turns[sid] = t }
++                    for (sid, e) in est where self.estimates[sid] != e { self.estimates[sid] = e }
++                    if self.claudeSettings != settings { self.claudeSettings = settings }
 +                }
 +            }
 +        }
@@ -15680,7 +15789,9 @@ index 0000000..40f72ea
 +            if tab == .session || tab == .mac || collapsed { fetchBurst(sids) }
 +            if tab == .mac { readMac() }
 +        }
-+        if tab == .spend && tick % 12 == 0 { updateSpend() }
++        // The 30 days every minute on Spend; otherwise every 10 minutes, for
++        // where Claude Code compacts.
++        if tab == .spend && tick % 12 == 0 || Date().timeIntervalSince(spendAt) > 600 { updateSpend() }
 +    }
 +
 +    // MARK: Claude Burst
@@ -15717,6 +15828,7 @@ index 0000000..40f72ea
 +    func updateSpend() {
 +        guard !spendRunning else { return }
 +        spendRunning = true
++        spendAt = Date()
 +        let worker = worker
 +        worker.queue.async {
 +            if !worker.indexLoaded {
@@ -15733,6 +15845,7 @@ index 0000000..40f72ea
 +                Task { @MainActor in self.scanning = done == of ? nil : (done, of) }
 +            }
 +            let s = worker.index.summary()
++            let autos = worker.index.compactions()
 +            if Date().timeIntervalSince(worker.indexSaved) > 60 {
 +                worker.indexSaved = Date()
 +                worker.index.save(to: Worker.indexFile)
@@ -15741,6 +15854,7 @@ index 0000000..40f72ea
 +                self.scanning = nil
 +                self.spendRunning = false
 +                if self.spend != s { self.spend = s }
++                if self.compactions != autos { self.compactions = autos }
 +            }
 +        }
 +    }
@@ -15800,10 +15914,10 @@ index 0000000..40f72ea
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..dff5ec7
+index 0000000..3ed6fe2
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,787 @@
+@@ -0,0 +1,793 @@
 +import Charts
 +import SwiftUI
 +
@@ -15870,7 +15984,8 @@ index 0000000..dff5ec7
 +        let burst = sid.flatMap { model.burst[$0] }
 +        let context = (burst?.context ?? 0) > 0 ? burst!.context : (turns.last?.context ?? sid.flatMap { sessions.contexts[$0] } ?? 0)
 +        let window = DockUsage.window(model: turns.last?.model ?? "", seen: max(context, turns.map(\.context).max() ?? 0))
-+        let limit = burst?.compactAt ?? 0
++        let limit = (burst?.compactAt ?? 0) > 0 ? burst!.compactAt
++            : DockUsage.compactLimit(window: window, settings: model.claudeSettings, history: model.compactions).tokens
 +        let cost = sid.flatMap { sessions.costs[$0] } ?? turns.reduce(0) { $0 + $1.cost }
 +        let start = row?.started ?? turns.first?.date
 +        let rate = start.map { cost / max(Date().timeIntervalSince($0) / 3600, 1.0 / 60) }
@@ -15944,7 +16059,7 @@ index 0000000..dff5ec7
 +        case "System tools": return DockPalette.teal
 +        case "MCP tools": return DockPalette.mauve
 +        case "Messages": return DockPalette.blue
-+        case "System prompt": return DockPalette.grey
++        case "System prompt", "System prompt and tools": return DockPalette.grey
 +        default: return DockPalette.peach
 +        }
 +    }
@@ -16061,10 +16176,12 @@ index 0000000..dff5ec7
 +            let modelId = turns.last?.model ?? ""
 +            let context = (burst?.context ?? 0) > 0 ? burst!.context : (turns.last?.context ?? sessions.contexts[sid] ?? 0)
 +            let window = DockUsage.window(model: modelId, seen: max(context, turns.map(\.context).max() ?? 0))
-+            let limit = burst?.compactAt ?? 0
++            let own = DockUsage.compactLimit(window: window, settings: self.model.claudeSettings, history: self.model.compactions)
++            let limit = (burst?.compactAt ?? 0) > 0 ? burst!.compactAt : own.tokens
 +            let insights = DockUsage.insights(turns, limit: limit > 0 ? limit : nil)
 +            header(row, sid: sid, turns: turns)
-+            contextCard(context: context, window: window, limit: limit, burst: burst)
++            contextCard(context: context, window: window, limit: limit, burst: burst,
++                        estimate: burst == nil ? self.model.estimates[sid] : nil, guess: burst == nil && own.guess)
 +            if turns.count >= 2 {
 +                growthChart(Array(turns.suffix(150)), limit: limit, window: window)
 +                costChart(Array(turns.suffix(100)), median: insights.medianCost)
@@ -16092,11 +16209,12 @@ index 0000000..dff5ec7
 +        }
 +    }
 +
-+    private func contextCard(context: Int, window: Int, limit: Int, burst: DockUsage.Burst?) -> some View {
++    private func contextCard(context: Int, window: Int, limit: Int, burst: DockUsage.Burst?,
++                             estimate: [DockUsage.Burst.Part]?, guess: Bool) -> some View {
 +        let pct = window > 0 ? Double(context) / Double(window) : 0
 +        let color = limit > 0 && context >= limit ? UsageColor.red
 +            : limit > 0 && context >= limit * 4 / 5 ? UsageColor.yellow : DockPalette.text
-+        let parts = (burst?.parts ?? []).filter { $0.tokens > 0 }.sorted { $0.tokens > $1.tokens }
++        let parts = (burst?.parts ?? estimate ?? []).filter { $0.tokens > 0 }.sorted { $0.tokens > $1.tokens }
 +        return UsageCard(title: "Context", trailing: "\(tokens(context)) of \(tokens(window)) · \(Int((pct * 100).rounded()))%") {
 +            GeometryReader { g in
 +                let w = g.size.width
@@ -16126,15 +16244,17 @@ index 0000000..dff5ec7
 +                        + [("Free " + tokens(max(0, window - context)), UsageColor.free)])
 +            }
 +            if limit > 0 {
-+                Label("Compacts at \(tokens(limit))", systemImage: "arrowtriangle.left.fill")
++                Label(guess ? "Compacts at about \(tokens(limit)) (≈95%, none seen here yet)"
++                      : burst == nil ? "Compacts at about \(tokens(limit)), as it has here" : "Compacts at \(tokens(limit))",
++                      systemImage: "arrowtriangle.left.fill")
 +                    .font(.system(size: 11)).foregroundStyle(color == DockPalette.text ? DockPalette.grey : color)
 +            }
 +            if let b = burst, b.raw > Int(Double(b.context) * 1.1) {
 +                Text("Claude Code still holds \(tokens(b.raw)): Burst sends a compacted \(tokens(b.context)).")
 +                    .font(.system(size: 11)).foregroundStyle(UsageColor.yellow)
 +            }
-+            if burst == nil {
-+                Text("The breakdown and compaction limit come from Claude Burst when it runs here.")
++            if burst == nil, !parts.isEmpty {
++                Text("The total is exact; the split is estimated from the transcript. Claude Burst gives exact figures when it runs here.")
 +                    .font(.system(size: 10)).foregroundStyle(DockPalette.grey)
 +            }
 +        }

@@ -114,4 +114,36 @@ final class UsageTests: XCTestCase {
         again.update(projectsDir: dir.deletingLastPathComponent(), now: now)
         XCTAssertEqual(again.summary(now: now).month, 6.5, accuracy: 0.0001)
     }
+
+    func testCompactLimit() {
+        let pct = Data(#"{"env":{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE":"60"}}"#.utf8)
+        XCTAssertEqual(DockUsage.compactLimit(window: 1_000_000, settings: pct, history: []).tokens, 600_000)
+        let seen = DockUsage.compactLimit(window: 200_000, settings: nil, history: [160_000, 170_000, 165_000, 400_000])
+        XCTAssertEqual(seen.tokens, 165_000)
+        XCTAssertFalse(seen.guess)
+        let none = DockUsage.compactLimit(window: 200_000, settings: nil, history: [160_000])
+        XCTAssertEqual(none.tokens, 190_000)
+        XCTAssertTrue(none.guess)
+    }
+
+    func testEstimateSplitsByText() throws {
+        let url = temp()
+        defer { try? FileManager.default.removeItem(at: url) }
+        // 4,000 characters of prompt: 1,000 tokens of the first reply's
+        // 21,000 is conversation, so 20,000 is system prompt and tools.
+        let prompt = String(repeating: "a", count: 4000)
+        var text = "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"\(prompt)\"}}\n"
+        text += reply("1", at: "2026-11-30T09:00:00Z", ctx: 21_000, read: 0)
+        let result = String(repeating: "b", count: 12000)
+        text += "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"content\":\"\(result)\"}]}}\n"
+        text += reply("2", at: "2026-11-30T09:01:00Z", ctx: 25_000, read: 21_000)
+        try Data(text.utf8).write(to: url)
+        let r = DockTurnReader()
+        _ = r.turns(url)
+        let parts = try XCTUnwrap(r.estimate(url))
+        XCTAssertEqual(parts.map(\.name), ["System prompt and tools", "Messages", "Tool results"])
+        XCTAssertEqual(parts[0].tokens, 20_000)
+        XCTAssertEqual(parts.reduce(0) { $0 + $1.tokens }, 25_000)
+        XCTAssertEqual(parts[2].tokens, 3_750)   // 12k of 16k characters
+    }
 }
