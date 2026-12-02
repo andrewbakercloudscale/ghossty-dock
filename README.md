@@ -517,7 +517,12 @@ While it installs the banner shows progress; then it offers **Restart**, or
 **Try Again** if the install failed. The sidebar's ⚙︎ also turns green and
 flashes (click it for About). Update runs `scripts/update.sh --install` in the clone the app
 was built from: pull, rebuild, install, then restart once your sessions are
-quiet (they are resumed as tabs). Log: `~/.local/state/ghostty-dock/update.log`.
+quiet (they are resumed as tabs). Installed from a release, it downloads the
+latest instead. With neither the clone nor a release install on the Mac (the
+app was copied there, or its clone was moved or deleted), it uses the updater
+inside the app (`Contents/Resources/updater`), which checks releases and
+installs the latest with `get.sh`; from 1.0.319 on, every app can always check.
+Log: `~/.local/state/ghostty-dock/update.log`.
 
 The **Restart** button (↻) is always at the top of the sidebar; it turns
 into a filled green circle when a newer build is installed under the running

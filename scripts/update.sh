@@ -262,7 +262,11 @@ function restart() {
     log "installed; restarting Ghostty Dock$($now || echo ' once sessions are quiet')"
     local args=()
     $now && args+=(--now)
-    "$ROOT/scripts/restart-dock.sh" "${args[@]}" >>"$LOG" 2>&1 || fail "could not restart; see $LOG"
+    # The app's own updater (Contents/Resources/updater) has no restart
+    # script; the release get.sh just installed does.
+    local restart_script="$ROOT/scripts/restart-dock.sh"
+    [ -x "$restart_script" ] || restart_script="$HOME/.local/share/ghostty-dock/scripts/restart-dock.sh"
+    "$restart_script" "${args[@]}" >>"$LOG" 2>&1 || fail "could not restart; see $LOG"
     trap - INT TERM HUP
     rm -f "$LOCK"
 }

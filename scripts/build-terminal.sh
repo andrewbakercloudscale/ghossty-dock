@@ -223,6 +223,14 @@ function package_app() {
     cp -R "$ROOT/Resources/agent-catalog" "$app/Contents/Resources/agent-catalog" || exit 1
     # The file viewer's page (⌘⇧E, DockViewer.swift).
     cp -R "$ROOT/Resources/viewer" "$app/Contents/Resources/viewer" || exit 1
+    # Its own updater, so it can always check for and install a release, even
+    # with neither the clone it was built from nor a release install on this
+    # Mac (the app was copied, or the clone moved). Update installs the
+    # release with get.sh, which leaves a release install for next time.
+    local updater="$app/Contents/Resources/updater"
+    mkdir -p "$updater/scripts" &&
+        cp "$ROOT/get.sh" "$updater/" &&
+        cp "$ROOT/scripts/update.sh" "$ROOT/scripts/update-config.sh" "$updater/scripts/" || exit 1
     stamp_version "$plist"
     # The holder every tab runs in, so tabs outlive the app (hold/).
     clang -O2 -Wall -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 \

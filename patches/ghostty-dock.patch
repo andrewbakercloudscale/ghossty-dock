@@ -14772,10 +14772,10 @@ index 0000000..0a5e412
 +}
 diff --git a/macos/Sources/Features/Dock/DockUpdates.swift b/macos/Sources/Features/Dock/DockUpdates.swift
 new file mode 100644
-index 0000000..c99e3be
+index 0000000..f9d2617
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUpdates.swift
-@@ -0,0 +1,442 @@
+@@ -0,0 +1,445 @@
 +import AppKit
 +import Combine
 +
@@ -14848,9 +14848,12 @@ index 0000000..c99e3be
 +    static let releaseFolder = FileManager.default.homeDirectoryForCurrentUser
 +        .appendingPathComponent(".local/share/ghostty-dock").path
 +
-+    /// The clone this was built from, else the release it was installed from.
++    /// The clone this was built from, else the release it was installed from,
++    /// else the updater inside the app (build-terminal.sh puts one there), so
++    /// a copied app, or one whose clone has gone, still checks and updates.
 +    private var script: String? {
-+        [Self.source, Self.releaseFolder].compactMap { $0 }
++        [Self.source, Self.releaseFolder, Bundle.main.resourceURL?.appendingPathComponent("updater").path]
++            .compactMap { $0 }
 +            .map { ($0 as NSString).appendingPathComponent("scripts/update.sh") }
 +            .first { FileManager.default.isExecutableFile(atPath: $0) }
 +    }
