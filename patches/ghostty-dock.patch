@@ -9066,10 +9066,10 @@ index 0000000..1ed1409
 +}
 diff --git a/macos/Sources/Features/Dock/DockScripts.swift b/macos/Sources/Features/Dock/DockScripts.swift
 new file mode 100644
-index 0000000..77f5dd7
+index 0000000..1069abf
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockScripts.swift
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,174 @@
 +import Darwin
 +import Foundation
 +
@@ -9141,6 +9141,107 @@ index 0000000..77f5dd7
 +            i += 1
 +        }
 +        return String(decoding: buf[start..<i].map { $0 == 0 ? 0x20 : $0 }, as: UTF8.self)
++    }
++}
++
++// MARK: The Scripts page
++
++extension DockScripts {
++    /// One line of `ps`.
++    struct PS: Equatable {
++        let pid: Int32
++        let ppid: Int32
++        let cpu: Double
++        let rss: UInt64
++        let seconds: Int
++        let args: String
++    }
++
++    /// A command a Claude session is running, with everything it started.
++    struct Proc: Identifiable, Equatable {
++        /// The shell Claude started it in.
++        let id: Int32
++        /// The claude process that started it.
++        let owner: Int32
++        let command: String
++        /// Every process of it, the shell first.
++        let pids: [Int32]
++        /// Percent of one core, all of them together.
++        let cpu: Double
++        let rss: UInt64
++        let seconds: Int
++        /// Its busiest process, when that is not the shell: what is doing the work.
++        let busiest: String?
++    }
++
++    /// `ps -axww -o pid=,ppid=,%cpu=,rss=,etime=,args=` in the C locale.
++    static func parse(ps text: String) -> [PS] {
++        text.split(separator: "\n").compactMap { line in
++            let f = line.split(separator: " ", maxSplits: 5, omittingEmptySubsequences: true)
++            guard f.count == 6, let pid = Int32(f[0]), let ppid = Int32(f[1]),
++                  let cpu = Double(f[2].replacingOccurrences(of: ",", with: ".")), let kb = UInt64(f[3]) else { return nil }
++            return PS(pid: pid, ppid: ppid, cpu: cpu, rss: kb * 1024, seconds: seconds(etime: String(f[4])), args: String(f[5]))
++        }
++    }
++
++    /// ps's elapsed time, `[[dd-]hh:]mm:ss`, in seconds.
++    static func seconds(etime: String) -> Int {
++        var days = 0, rest = Substring(etime)
++        if let dash = rest.firstIndex(of: "-") {
++            days = Int(rest[..<dash]) ?? 0
++            rest = rest[rest.index(after: dash)...]
++        }
++        let parts = rest.split(separator: ":").compactMap { Int($0) }
++        return days * 86400 + parts.reduce(0) { $0 * 60 + $1 }
++    }
++
++    /// Every command Claude sessions are running: a Claude shell whose
++    /// parent is not one too, with its whole tree.
++    static func scripts(_ all: [PS]) -> [Proc] {
++        let byPid = Dictionary(all.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
++        let kids = Dictionary(grouping: all, by: \.ppid)
++        return all.compactMap { p -> Proc? in
++            guard isClaudeShell(p.args), !(byPid[p.ppid].map { isClaudeShell($0.args) } ?? false) else { return nil }
++            var tree: [PS] = [], stack = [p]
++            while let next = stack.popLast(), tree.count < 500 {
++                tree.append(next)
++                stack += kids[next.pid] ?? []
++            }
++            let busiest = tree.dropFirst().max { $0.cpu < $1.cpu }
++            return Proc(id: p.pid, owner: p.ppid, command: command(of: p.args), pids: tree.map(\.pid),
++                        cpu: tree.reduce(0) { $0 + $1.cpu }, rss: tree.reduce(0) { $0 + $1.rss },
++                        seconds: p.seconds,
++                        busiest: busiest.flatMap { $0.cpu >= 1 ? program($0.args) : nil })
++        }
++        .sorted { $0.seconds > $1.seconds }
++    }
++
++    /// What Claude asked to run: the text of `eval '...'` in its shell's
++    /// arguments, unquoted, its lines joined by "; ".
++    static func command(of args: String) -> String {
++        guard let start = args.range(of: "eval '") else { return args }
++        var body = args[start.upperBound...]
++        if let end = body.range(of: "' < /dev/null", options: .backwards) { body = body[..<end.lowerBound] }
++        else if body.hasSuffix("'") { body = body.dropLast() }
++        let text = body.replacingOccurrences(of: "'\\''", with: "'").replacingOccurrences(of: "\\012", with: "\n")
++        return text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
++            .filter { !$0.isEmpty }.joined(separator: "; ")
++    }
++
++    /// A process's program name, from its arguments.
++    static func program(_ args: String) -> String {
++        let first = args.split(separator: " ").first.map(String.init) ?? args
++        return (first as NSString).lastPathComponent
++    }
++
++    /// Stops a command and all it started: SIGTERM now, SIGKILL to any
++    /// still running 3 s later.
++    static func stop(_ p: Proc) {
++        killpg(p.id, SIGTERM)
++        for pid in p.pids { kill(pid, SIGTERM) }
++        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3) {
++            for pid in p.pids where kill(pid, 0) == 0 { kill(pid, SIGKILL) }
++        }
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockSearch.swift b/macos/Sources/Features/Dock/DockSearch.swift
@@ -15560,10 +15661,10 @@ index 0000000..6b823a0
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsage.swift b/macos/Sources/Features/Dock/DockUsage.swift
 new file mode 100644
-index 0000000..e44fb00
+index 0000000..e4decfc
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsage.swift
-@@ -0,0 +1,766 @@
+@@ -0,0 +1,773 @@
 +import Foundation
 +
 +/// Ghostty Dock: the figures behind the Usage pane (⌘⇧I), read from Claude
@@ -15982,6 +16083,8 @@ index 0000000..e44fb00
 +        var dollars: Double
 +    }
 +    var days: [Day] = []
++    /// The 30 days before those, for the 60-day view.
++    var earlier: [Day] = []
 +    /// Today, hour by hour (24).
 +    var hours: [Double] = Array(repeating: 0, count: 24)
 +    /// The 30 days' average for each hour of the day.
@@ -16241,13 +16344,16 @@ index 0000000..e44fb00
 +                let day = String(bucket.prefix(10))
 +                let total = models.values.reduce(0, +)
 +                if bucket >= blockFrom { recentHours[bucket, default: 0] += total }
-+                if day >= prevKey, day < firstKey { out.prevMonth += total }
++                if day >= monthKey, day <= todayKey { out.monthToDate += total }
++                if day >= prevKey, day < firstKey {
++                    out.prevMonth += total
++                    for (m, v) in models { byDay[day, default: [:]][m, default: 0] += v }
++                }
 +                guard day >= firstKey, day <= todayKey else { continue }
 +                let hour = Int(bucket.suffix(2)) ?? 0
 +                for (m, v) in models { byDay[day, default: [:]][m, default: 0] += v; m30[m, default: 0] += v }
 +                p30[project, default: 0] += total
 +                if day >= weekKey { p7[project, default: 0] += total; out.week += total }
-+                if day >= monthKey { out.monthToDate += total }
 +                if day == todayKey {
 +                    out.hours[hour] += total
 +                    out.today += total
@@ -16281,6 +16387,8 @@ index 0000000..e44fb00
 +        for i in 0..<Self.days {
 +            let date = cal.date(byAdding: .day, value: i, to: first)!
 +            out.days.append(DockSpend.Day(date: date, byModel: byDay[dayKey(date)] ?? [:]))
++            let before = cal.date(byAdding: .day, value: i, to: prevFirst)!
++            out.earlier.append(DockSpend.Day(date: before, byModel: byDay[dayKey(before)] ?? [:]))
 +        }
 +        out.activeDays = out.days.filter { $0.total > 0 }.count
 +        out.typicalHours = hourSums.map { $0 / Double(max(1, out.activeDays)) }
@@ -16332,10 +16440,10 @@ index 0000000..e44fb00
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageModel.swift b/macos/Sources/Features/Dock/DockUsageModel.swift
 new file mode 100644
-index 0000000..0016739
+index 0000000..aba34a2
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageModel.swift
-@@ -0,0 +1,384 @@
+@@ -0,0 +1,423 @@
 +import AppKit
 +import Combine
 +import Darwin
@@ -16358,11 +16466,12 @@ index 0000000..0016739
 +
 +    /// Two pages: this session (and today), and the long run.
 +    enum Tab: String, CaseIterable {
-+        case session, history
++        case session, history, scripts
 +        var label: String {
 +            switch self {
 +            case .session: return "This Session"
 +            case .history: return "Long Term"
++            case .scripts: return "Scripts"
 +            }
 +        }
 +
@@ -16370,6 +16479,7 @@ index 0000000..0016739
 +        init(saved: String?) {
 +            switch saved {
 +            case "spend", "mac", "history": self = .history
++            case "scripts": self = .scripts
 +            default: self = .session
 +            }
 +        }
@@ -16408,6 +16518,9 @@ index 0000000..0016739
 +    /// Files read of how many, while the 30-day scan runs.
 +    @Published private(set) var scanning: (done: Int, of: Int)?
 +    @Published private(set) var mac = Mac()
++    /// The commands Claude sessions are running, on the Scripts page.
++    @Published private(set) var scripts: [DockScripts.Proc] = []
++    static let confirmStopKey = "dock.usage.confirmStop"
 +    @Published private(set) var license: String?
 +
 +    struct Mac: Equatable {
@@ -16594,6 +16707,7 @@ index 0000000..0016739
 +            fetchBurst(sids)
 +            if tab == .history && !collapsed { readMac() }
 +        }
++        if tab == .scripts && !collapsed { readScripts() }
 +        // The days every minute while a pane shows them; folded, every 10
 +        // minutes, for where Claude Code compacts.
 +        if !collapsed && tick % 12 == 0 || Date().timeIntervalSince(spendAt) > 600 { updateSpend() }
@@ -16664,6 +16778,39 @@ index 0000000..0016739
 +        }
 +    }
 +
++    // MARK: Scripts
++
++    func readScripts() {
++        worker.queue.async {
++            let out = DockProcess.run("/bin/ps", ["-axww", "-o", "pid=,ppid=,%cpu=,rss=,etime=,args="],
++                                      environment: ["LC_ALL": "C"], timeout: 5)?.text ?? ""
++            let found = DockScripts.scripts(DockScripts.parse(ps: out))
++            Task { @MainActor in if self.scripts != found { self.scripts = found } }
++        }
++    }
++
++    /// Stops a command, asking first unless told not to.
++    func stop(_ p: DockScripts.Proc, in session: String) {
++        if UserDefaults.standard.object(forKey: Self.confirmStopKey) as? Bool ?? true {
++            let alert = NSAlert()
++            alert.messageText = "Stop this command of \(session)?"
++            alert.informativeText = String(p.command.prefix(300))
++                + "\n\nIt and the \(p.pids.count - 1) processes it started are asked to end, and made to after 3 seconds. Claude sees the command fail."
++            alert.addButton(withTitle: "Stop")
++            alert.addButton(withTitle: "Cancel")
++            alert.showsSuppressionButton = true
++            alert.suppressionButton?.title = "Do not ask again"
++            guard alert.runModalNearPointer() == .alertFirstButtonReturn else { return }
++            if alert.suppressionButton?.state == .on { UserDefaults.standard.set(false, forKey: Self.confirmStopKey) }
++        }
++        DockLog.restart.info("stopping command \(p.id) of \(session, privacy: .public)")
++        DockScripts.stop(p)
++        scripts.removeAll { $0.id == p.id }
++        for delay in [0.5, 3.5] {
++            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.readScripts() }
++        }
++    }
++
 +    // MARK: This Mac
 +
 +    private func readMac() {
@@ -16722,10 +16869,10 @@ index 0000000..0016739
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..9717c2a
+index 0000000..a97a646
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1066 @@
+@@ -0,0 +1,1189 @@
 +import Charts
 +import SwiftUI
 +
@@ -16923,6 +17070,8 @@ index 0000000..9717c2a
 +                    case .history:
 +                        DockUsageHistoryTab(row: row)
 +                        DockUsageMacTab()
++                    case .scripts:
++                        DockUsageScriptsTab(row: row)
 +                    }
 +                }
 +                .padding(12)
@@ -17547,6 +17696,7 @@ index 0000000..9717c2a
 +    @ObservedObject private var model = DockUsageModel.shared
 +    @ObservedObject private var sessions = DockSessions.shared
 +    @State private var week = false
++    @AppStorage("dock.usage.dayRange") private var range = 30
 +    @State private var hoverDay: DockSpend.Day?
 +
 +    var body: some View {
@@ -17558,29 +17708,47 @@ index 0000000..9717c2a
 +        }
 +    }
 +
++    /// The days the chart shows, and the same number before them.
++    private func window(_ s: DockSpend) -> (days: [DockSpend.Day], prior: Double?) {
++        switch range {
++        case 7: return (Array(s.days.suffix(7)), s.days.dropLast(7).suffix(7).reduce(0) { $0 + $1.total })
++        case 60: return (s.earlier + s.days, nil)
++        default: return (s.days, s.prevMonth)
++        }
++    }
++
 +    private func days(_ s: DockSpend) -> some View {
-+        let avg = s.averagePerDay
-+        let trend = s.prevMonth > 0 ? s.month / s.prevMonth : nil
++        let (list, prior) = window(s)
++        let total = list.reduce(0) { $0 + $1.total }
++        let active = list.filter { $0.total > 0 }.count
++        let avg = active > 0 ? total / Double(active) : 0
++        let trend = (prior ?? 0) > 0 ? total / prior! : nil
 +        let shown = hoverDay
-+        let peak = s.days.max { $0.total < $1.total }
++        let peak = list.max { $0.total < $1.total }
 +        let monthName = Date().formatted(.dateTime.month(.abbreviated))
-+        return UsageCard(title: "Last 30 days",
++        return UsageCard(title: "Last \(list.count) days",
 +                         trailing: shown.map { "\($0.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))): \(money($0.total))" } ?? "") {
++            Picker("", selection: $range) {
++                Text("7 days").tag(7)
++                Text("30 days").tag(30)
++                Text("60 days").tag(60)
++            }
++            .pickerStyle(.segmented).labelsHidden()
 +            HStack(alignment: .firstTextBaseline, spacing: 10) {
-+                Text(money(s.month)).font(.system(size: 15, weight: .semibold).monospacedDigit())
++                Text(money(total)).font(.system(size: 15, weight: .semibold).monospacedDigit())
 +                    .foregroundStyle(DockPalette.green)
 +                Text("\(money(avg))/day").font(.system(size: 12).monospacedDigit())
 +                if let trend {
 +                    Text("\(trend >= 1 ? "▲" : "▼") \(ratio(trend)) vs prior")
 +                        .font(.system(size: 12).monospacedDigit())
 +                        .foregroundStyle(trend >= 1.5 ? UsageColor.yellow : trend < 1 ? DockPalette.green : DockPalette.text)
-+                        .help("Against the 30 days before: \(money(s.prevMonth)).")
++                        .help("Against the \(list.count) days before: \(money(prior ?? 0)).")
 +                }
 +            }
 +            Chart {
-+                ForEach(Array(s.days.enumerated()), id: \.element.id) { i, d in
++                ForEach(Array(list.enumerated()), id: \.element.id) { i, d in
 +                    BarMark(x: .value("Day", d.date, unit: .day), y: .value("Spend", d.total))
-+                        .foregroundStyle(i == s.days.count - 1 ? DockPalette.teal
++                        .foregroundStyle(i == list.count - 1 ? DockPalette.teal
 +                                         : avg > 0 && d.total > avg * 2 ? UsageColor.red
 +                                         : avg > 0 && d.total > avg * 1.5 ? UsageColor.yellow : DockPalette.green)
 +                }
@@ -17593,14 +17761,14 @@ index 0000000..9717c2a
 +                AxisGridLine().foregroundStyle(DockPalette.surface)
 +                AxisValueLabel { if let d = v.as(Double.self) { Text(money(d)).font(.system(size: 9)) } }
 +            } }
-+            .chartXAxis { AxisMarks(values: .stride(by: .day, count: 7)) { _ in
++            .chartXAxis { AxisMarks(values: .stride(by: .day, count: range == 7 ? 1 : range == 60 ? 14 : 7)) { _ in
 +                AxisValueLabel(format: .dateTime.day().month(.abbreviated)).font(.system(size: 9))
 +            } }
 +            .chartOverlay { proxy in
 +                GeometryReader { g in
 +                    Rectangle().fill(.clear).contentShape(Rectangle()).onContinuousHover { phase in
 +                        if case .active(let p) = phase, let date: Date = proxy.value(atX: p.x - g[proxy.plotAreaFrame].origin.x) {
-+                            hoverDay = s.days.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
++                            hoverDay = list.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
 +                        } else {
 +                            hoverDay = nil
 +                        }
@@ -17638,7 +17806,7 @@ index 0000000..9717c2a
 +    private func models(_ s: DockSpend) -> some View {
 +        let list = slices(s)
 +        let total = max(list.reduce(0) { $0 + $1.1 }, 0.0001)
-+        return UsageCard(title: "By model", trailing: "30 days") {
++        return UsageCard(title: "By model", trailing: "30 days · \(money(s.month))") {
 +            HStack(alignment: .center, spacing: 16) {
 +                if #available(macOS 14.0, *) {
 +                    Chart(list.indices, id: \.self) { i in
@@ -17658,17 +17826,25 @@ index 0000000..9717c2a
 +                            Text(money(list[i].1)).font(.system(size: 11).monospacedDigit()).foregroundStyle(DockPalette.grey)
 +                        }
 +                    }
++                    Divider()
++                    HStack(spacing: 6) {
++                        Text("Total").font(.system(size: 11, weight: .semibold))
++                        Spacer()
++                        Text(money(total)).font(.system(size: 11, weight: .semibold).monospacedDigit())
++                    }
 +                }
 +            }
 +        }
 +    }
 +
 +    private func projects(_ s: DockSpend) -> some View {
-+        let list = Array((week ? s.projects7 : s.projects30).prefix(8))
++        let all = week ? s.projects7 : s.projects30
++        let list = Array(all.prefix(8))
++        let rest = all.dropFirst(8)
 +        let total = week ? s.week : s.month
 +        let top = list.first?.dollars ?? 1
 +        let mine = row.flatMap { r in r.project.map { ($0 as NSString).lastPathComponent } }
-+        return UsageCard(title: "Projects") {
++        return UsageCard(title: "Projects", trailing: "\(all.count) · \(money(total))") {
 +            Picker("", selection: $week) {
 +                Text("30 days").tag(false)
 +                Text("7 days").tag(true)
@@ -17689,6 +17865,22 @@ index 0000000..9717c2a
 +                            .font(.system(size: 11).monospacedDigit()).foregroundStyle(DockPalette.grey)
 +                            .frame(width: 84, alignment: .trailing)
 +                    }
++                }
++                if !rest.isEmpty {
++                    let r = rest.reduce(0) { $0 + $1.dollars }
++                    HStack {
++                        Text("\(rest.count) more").font(.system(size: 11)).foregroundStyle(DockPalette.grey)
++                            .help(rest.map { "\($0.name) \(money($0.dollars))" }.joined(separator: "\n"))
++                        Spacer()
++                        Text(money(r) + (total > 0 ? "  \(Int((r / total * 100).rounded()))%" : ""))
++                            .font(.system(size: 11).monospacedDigit()).foregroundStyle(DockPalette.grey)
++                    }
++                }
++                Divider()
++                HStack {
++                    Text("Total").font(.system(size: 11, weight: .semibold))
++                    Spacer()
++                    Text(money(total)).font(.system(size: 11, weight: .semibold).monospacedDigit())
 +                }
 +            }
 +        }
@@ -17791,6 +17983,84 @@ index 0000000..9717c2a
 +            Text(value).font(.system(size: 11.5, weight: .medium)).foregroundStyle(color)
 +        }
 +    }
++}
++
++// MARK: Scripts
++
++/// What every Claude session is running, with its CPU and memory, and Stop.
++private struct DockUsageScriptsTab: View {
++    let row: DockSessions.Row?
++    @ObservedObject private var model = DockUsageModel.shared
++    @ObservedObject private var sessions = DockSessions.shared
++
++    var body: some View {
++        let list = model.scripts
++        let groups = Dictionary(grouping: list, by: \.owner)
++        let owners = groups.keys.sorted { a, b in
++            let ra = a == row?.pid, rb = b == row?.pid
++            if ra != rb { return ra }
++            return name(a) < name(b)
++        }
++        UsageCard(title: "Scripts", trailing: list.isEmpty ? "" :
++                    "\(list.count) running · \(cpu(list.reduce(0) { $0 + $1.cpu })) · \(bytes(list.reduce(0) { $0 + $1.rss }))") {
++            if list.isEmpty {
++                Text("No Claude session is running a command.")
++                    .font(.system(size: 11)).foregroundStyle(DockPalette.grey)
++            } else {
++                Text("CPU is of one core; a command counts everything it started.")
++                    .font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
++            }
++        }
++        ForEach(owners, id: \.self) { owner in
++            let procs = groups[owner] ?? []
++            let r = sessions.rows.first { $0.pid == owner }
++            UsageCard(title: name(owner),
++                      trailing: "\(procs.count) · \(cpu(procs.reduce(0) { $0 + $1.cpu })) · \(bytes(procs.reduce(0) { $0 + $1.rss }))") {
++                if let r, r.scripting {
++                    Text("Its turn is over; these were left running.")
++                        .font(.system(size: 10.5)).foregroundStyle(DockPalette.peach)
++                }
++                VStack(alignment: .leading, spacing: 8) {
++                    ForEach(procs) { p in line(p, session: name(owner)) }
++                }
++            }
++        }
++    }
++
++    private func name(_ owner: Int32) -> String {
++        sessions.rows.first { $0.pid == owner }?.name ?? "Claude outside the dock (pid \(owner))"
++    }
++
++    private func line(_ p: DockScripts.Proc, session: String) -> some View {
++        VStack(alignment: .leading, spacing: 3) {
++            Text(p.command)
++                .font(.system(size: 11, design: .monospaced))
++                .lineLimit(2).truncationMode(.tail)
++                .help(p.command)
++            HStack(spacing: 10) {
++                Text(p.seconds < 60 ? "\(p.seconds)s" : DockUsage.pause(Double(p.seconds)))
++                    .foregroundStyle(DockPalette.grey)
++                    .help("Running for")
++                Text(cpu(p.cpu)).foregroundStyle(p.cpu >= 80 ? UsageColor.red : p.cpu >= 25 ? UsageColor.yellow : DockPalette.text)
++                    .help("CPU, percent of one core")
++                Text(bytes(p.rss)).help("Memory")
++                if p.pids.count > 1 {
++                    Text("\(p.pids.count) processes").foregroundStyle(DockPalette.grey)
++                }
++                if let b = p.busiest {
++                    Text(b).foregroundStyle(DockPalette.grey).lineLimit(1).help("Its busiest process")
++                }
++                Spacer()
++                Button("Stop") { model.stop(p, in: session) }
++                    .buttonStyle(.borderless)
++                    .foregroundStyle(UsageColor.red)
++                    .help("End it and everything it started")
++            }
++            .font(.system(size: 11).monospacedDigit())
++        }
++    }
++
++    private func cpu(_ v: Double) -> String { String(format: "%.0f%% CPU", v) }
 +}
 diff --git a/macos/Sources/Features/Dock/DockViewer.swift b/macos/Sources/Features/Dock/DockViewer.swift
 new file mode 100644

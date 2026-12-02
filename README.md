@@ -306,7 +306,7 @@ reports each session's status.
 - **Usage (⌘⇧I, or Settings → Sidebar)**: a pane at the right of each Claude
   session, on until you hide it (× asks first; ⌘⇧I brings it back; shell
   tabs hide it, and ⌘⇧I on one shows it there too), which » folds to a slim
-  strip of cost, context and $/hour. Two pages.
+  strip of cost, context and $/hour. Three pages.
   *This Session*: what it has spent and its $/hour, its context against the
   window with where it gets expensive (40%), wasteful (70%) and compacts,
   charts of context and cost per turn (hover for a turn), what stands out
@@ -315,9 +315,14 @@ reports each session's status.
   session: spend and where the day will end at a typical pace, what pauses
   cost, a typical day by hour, the 5-hour block and its burn rate, each
   session's spend, and the costliest turns with why they cost.
-  *Long Term*: the last 30 days by day against the 30 before, the peak, this
-  week and month, a pie by model, projects over 30 or 7 days, and this Mac's
-  memory, plan and Claude Burst's state. Read from Claude Code's transcripts
+  *Long Term*: spend by day over 7, 30 or 60 days against the same span
+  before, the peak, this week and month, a pie by model with its total,
+  projects over 30 or 7 days with their total, and this Mac's memory, plan
+  and Claude Burst's state.
+  *Scripts*: every command a Claude session is running, by session, with how
+  long it has run and its CPU and memory (everything it started counted, and
+  its busiest process named), and Stop, which ends it and all it started
+  (asks first). Read from Claude Code's transcripts
   (the first 60-day read takes a minute or so, then only what is new);
   Claude Burst adds the context breakdown and compaction limit when it runs
   here. With the old text panel installed it asks once, at launch, whether to
