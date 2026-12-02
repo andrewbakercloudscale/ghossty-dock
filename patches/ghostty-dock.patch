@@ -3217,10 +3217,10 @@ index 0000000..3725d37
 +}
 diff --git a/macos/Sources/Features/Dock/DockBrowser.swift b/macos/Sources/Features/Dock/DockBrowser.swift
 new file mode 100644
-index 0000000..39fe17e
+index 0000000..dfc3f2f
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockBrowser.swift
-@@ -0,0 +1,532 @@
+@@ -0,0 +1,544 @@
 +import AppKit
 +import SwiftUI
 +
@@ -3597,7 +3597,7 @@ index 0000000..39fe17e
 +                    DockBrowserHandle(width: width,
 +                                      onDrag: { dragWidth = $0 },
 +                                      onEnd: { if let w = dragWidth { savedWidth = w }; dragWidth = nil })
-+                        .frame(width: 7)
++                        .frame(width: DockBrowserHandle.width)
 +                }
 +                VStack(spacing: 0) {
 +                    DockBrowserTabStrip(model: model)
@@ -3618,6 +3618,8 @@ index 0000000..39fe17e
 +/// terminal's and Chromium's cursors, and the drag is measured in window
 +/// coordinates, which do not move as the handle itself moves.
 +struct DockBrowserHandle: NSViewRepresentable {
++    /// Wide enough to grab without hunting for it.
++    static let width = 12.0
 +    let width: Double
 +    let onDrag: (Double) -> Void
 +    let onEnd: () -> Void
@@ -3634,7 +3636,8 @@ index 0000000..39fe17e
 +        var width = 0.0
 +        var onDrag: (Double) -> Void = { _ in }
 +        var onEnd: () -> Void = {}
-+        private var start: (x: CGFloat, width: Double)?
++        private var start: (x: CGFloat, width: Double)? { didSet { needsDisplay = true } }
++        private var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
 +
 +        override var mouseDownCanMoveWindow: Bool { false }
 +        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -3646,20 +3649,29 @@ index 0000000..39fe17e
 +            trackingAreas.forEach(removeTrackingArea)
 +            addTrackingArea(NSTrackingArea(rect: .zero,
 +                                           options: [.cursorUpdate, .mouseEnteredAndExited, .mouseMoved,
-+                                                     .activeInKeyWindow, .inVisibleRect],
++                                                     .activeAlways, .inVisibleRect],
 +                                           owner: self))
 +        }
 +
 +        override func cursorUpdate(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
-+        override func mouseEntered(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
-+        override func mouseMoved(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
++        override func mouseEntered(with event: NSEvent) { NSCursor.resizeLeftRight.set(); hovering = true }
++        override func mouseMoved(with event: NSEvent) { NSCursor.resizeLeftRight.set(); hovering = true }
 +        override func mouseExited(with event: NSEvent) {
++            hovering = false
 +            if start == nil { NSCursor.arrow.set() }
 +        }
 +
++        /// A line the length of the edge and a grip in its middle, both
++        /// stronger under the pointer and while dragging, so the edge can
++        /// be found and held.
 +        override func draw(_ dirtyRect: NSRect) {
-+            NSColor.separatorColor.setFill()
-+            NSRect(x: bounds.midX - 0.5, y: 0, width: 1, height: bounds.height).fill()
++            let active = hovering || start != nil
++            (active ? NSColor.controlAccentColor : NSColor.separatorColor).setFill()
++            let line = active ? 2.0 : 1.0
++            NSRect(x: bounds.midX - line / 2, y: 0, width: line, height: bounds.height).fill()
++            let grip = NSRect(x: bounds.midX - 2.5, y: bounds.midY - 22, width: 5, height: 44)
++            (active ? NSColor.controlAccentColor : NSColor.tertiaryLabelColor).setFill()
++            NSBezierPath(roundedRect: grip, xRadius: 2.5, yRadius: 2.5).fill()
 +        }
 +
 +        override func mouseDown(with event: NSEvent) {
@@ -16869,7 +16881,7 @@ index 0000000..aba34a2
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..f7bb6df
+index 0000000..b0665a8
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
 @@ -0,0 +1,1193 @@
@@ -16893,7 +16905,7 @@ index 0000000..f7bb6df
 +    }
 +    /// Beside Claude sessions; beside a shell only when asked for there.
 +    private var shown: Bool { model.open && (row?.sessionId != nil || model.shellToo) }
-+    private var width: Double { model.collapsed ? Self.railWidth : (dragWidth ?? savedWidth) + 7 }
++    private var width: Double { model.collapsed ? Self.railWidth : (dragWidth ?? savedWidth) + DockBrowserHandle.width }
 +
 +    var body: some View {
 +        HStack(spacing: 0) {
@@ -16902,7 +16914,7 @@ index 0000000..f7bb6df
 +                    DockBrowserHandle(width: dragWidth ?? savedWidth,
 +                                      onDrag: { dragWidth = max(320, min(900, $0)) },
 +                                      onEnd: { if let w = dragWidth { savedWidth = w }; dragWidth = nil })
-+                        .frame(width: 7)
++                        .frame(width: DockBrowserHandle.width)
 +                }
 +                // Only the tab in front draws its pane: every tab has one,
 +                // and the hidden ones redrawing charts would cost for nothing.
@@ -18616,7 +18628,7 @@ index 0000000..61cb6d8
 +}
 diff --git a/macos/Sources/Features/Dock/DockViewerView.swift b/macos/Sources/Features/Dock/DockViewerView.swift
 new file mode 100644
-index 0000000..d5e7c01
+index 0000000..e792dbc
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockViewerView.swift
 @@ -0,0 +1,117 @@
@@ -18646,7 +18658,7 @@ index 0000000..d5e7c01
 +                DockBrowserHandle(width: width,
 +                                  onDrag: { dragWidth = $0 },
 +                                  onEnd: { if let w = dragWidth { savedWidth = w }; dragWidth = nil })
-+                    .frame(width: 7)
++                    .frame(width: DockBrowserHandle.width)
 +                VStack(spacing: 0) {
 +                    DockViewerTabStrip(model: model)
 +                    DockViewerBar(model: model)
