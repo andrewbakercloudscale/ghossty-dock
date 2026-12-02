@@ -21,6 +21,13 @@ SCRIPT_DIR=$(cd "$([[ "$0" == */* ]] && echo "${0%/*}" || echo .)" && pwd)
 STATE_DIR="$HOME/.local/state/ghostty-dock"
 LOG="$STATE_DIR/restart-dock.log"
 SAVED="$STATE_DIR/open-sessions.tsv"
+# claude processes that are not a tab's session: a headless claude -p (a git
+# hook, a build script, Claude Burst's handover writer), and the helpers a
+# session starts, such as `claude daemon run --origin transient --spawned-by
+# {...}` (Claude Code 2.x, one per session). Taken for sessions, a restart
+# reopened each helper in a window of its own, where it failed.
+NOT_A_SESSION=' (-p|--print)( |$)| daemon (run|start|stop)( |$)| --spawned-by | mcp serve( |$)'
+
 # Which app instance wrote $SAVED ("<pid> <start time>"). A list some other
 # instance wrote - copied over from another Mac, or left by an app that ran
 # before it arrived - is restored, never written over by --save.
@@ -144,14 +151,13 @@ function app_pid() {
 function claudes_under() {
     local roots="$*"
     [ -z "$roots" ] && return 0
-    procs | awk -v roots="$roots" '
+    procs | awk -v roots="$roots" -v skip="$NOT_A_SESSION" '
         BEGIN { n = split(roots, r, " "); for (i = 1; i <= n; i++) root[r[i]] = 1 }
         { parent[$1] = $2; cmd[$1] = $0 }
         END {
             for (p in cmd) {
                 if (cmd[p] !~ /^ *[0-9]+ +[0-9]+ +[^ ]+ +[^ ]+ +([^ ]*\/)?claude( |$)/) continue
-                # A headless claude -p (a git hook or build script) belongs to no tab.
-                if (cmd[p] ~ / (-p|--print)( |$)/) continue
+                if (cmd[p] ~ skip) continue
                 q = p
                 while (q > 1) { q = parent[q]; if (q in root) { print p; break } }
             }
@@ -408,7 +414,7 @@ function claude_table() {
         hooks=$(grep -Ho '"session_id":"[^"]*"\|"claude_pid":[0-9]*' $files 2>/dev/null)
     fi
     # macOS awk takes no newlines in -v, so the hook lines come as a file.
-    procs | awk -v roots="$roots" '
+    procs | awk -v roots="$roots" -v skip="$NOT_A_SESSION" '
         BEGIN { n = split(roots, r, " "); for (i = 1; i <= n; i++) root[r[i]] = 1 }
         FILENAME != "-" {
             if ($0 == "") next
@@ -423,7 +429,7 @@ function claude_table() {
         END {
             for (p in cmd) {
                 if (cmd[p] !~ /^([^ ]*\/)?claude( |$)/) continue
-                if (cmd[p] ~ / (-p|--print)( |$)/) continue
+                if (cmd[p] ~ skip) continue
                 q = p
                 while (q > 1) {
                     q = parent[q]
@@ -591,7 +597,7 @@ function restore_foreign() {
 # exits, and taking that for the session being back left its tab unopened.
 function running_anywhere() {
     local sid="$1"
-    ps -axo tty=,command= | grep -vE "^ *\?\? | -p | --print " \
+    ps -axo tty=,command= | grep -vE "^ *\?\? " | grep -vE -- "$NOT_A_SESSION" \
         | grep -qE "^ *[^ ]+ +(caffeinate -i )?claude .*--(session-id|resume) $sid( |$)"
 }
 

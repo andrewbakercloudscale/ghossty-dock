@@ -41,6 +41,7 @@ function main() {
     test_items "$tmp"
     test_foreign_saved "$tmp"
     test_ended "$tmp"
+    test_helpers
 
     echo "$PASSED passed, $FAILED failed"
     [ "$FAILED" -eq 0 ]
@@ -183,6 +184,21 @@ function test_ended() {
     printf '%s\tsid-cyber\t%s\t--g\n' "$HOME/cyber" "$(($(date +%s) - 3600))" >"$ENDED"
     recover_ended "$(date +%s)"
     expect "one that ended long before the quit is not listed" "$(cat "$MISSING" 2>/dev/null)" ""
+}
+
+# Claude Code starts helpers under each session (claude daemon run --origin
+# transient --spawned-by {...}). They are not sessions: a restart that took
+# them for some opened an extra window per session, each failing.
+function test_helpers() {
+    PROCS='  100     1 ttys001  1:00 /bin/zsh
+  200   100 ttys001  1:00 claude --dangerously-skip-permissions --resume sid-a
+  201   200 ttys001  0:50 /Users/x/.local/bin/claude --dangerously-skip-permissions daemon run --origin transient --spawned-by {"label":"claude","cwd":"/Users/x/code","pid":200}
+  202   200 ttys001  0:40 claude -p --resume sid-a --fork-session
+  203   200 ttys001  0:30 claude mcp serve
+  300   100 ttys002  1:00 /opt/homebrew/bin/claude --continue'
+    expect "only sessions are found under a tab" "$(claudes_under 100 | sort | tr '\n' ' ')" "200 300 "
+    expect "nor listed as open" "$(claude_table 100 | cut -f1 | sort | tr '\n' ' ')" "200 300 "
+    PROCS=""
 }
 
 function expect() {
