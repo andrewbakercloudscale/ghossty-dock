@@ -16869,10 +16869,10 @@ index 0000000..aba34a2
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..a97a646
+index 0000000..f7bb6df
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1189 @@
+@@ -0,0 +1,1193 @@
 +import Charts
 +import SwiftUI
 +
@@ -17479,8 +17479,10 @@ index 0000000..a97a646
 +        let hit = t?.cacheHit ?? 1
 +        let cacheColor: Color = head ? DockPalette.blue : hit < 0.7 ? UsageColor.red : hit < 0.9 ? UsageColor.yellow : DockPalette.green
 +        return HStack(spacing: 6) {
-+            Text(head ? "Turn" : "\(t!.n)").frame(width: 38, alignment: .trailing)
-+            Text(head ? "Time" : t!.date.formatted(date: .omitted, time: .shortened)).frame(width: 52, alignment: .leading)
++            // Turn numbers reach five digits and times "12:45 PM": one line
++            // each, wide enough for both.
++            Text(head ? "Turn" : "\(t!.n)").frame(width: 46, alignment: .trailing)
++            Text(head ? "Time" : t!.date.formatted(date: .omitted, time: .shortened)).frame(width: 60, alignment: .leading)
 +            Text(head ? "Model" : DockUsage.modelName(t!.model)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
 +            Text(head ? "Cost" : money(t!.cost)).foregroundStyle(costColor).frame(width: 50, alignment: .trailing)
 +            Text(head ? "Input" : tokens(t!.context)).frame(width: 50, alignment: .trailing)
@@ -17489,6 +17491,8 @@ index 0000000..a97a646
 +                .frame(width: 42, alignment: .trailing)
 +            Text(head ? "Cache" : "\(Int((hit * 100).rounded()))%").foregroundStyle(cacheColor).frame(width: 42, alignment: .trailing)
 +        }
++        .lineLimit(1)
++        .minimumScaleFactor(0.8)
 +        .foregroundStyle(head ? DockPalette.blue : DockPalette.text)
 +        .fontWeight(head ? .semibold : .regular)
 +    }
