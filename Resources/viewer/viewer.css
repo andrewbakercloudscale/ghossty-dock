@@ -65,3 +65,14 @@ main.image { max-width: none; display: flex; justify-content: center; }
 main.image img { max-width: 100%; height: auto; }
 
 .note { color: var(--muted); padding: 24px; }
+
+/* A folder's listing (right-click → View on a folder). */
+.folder h1 { font-size: 1.1em; font-weight: 600; color: var(--muted); margin: .2em 0 .8em; word-break: break-all; }
+.folder ul { list-style: none; padding: 0; margin: 0; }
+.folder li { padding: .25em .4em; border-radius: 5px; }
+.folder li:hover { background: var(--code-bg); }
+.folder li a { text-decoration: none; display: block; }
+.folder li.dir a { font-weight: 600; }
+.folder li.dir a::before { content: "📁  "; }
+.folder li.file a::before { content: "📄  "; }
+.folder li.up a::before { content: "↑  "; }

@@ -421,6 +421,13 @@ reports each session's status.
 - Images and PDFs show as they are.
 - HTML files, web links and anything else open in their usual app, as before.
 
+**Right-click → View** on selected text does the same without ⌘: a selected
+file name opens in the viewer, a folder is listed there (click a file to open
+it in a tab of its own, a subfolder to list it), and a selected web link opens
+in the browser beside the terminal. It works on a name relative to the
+terminal's folder and on `path:12`. The terminal's right-click menu has no
+Split items; the View menu and its keys still split.
+
 It reloads as the file changes, keeping your place. Each file is a tab; ⌘-click
 an open one to bring it to the front. ⌘⇧E hides and shows it, and the bar has
 reload, Show in Finder, open in its usual app, and × to close it and its

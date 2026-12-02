@@ -1,6 +1,6 @@
 // Ghostty Dock's file viewer: renders the file named after the # of this
 // page's address. Markdown is rendered, source and text files highlighted,
-// images shown, Mermaid diagrams drawn. The app serves this page, and the file under /f<path> of
+// images shown, Mermaid diagrams drawn, folders listed. The app serves this page, and the file under /f<path> of
 // the same origin, over dockview:// (DockViewer.swift), and calls
 // dockReload() when the file changes.
 
@@ -127,6 +127,21 @@ function renderCode(text) {
     `<td><pre><code class="hljs">${highlight(text, lang)}</code></pre></td></tr></table>`;
 }
 
+// A folder: what is in it, folders first. A click opens the entry in a
+// viewer tab of its own (DockViewerModel's link handling), the same as a
+// link in a Markdown file.
+function renderFolder(entries) {
+  doc.className = 'folder';
+  base.href = fileURL(path.replace(/\/?$/, '/'));
+  const rows = entries.map(e => {
+    const href = encodeURIComponent(e.name) + (e.folder ? '/' : '');
+    return `<li class="${e.folder ? 'dir' : 'file'}"><a href="${href}">${escape(e.name)}${e.folder ? '/' : ''}</a></li>`;
+  });
+  const up = path.replace(/\/$/, '') === '' ? '' : '<li class="dir up"><a href="../">..</a></li>';
+  doc.innerHTML = `<h1>${escape(path)}</h1>` +
+    (entries.length ? `<ul>${up}${rows.join('')}</ul>` : `<ul>${up}</ul><p class="note">This folder is empty.</p>`);
+}
+
 // Marked when done, diagrams and all (the viewer test waits for it).
 async function render() {
   delete doc.dataset.rendered;
@@ -144,6 +159,7 @@ async function show() {
   try {
     const res = await fetch(fileURL(path), { cache: 'no-store' });
     if (!res.ok) throw new Error(await res.text() || res.statusText);
+    if (res.headers.get('X-Dock-Folder') === '1') { renderFolder(await res.json()); return; }
     text = await res.text();
   } catch (e) {
     doc.className = '';

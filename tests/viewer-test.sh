@@ -36,13 +36,14 @@ function main() {
 
     local out
     out=$(VIEWER_PAGE="$ROOT/Resources/viewer" "$tmp/render" "$tmp/plan.md" "$tmp/tool.sh" \
-        "$tmp/with space.md" "$tmp/missing.md" "$tmp/diagrams.md" 2>&1)
-    local plan code spaced missing diagrams
+        "$tmp/with space.md" "$tmp/missing.md" "$tmp/diagrams.md" "$tmp/notes" 2>&1)
+    local plan code spaced missing diagrams folder
     plan=$(section "$out" plan.md)
     code=$(section "$out" tool.sh)
     spaced=$(section "$out" "with space.md")
     missing=$(section "$out" missing.md)
     diagrams=$(section "$out" diagrams.md)
+    folder=$(section "$out" notes)
 
     expect "Markdown is rendered" "$(sed -n 2p <<<"$plan")" "md"
     has "a heading's text, without its #" "$plan" "^The plan$"
@@ -63,6 +64,11 @@ function main() {
     has "and says why" "$diagrams" "This diagram did not draw"
     lacks "HTML in a diagram never runs" "$diagrams" "^ERROR: ran"
     lacks "every file finishes rendering" "$out" "^ERROR: never finished"
+    expect "a folder is listed" "$(sed -n 2p <<<"$folder")" "folder"
+    has "its subfolders" "$folder" "^sub/$"
+    has "its files" "$folder" "^read me.md$"
+    lacks "not its hidden files" "$folder" "secret"
+    lacks "no page errors in a folder" "$folder" "^ERROR"
 
     echo "$PASSED passed, $FAILED failed"
     [ "$FAILED" -eq 0 ]
@@ -88,6 +94,7 @@ echo hi
 MD
     printf '#!/bin/sh\n# a tool\necho "hello"\n' >"$1/tool.sh"
     printf '# Spaced\n' >"$1/with space.md"
+    mkdir -p "$1/notes/sub" && printf '# Notes\n' >"$1/notes/read me.md" && printf 'x' >"$1/notes/.secret"
     cat >"$1/diagrams.md" <<'MD'
 # Flow
 

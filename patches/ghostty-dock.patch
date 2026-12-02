@@ -16916,10 +16916,10 @@ index 0000000..3ed6fe2
 +}
 diff --git a/macos/Sources/Features/Dock/DockViewer.swift b/macos/Sources/Features/Dock/DockViewer.swift
 new file mode 100644
-index 0000000..e82359a
+index 0000000..47b46ac
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockViewer.swift
-@@ -0,0 +1,352 @@
+@@ -0,0 +1,368 @@
 +import AppKit
 +import UniformTypeIdentifiers
 +import WebKit
@@ -16987,6 +16987,22 @@ index 0000000..e82359a
 +        model(for: controller).open(url)
 +        DockLog.files.notice("viewer: opened \(url.path, privacy: .public)")
 +        return true
++    }
++
++    /// Right-click → View on a selected file or folder in `surface`: it opens
++    /// in the viewer beside it. False when the viewer shows neither.
++    static func view(path: String, from surface: Ghostty.SurfaceView?) -> Bool {
++        guard let controller = surface?.window?.windowController as? TerminalController else { return false }
++        let url = isFolder(URL(filePath: path)) ? URL(filePath: path, directoryHint: .isDirectory) : URL(filePath: path)
++        guard viewable(url) || isFolder(url) else { return false }
++        model(for: controller).open(url.standardizedFileURL)
++        DockLog.files.notice("viewer: opened \(url.path, privacy: .public) from the menu")
++        return true
++    }
++
++    /// A folder, which the viewer lists: its files open in tabs of their own.
++    static func isFolder(_ url: URL) -> Bool {
++        url.isFileURL && (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
 +    }
 +
 +    /// `ghostty-dock view <file>`: the file in the viewer of the terminal
@@ -17259,7 +17275,7 @@ index 0000000..e82359a
 +        }
 +        decisionHandler(.cancel)
 +        if let file = DockViewerScheme.file(of: url) {
-+            if DockViewer.viewable(file) { open(file) } else { NSWorkspace.shared.open(file) }
++            if DockViewer.viewable(file) || DockViewer.isFolder(file) { open(file.standardizedFileURL) } else { NSWorkspace.shared.open(file) }
 +        } else if !DockBrowser.open(url, in: owner) {
 +            NSWorkspace.shared.open(url)
 +        }
@@ -17335,16 +17351,17 @@ index 0000000..e7c18cb
 +}
 diff --git a/macos/Sources/Features/Dock/DockViewerScheme.swift b/macos/Sources/Features/Dock/DockViewerScheme.swift
 new file mode 100644
-index 0000000..f54a3e0
+index 0000000..30ef0e6
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockViewerScheme.swift
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,99 @@
 +import Foundation
 +import UniformTypeIdentifiers
 +import WebKit
 +
 +/// Serves dockview://app/f<path> from disk and the rest of dockview://app/
-+/// from the viewer's page folder.
++/// from the viewer's page folder. A folder's address answers with what is
++/// in it, as JSON the page lists (X-Dock-Folder: 1).
 +final class DockViewerScheme: NSObject, WKURLSchemeHandler {
 +    /// Where the page and its scripts are, in the app's resources.
 +    nonisolated(unsafe) static var pageFolder: URL? = Bundle.main.resourceURL?.appendingPathComponent("viewer")
@@ -17378,6 +17395,9 @@ index 0000000..f54a3e0
 +        } else {
 +            return fail(task, 404, "unknown")
 +        }
++        if !page, (try? file.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
++            return respond(task, url, 200, "application/json; charset=utf-8", Self.listing(file), folder: true)
++        }
 +        let data: Data
 +        do {
 +            data = try Data(contentsOf: file, options: .mappedIfSafe)
@@ -17398,6 +17418,21 @@ index 0000000..f54a3e0
 +        return "text/plain; charset=utf-8"
 +    }
 +
++    /// A folder's entries, folders first, then by name; hidden ones left out.
++    /// [{"name": "plan.md", "folder": false}, ...], at most 5000.
++    static func listing(_ folder: URL) -> Data {
++        let keys: [URLResourceKey] = [.isDirectoryKey]
++        let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys,
++                                                                  options: [.skipsHiddenFiles])) ?? []
++        let entries = items.map { item -> (String, Bool) in
++            (item.lastPathComponent, (try? item.resourceValues(forKeys: Set(keys)))?.isDirectory == true)
++        }
++        .sorted { $0.1 != $1.1 ? $0.1 : $0.0.localizedStandardCompare($1.0) == .orderedAscending }
++        .prefix(5000)
++        .map { ["name": $0.0, "folder": $0.1] as [String: Any] }
++        return (try? JSONSerialization.data(withJSONObject: Array(entries))) ?? Data("[]".utf8)
++    }
++
 +    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
 +        stopped.insert(ObjectIdentifier(task))
 +    }
@@ -17407,9 +17442,11 @@ index 0000000..f54a3e0
 +                "text/plain; charset=utf-8", Data(message.utf8))
 +    }
 +
-+    private func respond(_ task: any WKURLSchemeTask, _ url: URL, _ status: Int, _ mime: String, _ data: Data) {
++    private func respond(_ task: any WKURLSchemeTask, _ url: URL, _ status: Int, _ mime: String, _ data: Data,
++                         folder: Bool = false) {
 +        guard stopped.remove(ObjectIdentifier(task)) == nil else { return }
-+        let headers = ["Content-Type": mime, "Content-Length": "\(data.count)", "Cache-Control": "no-store"]
++        var headers = ["Content-Type": mime, "Content-Length": "\(data.count)", "Cache-Control": "no-store"]
++        if folder { headers["X-Dock-Folder"] = "1" }
 +        guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
 +                                             headerFields: headers) else { return }
 +        task.didReceive(response)
@@ -18238,7 +18275,7 @@ index 47503dc..c914940 100644
                          let keys = Array(environmentVariables.keys)
                          let values = Array(environmentVariables.values)
 diff --git a/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift b/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift
-index 3129acf..b3fde99 100644
+index 3129acf..259b5a8 100644
 --- a/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift	
 +++ b/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift	
 @@ -42,6 +42,10 @@ extension Ghostty {
@@ -18297,7 +18334,7 @@ index 3129acf..b3fde99 100644
              let mods = Ghostty.ghosttyMods(event.modifierFlags)
              if ghostty_surface_mouse_button(
                  surface,
-@@ -1495,40 +1521,78 @@ extension Ghostty {
+@@ -1495,40 +1521,102 @@ extension Ghostty {
              // in a row without storing it all.
              var item: NSMenuItem
  
@@ -18311,8 +18348,22 @@ index 3129acf..b3fde99 100644
 +                item.representedObject = command
 +            }
 +
-+            // Ghostty Dock: a selected path that exists can be shown in Finder.
++            // Ghostty Dock: a selected web link, or a file or folder the viewer
++            // shows, can be viewed beside the terminal; a path that exists can
++            // be shown in Finder.
 +            let picked = self.accessibilitySelectedText().flatMap { $0.isEmpty ? nil : $0 } ?? appSelection()
++            if let picked, let link = Self.webLink(picked) {
++                item = menu.addItem(withTitle: "View", action: #selector(viewSelection(_:)), keyEquivalent: "")
++                item.dockIcon("globe", .systemBlue)
++                item.toolTip = link.absoluteString
++                item.representedObject = link
++            } else if let picked, let path = DockViewerPath.existing(picked, in: pwd),
++                      DockViewer.viewable(URL(filePath: path)) || DockViewer.isFolder(URL(filePath: path)) {
++                item = menu.addItem(withTitle: "View", action: #selector(viewSelection(_:)), keyEquivalent: "")
++                item.dockIcon("eye", .systemIndigo)
++                item.toolTip = path
++                item.representedObject = path
++            }
 +            if let picked, let path = DockViewerPath.existing(picked, in: pwd) {
 +                item = menu.addItem(withTitle: "Show in Finder", action: #selector(showSelectionInFinder(_:)), keyEquivalent: "")
 +                item.dockIcon("folder", .systemBlue)
@@ -18334,24 +18385,21 @@ index 3129acf..b3fde99 100644
 +                item.dockIcon("doc.on.doc", .systemBlue)
              }
 -            menu.addItem(withTitle: "Paste", action: #selector(paste(_:)), keyEquivalent: "")
+-
+-            menu.addItem(.separator())
+-            item = menu.addItem(withTitle: "Split Right", action: #selector(splitRight(_:)), keyEquivalent: "")
+-            item.setImageIfDesired(systemSymbolName: "rectangle.righthalf.inset.filled")
+-            item = menu.addItem(withTitle: "Split Left", action: #selector(splitLeft(_:)), keyEquivalent: "")
+-            item.setImageIfDesired(systemSymbolName: "rectangle.leadinghalf.inset.filled")
+-            item = menu.addItem(withTitle: "Split Down", action: #selector(splitDown(_:)), keyEquivalent: "")
+-            item.setImageIfDesired(systemSymbolName: "rectangle.bottomhalf.inset.filled")
+-            item = menu.addItem(withTitle: "Split Up", action: #selector(splitUp(_:)), keyEquivalent: "")
+-            item.setImageIfDesired(systemSymbolName: "rectangle.tophalf.inset.filled")
 +            // Ghostty Dock: no Paste item; ⌘V pastes.
  
 -            menu.addItem(.separator())
++            // Ghostty Dock: no Split items; the View menu and its keys split.
 +            if !menu.items.isEmpty { menu.addItem(.separator()) }
-             item = menu.addItem(withTitle: "Split Right", action: #selector(splitRight(_:)), keyEquivalent: "")
--            item.setImageIfDesired(systemSymbolName: "rectangle.righthalf.inset.filled")
-+            item.dockIcon("rectangle.righthalf.inset.filled", .systemTeal)
-             item = menu.addItem(withTitle: "Split Left", action: #selector(splitLeft(_:)), keyEquivalent: "")
--            item.setImageIfDesired(systemSymbolName: "rectangle.leadinghalf.inset.filled")
-+            item.dockIcon("rectangle.leadinghalf.inset.filled", .systemTeal)
-             item = menu.addItem(withTitle: "Split Down", action: #selector(splitDown(_:)), keyEquivalent: "")
--            item.setImageIfDesired(systemSymbolName: "rectangle.bottomhalf.inset.filled")
-+            item.dockIcon("rectangle.bottomhalf.inset.filled", .systemTeal)
-             item = menu.addItem(withTitle: "Split Up", action: #selector(splitUp(_:)), keyEquivalent: "")
--            item.setImageIfDesired(systemSymbolName: "rectangle.tophalf.inset.filled")
-+            item.dockIcon("rectangle.tophalf.inset.filled", .systemTeal)
- 
-             menu.addItem(.separator())
              item = menu.addItem(withTitle: "Reset Terminal", action: #selector(resetTerminal(_:)), keyEquivalent: "")
 -            item.setImageIfDesired(systemSymbolName: "arrow.trianglehead.2.clockwise")
 +            item.dockIcon("arrow.trianglehead.2.clockwise", .systemOrange)
@@ -18374,6 +18422,25 @@ index 3129acf..b3fde99 100644
  
          // MARK: Menu Handlers
  
++        /// A selected http(s) link, trimmed of the brackets and quotes text
++        /// puts around it.
++        static func webLink(_ text: String) -> URL? {
++            var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
++            while let f = t.first, "'\"`(<[".contains(f) { t.removeFirst() }
++            while let l = t.last, "'\"`)>].,;:".contains(l) { t.removeLast() }
++            guard !t.contains(where: \.isWhitespace), let url = URL(string: t),
++                  ["http", "https"].contains(url.scheme?.lowercased()), url.host != nil else { return nil }
++            return url
++        }
++
++        @objc func viewSelection(_ sender: NSMenuItem) {
++            if let link = sender.representedObject as? URL {
++                if !DockBrowser.open(link, from: self) { NSWorkspace.shared.open(link) }
++            } else if let path = sender.representedObject as? String {
++                if !DockViewer.view(path: path, from: self) { NSWorkspace.shared.open(URL(filePath: path)) }
++            }
++        }
++
 +        @objc func showSelectionInFinder(_ sender: NSMenuItem) {
 +            guard let path = sender.representedObject as? String else { return }
 +            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
@@ -18387,7 +18454,7 @@ index 3129acf..b3fde99 100644
          @IBAction func copy(_ sender: Any?) {
              guard let surface = self.surface else { return }
              let action = "copy_to_clipboard"
-@@ -2300,42 +2364,52 @@ extension Ghostty.SurfaceView {
+@@ -2300,42 +2388,52 @@ extension Ghostty.SurfaceView {
  /// We use this to cache our surface content. This probably should be extracted some day
  /// to a more generic helper.
  class CachedValue<T> {
