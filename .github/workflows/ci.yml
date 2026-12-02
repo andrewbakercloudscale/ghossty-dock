@@ -31,6 +31,8 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Update source config
+        run: bash tests/update-config-test.sh
       - name: Apply the patch to the pinned Ghostty
         run: |
           tag=$(sed -nE 's/^GHOSTTY_TAG="(.*)"/\1/p' scripts/build-terminal.sh)

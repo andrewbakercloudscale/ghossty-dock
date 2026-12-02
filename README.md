@@ -29,6 +29,9 @@ You need a Mac with Apple silicon (M1 or newer) and macOS 13 or later.
   `brew install jq` first.
 - No Claude Code yet? `curl -fsSL https://claude.ai/install.sh | bash`
 - To update: **About → Update**, or paste the line again.
+- Not allowed to take software from GitHub? Your organisation can serve it
+  from its own S3 bucket, build it on each Mac and sign it with its own
+  Developer ID: see [For organisations](#for-organisations-your-own-mirror-building-on-the-mac-your-own-signature).
 - To remove: `bash ~/.local/share/ghostty-dock/install.sh --uninstall && rm -rf ~/.local/share/ghostty-dock`
 - **About → Share with a friend** (or Help → Share Ghostty Dock with a
   Friend…) sends the install line by Messages, WhatsApp, Mail or AirDrop.
@@ -55,7 +58,10 @@ The prebuilt release (`get.sh`) needs none of this.
     scripts/release.sh --publish     # and a GitHub release with it
 
 The zip holds the app, the scripts and `install.sh`, which installs the
-ready-built app instead of building one. With `DEVELOPER_ID` (a "Developer ID
+ready-built app instead of building one. Beside it the release carries
+`Ghostty-Dock-src.tar.gz` (the same commit's source, for Macs that build;
+`source.env` in it says which version it is) and `latest.json` (the version,
+commit and changes, which mirrors serve), each with a `.sha256`. With `DEVELOPER_ID` (a "Developer ID
 Application" certificate) and `NOTARY_PROFILE` (`xcrun notarytool
 store-credentials`) set, it is signed and notarized and opens anywhere;
 without them it is signed for this Mac only, and other Macs must allow it in
@@ -69,6 +75,90 @@ trusts it once, asking for the login password). macOS's privacy service
 rejects a signature from a certificate the Mac does not trust and keeps
 switching Full Disk Access back off, so every session asks for every folder.
 A Developer ID build keeps its own signature.
+
+### For organisations: your own mirror, building on the Mac, your own signature
+
+Where your Macs get Ghostty Dock from is up to you. Three settings decide it:
+
+| | Default | Or |
+|---|---|---|
+| **Source** (`url`) | GitHub's latest release | your S3 bucket (`s3://bucket/prefix`, read with the `aws` CLI, so it can stay private) or any HTTPS folder (`https://bucket.s3.eu-west-1.amazonaws.com/prefix`) |
+| **Mode** (`mode`) | `download`: the ready-built app | `build`: the release's source, compiled on each Mac (needs Xcode) |
+| **Signature** (`signers`, `sign_identity`) | the maintainer's certificate, re-signed with the Mac's own "Ghostty Dock Local" | any identity you choose, such as your Developer ID |
+
+**1. Fill the mirror** on one trusted Mac, after reviewing the release:
+
+    scripts/mirror.sh --to s3://acme-tools/ghostty-dock \
+        --sign "Developer ID Application: Acme Ltd (AB12CD34EF)" --notary-profile acme
+
+It downloads the latest release from GitHub (or `--version 1.0.317`), checks
+its checksums and that the maintainer signed it, re-signs it with your
+identity (and notarizes it with `--notary-profile`), and uploads:
+`Ghostty-Dock.zip`, `Ghostty-Dock-src.tar.gz`, `get.sh`, their `.sha256`s, a
+copy of each under its version, and `latest.json` last, so a Mac never sees
+a version whose files are not there yet. `--out DIR` writes the files to a
+folder instead, for your own upload or web server. `--sign` and
+`--notary-profile` are optional: without them the mirror serves the
+maintainer's signature unchanged. Run it again for each release you approve;
+Macs see nothing new until you do.
+
+It also writes an `update.conf` for your Macs, for example:
+
+    url = s3://acme-tools/ghostty-dock
+    mode = download
+    signers = 3f2a…c9           # SHA-1 of the certificate the mirror signed with
+    sign_identity = Developer ID Application: Acme Ltd (AB12CD34EF)
+
+**2. Point the Macs at it.** Either deploy that file with MDM as
+`/Library/Application Support/Ghostty Dock/update.conf`, which users cannot
+override, or install each Mac from the mirror, which saves the same settings
+in `~/.config/ghostty-dock/update.conf`:
+
+    aws s3 cp s3://acme-tools/ghostty-dock/get.sh - | bash -s -- \
+        --url s3://acme-tools/ghostty-dock --signer 3f2a…c9
+
+From then on **About → Update** checks the mirror's `latest.json`, not
+GitHub, and says where it looks ("Version 1.0.317 is available from
+s3://acme-tools/ghostty-dock").
+
+The settings, strongest first: the managed file, then environment variables
+(`GHOSTTY_DOCK_UPDATE_URL`, `_UPDATE_MODE`, `_SIGNERS`, `_SIGN_ID`,
+`_AWS_PROFILE`), then the user's file. `get.sh` options set the user's file:
+
+| `get.sh` option | `update.conf` key | What it does |
+|---|---|---|
+| `--url URL` / `--github` | `url` | Where releases come from (`https://` or `s3://` only) |
+| `--download` / `--build` | `mode` | Install the ready-built app, or compile on this Mac |
+| `--signer SHA1` (repeatable) | `signers` | The only certificates a downloaded app may be signed by; replaces the maintainer's |
+| `--sign-identity NAME` | `sign_identity` | The keychain identity this Mac signs with |
+| `--aws-profile NAME` | `aws_profile` | The AWS profile `s3://` is read with |
+| | `ghostty_git`, `zig_url`, `cef_url` | Build mode only: your mirrors of Ghostty's source (a git URL), the Zig compiler (a folder holding `zig-aarch64-macos-0.15.2.tar.xz`) and Chromium (a folder holding the CEF build `browser/build.sh` names) |
+
+**What gets checked.** Every download must match the SHA-256 published beside
+it. A ready-built app must have an intact signature from a certificate in
+`signers` (the maintainer's if you name none), or nothing is installed; a
+mirror that re-signs therefore needs its certificate in `signers`, and
+`get.sh` names the certificate it found when it refuses one. A build is
+checked by its checksum only, since this Mac signs it. Chromium is checked
+against the SHA-1 `browser/build.sh` pins, wherever it comes from.
+
+**Building on the Mac** (`mode = build`) unpacks the source into
+`~/.local/share/ghostty-dock`, builds it with `scripts/build-terminal.sh` and
+signs it with `sign_identity` (else the Mac's own "Ghostty Dock Local"). The
+first build fetches Ghostty, Zig and Chromium (about 3 GB with build files,
+several minutes); later updates reuse them. Unless you set `ghostty_git`,
+`zig_url` and `cef_url`, those come from github.com/ghostty-org, ziglang.org
+and Spotify's CEF CDN, and Zig fetches Ghostty's own dependencies from their
+upstream hosts while building. If no Mac may reach those, use `download`
+mode: it touches nothing but your mirror.
+
+**Your own signature.** `sign_identity` can be any codesigning identity in
+the Mac's keychain (`security find-identity -v -p codesigning`). A Developer
+ID with a notarized mirror opens without any Gatekeeper prompt. macOS keeps
+Full Disk Access and folder permissions per signature, so the first time the
+identity changes Ghostty Dock asks for them again: grant Full Disk Access to
+the new build before restarting into it. Maintainers releasing to GitHub use
+`DEVELOPER_ID` and `NOTARY_PROFILE` with `scripts/release.sh` instead.
 
 
 ![Ghostty Dock window](docs/window.png)
@@ -418,8 +508,9 @@ ordinary macOS defaults (`defaults read consulting.cloudscale.ghosttydock`).
 **About** is the last tab of Settings (⚙︎ at the top of the sidebar, or Ghostty
 Dock → About Ghostty Dock, Help → About Ghostty Dock, or Check for Updates…). It shows the version
 (`1.0.<commits>` and the commit it was built from), who made it, and links.
-It checks GitHub 5 seconds after launch and then once a day; Check for
-Updates… checks at once. When there is
+It checks GitHub (or your organisation's mirror, see
+[For organisations](#for-organisations-your-own-mirror-building-on-the-mac-your-own-signature))
+5 seconds after launch and then once a day; Check for Updates… checks at once. When there is
 something new, a banner at the top of the sidebar has one **Update** button
 (no dialog) and a **What's new** link listing every change since your version.
 While it installs the banner shows progress; then it offers **Restart**, or
@@ -497,6 +588,7 @@ type a password if asked.
     bash tests/screen-gate-test.sh                   # agents wait for a pause in your typing
     bash tests/browser-tools-test.sh                 # the browser note, dock-browser tools and $BROWSER
     bash tests/restart-test.sh                       # split tabs come back split after a restart
+    bash tests/update-config-test.sh                 # update source config, mirror check (offline)
     bash tests/viewer-test.sh                        # the file viewer's page (macOS, after a build)
     swift test --package-path tests/dock-logic       # sidebar order, groups, cost (after a build)
     bash tests/patch-test.sh --latest                # the patch still applies to Ghostty
