@@ -4845,10 +4845,10 @@ index 0000000..345ec01
 +}
 diff --git a/macos/Sources/Features/Dock/DockFinderShortcuts.swift b/macos/Sources/Features/Dock/DockFinderShortcuts.swift
 new file mode 100644
-index 0000000..fee8caa
+index 0000000..276d13e
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockFinderShortcuts.swift
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,220 @@
 +import AppKit
 +import SwiftUI
 +
@@ -4904,7 +4904,10 @@ index 0000000..fee8caa
 +        CFPreferencesSetAppValue(statusKey, all as CFDictionary, domain)
 +        CFPreferencesAppSynchronize(domain)
 +        // Tells the Services menu to read it again, so it works straight away.
-+        _ = DockProcess.run("/System/Library/CoreServices/pbs", ["-flush"], timeout: 10, log: DockLog.files)
++        // Off the main thread: it can take seconds.
++        DispatchQueue.global(qos: .utility).async {
++            _ = DockProcess.run("/System/Library/CoreServices/pbs", ["-flush"], timeout: 10, log: DockLog.files)
++        }
 +    }
 +
 +    /// macOS's form for a key press, or nil without ⌘ or ⌃ (a shortcut on
@@ -9381,10 +9384,10 @@ index 0000000..2667587
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..1e2c42b
+index 0000000..611d74e
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2376 @@
+@@ -0,0 +1,2384 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -11258,7 +11261,15 @@ index 0000000..1e2c42b
 +    /// sessions already in the repo do not edit the same files.
 +    func newWorktreeSession(_ row: Row) {
 +        let folder = row.project ?? row.detail
-+        guard let root = Self.repoRoot(folder) else {
++        // git off the main thread: it can take seconds.
++        DispatchQueue.global(qos: .userInitiated).async {
++            let root = Self.repoRoot(folder)
++            DispatchQueue.main.async { self.askWorktree(row, root: root) }
++        }
++    }
++
++    private func askWorktree(_ row: Row, root: String?) {
++        guard let root else {
 +            let alert = NSAlert()
 +            alert.messageText = "“\(row.name)” is not in a git repo"
 +            alert.informativeText = "A worktree is a second copy of a git repo, so this folder cannot have one."
@@ -14530,10 +14541,10 @@ index 0000000..b617c0b
 +}
 diff --git a/macos/Sources/Features/Dock/DockSurfaceError.swift b/macos/Sources/Features/Dock/DockSurfaceError.swift
 new file mode 100644
-index 0000000..6f9b758
+index 0000000..aed53d8
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSurfaceError.swift
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,118 @@
 +import AppKit
 +import SwiftUI
 +
@@ -14600,9 +14611,22 @@ index 0000000..6f9b758
 +    /// (a restart's own retry got there first) only has the dead tab closed,
 +    /// so it never runs twice.
 +    static func retry(_ surface: Ghostty.SurfaceView) {
-+        guard let window = surface.window,
++        guard surface.window != nil else { return }
++        // pgrep off the main thread: up to 5 s for each failed tab, one
++        // after another after a wake, froze the window.
++        let sid = resumedSession(surface.startConfig?.command)
++        DispatchQueue.global(qos: .userInitiated).async {
++            let already = sid.map(running) ?? false
++            DispatchQueue.main.async {
++                MainActor.assumeIsolated { finishRetry(surface, alreadyRunning: already) }
++            }
++        }
++    }
++
++    private static func finishRetry(_ surface: Ghostty.SurfaceView, alreadyRunning: Bool) {
++        guard let window = surface.window, surface.error != nil,
 +              let ghostty = (NSApp.delegate as? AppDelegate)?.ghostty else { return }
-+        if let sid = resumedSession(surface.startConfig?.command), running(sid) {
++        if alreadyRunning {
 +            close(surface)
 +            return
 +        }
@@ -14629,7 +14653,7 @@ index 0000000..6f9b758
 +        return String(command[r].dropFirst("--resume ".count))
 +    }
 +
-+    private static func running(_ sid: String) -> Bool {
++    nonisolated private static func running(_ sid: String) -> Bool {
 +        DockProcess.run("/usr/bin/pgrep", ["-f", "claude .*--(session-id|resume) \(sid)"],
 +                        timeout: 5, quiet: [1])?.status == 0
 +    }
@@ -15073,10 +15097,10 @@ index 0000000..0a5e412
 +}
 diff --git a/macos/Sources/Features/Dock/DockUpdates.swift b/macos/Sources/Features/Dock/DockUpdates.swift
 new file mode 100644
-index 0000000..19eec81
+index 0000000..6b823a0
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUpdates.swift
-@@ -0,0 +1,447 @@
+@@ -0,0 +1,457 @@
 +import AppKit
 +import Combine
 +
@@ -15260,7 +15284,17 @@ index 0000000..19eec81
 +
 +    /// Restarts without waiting; busy sessions are interrupted.
 +    private func restartNow() {
-+        Self.stopWaitingRestart()
++        // The waiting restart is stopped before the new one starts (pkill
++        // would match it too), off the main thread: pkill can take seconds.
++        restarting = true
++        restartClicked = Date()
++        DispatchQueue.global(qos: .userInitiated).async {
++            Self.stopWaitingRestart()
++            DispatchQueue.main.async { self.launchRestartNow() }
++        }
++    }
++
++    private func launchRestartNow() {
 +        let restarter = FileManager.default.homeDirectoryForCurrentUser
 +            .appendingPathComponent(".local/bin/ghostty-dock-restart").path
 +        restarting = true
@@ -15274,7 +15308,7 @@ index 0000000..19eec81
 +
 +    /// Stops the restart that is waiting; the sessions carry on as they are.
 +    func cancelRestart() {
-+        Self.stopWaitingRestart()
++        DispatchQueue.global(qos: .userInitiated).async { Self.stopWaitingRestart() }
 +        DockLog.restart.notice("restart cancelled")
 +        DockLog.remove(statusURL)
 +        DockCleanRestart.forget()
@@ -17981,10 +18015,10 @@ index 0000000..5fba076
 +}
 diff --git a/macos/Sources/Features/Dock/DockWorkspace.swift b/macos/Sources/Features/Dock/DockWorkspace.swift
 new file mode 100644
-index 0000000..7ea187c
+index 0000000..fe75558
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockWorkspace.swift
-@@ -0,0 +1,289 @@
+@@ -0,0 +1,291 @@
 +import Foundation
 +
 +/// What each row's folder is up to: its git branch, commits not pushed,
@@ -18130,7 +18164,9 @@ index 0000000..7ea187c
 +/// Pull requests are looked up at most every 2 minutes per branch.
 +final class DockWorkspaces {
 +    private var prCache: [String: (at: Date, pr: DockWorkspace.PullRequest?)] = [:]
-+    private let ghAvailable = DockWorkspace.run("gh", ["--version"]) != nil
++    /// Asked on first use, on the queue that gathers (not at launch, on the
++    /// main thread, where it took up to 10 s).
++    private lazy var ghAvailable = DockWorkspace.run("gh", ["--version"]) != nil
 +
 +    /// `folders` maps a row's key to its folder and its claude pid.
 +    func gather(_ folders: [String: (dir: String, pid: Int32?)]) -> [String: DockWorkspace] {
