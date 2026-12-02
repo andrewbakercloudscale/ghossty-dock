@@ -115,6 +115,66 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(again.summary(now: now).month, 6.5, accuracy: 0.0001)
     }
 
+    private func written(_ id: String, at: Date, ctx: Int, read: Int, write: Int, out: Int = 100) -> String {
+        let usage = "{\"input_tokens\":\(ctx - read - write),\"cache_read_input_tokens\":\(read),\"cache_creation_input_tokens\":\(write),\"output_tokens\":\(out)}"
+        let at = ISO8601DateFormatter().string(from: at)
+        return "{\"type\":\"assistant\",\"isSidechain\":false,\"cwd\":\"/r/app\",\"timestamp\":\"\(at)\",\"requestId\":\"r\(id)\",\"message\":{\"id\":\"m\(id)\",\"model\":\"claude-opus-5-5\",\"usage\":\(usage)}}\n"
+    }
+
+    /// Today: pauses that cost a cache rewrite, the dearest turns and why,
+    /// sessions (a subagent's in its session), the trend, the 5-hour block.
+    func testSpendIndexToday() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("spend-\(UUID())")
+        let dir = root.appendingPathComponent("p")
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("sess/subagents"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cal = Calendar.current
+        let now = cal.date(bySettingHour: 15, minute: 30, second: 0, of: Date())!
+        // Turn 1 writes 100k (first turn); turn 2 reads it; a 2-hour pause,
+        // then turn 3 writes it all again.
+        let main = written("1", at: now.addingTimeInterval(-3 * 3600), ctx: 100_000, read: 0, write: 100_000)
+            + written("2", at: now.addingTimeInterval(-3 * 3600 + 60), ctx: 110_000, read: 100_000, write: 10_000)
+            + written("3", at: now.addingTimeInterval(-60 * 50), ctx: 115_000, read: 0, write: 115_000)
+        try Data(main.utf8).write(to: dir.appendingPathComponent("sess.jsonl"))
+        let sub = reply("9", at: ISO8601DateFormatter().string(from: now.addingTimeInterval(-600)), ctx: 1_000_000, read: 0, out: 0, side: true)
+        try Data(sub.utf8).write(to: dir.appendingPathComponent("sess/subagents/agent-1.jsonl"))
+        // 40 days ago: the 30 days before.
+        let old = reply("8", at: ISO8601DateFormatter().string(from: now.addingTimeInterval(-40 * 86400)), ctx: 500_000, read: 0, out: 0)
+        try Data(old.utf8).write(to: dir.appendingPathComponent("old.jsonl"))
+        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-40 * 86400)],
+                                              ofItemAtPath: dir.appendingPathComponent("old.jsonl").path)
+        let index = DockSpendIndex()
+        index.update(projectsDir: root, now: now)
+        let s = index.summary(now: now)
+        XCTAssertEqual(s.prevMonth, 2, accuracy: 0.0001)
+        XCTAssertEqual(s.repliesToday, 4)
+        XCTAssertEqual(s.sessionsToday.map(\.id), ["sess"])
+        XCTAssertEqual(s.lostTodayTurns, 1)
+        // 110k written again (115k less the 5k it added), at $5 a million
+        // written less $0.20 read.
+        XCTAssertEqual(s.lostToday, 110_000 * 4.8 / 1e6, accuracy: 0.0001)
+        XCTAssertEqual(s.dearToday.first?.n, 3)
+        XCTAssertEqual(s.dearToday.first?.why, "cache lost after a 2h09m pause")
+        XCTAssertEqual(s.dearToday.last?.why, "first turn: 100k written to cache")
+        // The block began at 12:00, the hour of the first reply.
+        let block = try XCTUnwrap(s.block)
+        XCTAssertEqual(cal.component(.hour, from: block.start), 12)
+        XCTAssertEqual(block.cost, s.today, accuracy: 0.0001)
+    }
+
+    func testWhyDear() {
+        XCTAssertEqual(DockUsage.whyDear(context: 200_000, written: 150_000, output: 100, gap: 30, prev: 400_000),
+                       "cache re-written after compaction")
+        XCTAssertEqual(DockUsage.whyDear(context: 200_000, written: 150_000, output: 100, gap: 30, prev: 195_000),
+                       "cache missed: 145k written again")
+        XCTAssertEqual(DockUsage.whyDear(context: 200_000, written: 3_000, output: 5_000, gap: 30, prev: 197_000), "5k reply")
+        XCTAssertEqual(DockUsage.whyDear(context: 200_000, written: 20_000, output: 100, gap: 30, prev: 180_000), "+20k context")
+        XCTAssertEqual(DockUsage.pause(45 * 60), "45m")
+        XCTAssertEqual(DockUsage.pause(170 * 60), "2h50m")
+        XCTAssertEqual(DockUsage.session(ofPath: "/p/x/abc/subagents/agent-1.jsonl"), "abc")
+        XCTAssertEqual(DockUsage.session(ofPath: "/p/x/abc.jsonl"), "abc")
+    }
+
     func testCompactLimit() {
         let pct = Data(#"{"env":{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE":"60"}}"#.utf8)
         XCTAssertEqual(DockUsage.compactLimit(window: 1_000_000, settings: pct, history: []).tokens, 600_000)

@@ -15560,10 +15560,10 @@ index 0000000..6b823a0
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsage.swift b/macos/Sources/Features/Dock/DockUsage.swift
 new file mode 100644
-index 0000000..ff8593c
+index 0000000..e44fb00
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsage.swift
-@@ -0,0 +1,548 @@
+@@ -0,0 +1,766 @@
 +import Foundation
 +
 +/// Ghostty Dock: the figures behind the Usage pane (⌘⇧I), read from Claude
@@ -15633,6 +15633,12 @@ index 0000000..ff8593c
 +        /// Recent turns that mostly missed the cache, and what they cost.
 +        var cacheMisses = 0
 +        var cacheMissCost = 0.0
++        /// The share read from the cache over the last 20 turns.
++        var cacheHit: Double?
++        /// The last turn after a pause that let the cache go and cost twice
++        /// the median or more, and how long the pause was.
++        var pauseTurn: DockTurn?
++        var pauseGap = 0.0
 +    }
 +
 +    static func insights(_ turns: [DockTurn], limit: Int?) -> Insights {
@@ -15654,6 +15660,17 @@ index 0000000..ff8593c
 +        for t in turns.suffix(50) where t.n > 1 && !t.compacted && t.context > 50_000 && t.cacheHit < 0.8 {
 +            out.cacheMisses += 1
 +            out.cacheMissCost += t.cost
++        }
++        let plain = recent.filter { !$0.compacted }
++        if plain.count >= 5 {
++            out.cacheHit = plain.map(\.cacheHit).reduce(0, +) / Double(plain.count)
++            for i in stride(from: plain.count - 1, through: 1, by: -1) {
++                let a = plain[i - 1], t = plain[i]
++                let gap = t.date.timeIntervalSince(a.date)
++                guard gap > pauseSeconds, t.cacheHit < 0.5, t.context * 5 >= a.context * 4 else { continue }
++                if let m = out.medianCost, m > 0, t.cost >= m * 2 { out.pauseTurn = t; out.pauseGap = gap }
++                break
++            }
 +        }
 +        return out
 +    }
@@ -15806,6 +15823,47 @@ index 0000000..ff8593c
 +        return ((try? h.readToEnd()) ?? Data(), size)
 +    }
 +
++    /// "45m", "2h50m": how long a pause was.
++    static func pause(_ seconds: Double) -> String {
++        let m = Int(seconds / 60)
++        return m < 60 ? "\(m)m" : String(format: "%dh%02dm", m / 60, m % 60)
++    }
++
++    /// Why a turn was dear, in a few words: what it wrote to the cache
++    /// against what it added, its reply, and the pause before it. `prev` is
++    /// the context of the turn before (0 for a session's first), `gap` the
++    /// seconds since it. Empty when nothing stands out.
++    static func whyDear(context: Int, written: Int, output: Int, gap: Double?, prev: Int?) -> String {
++        guard context > 0 else { return "" }
++        let k = DockCost.formatTokens
++        if prev == 0, written * 10 >= context * 3, written >= 5000 { return "first turn: \(k(written)) written to cache" }
++        if let prev, prev > 0 {
++            let again = written - max(0, context - prev)
++            if again * 10 >= context * 3, again >= 5000 {
++                if context * 10 < prev * 6 { return "cache re-written after compaction" }
++                if let gap, gap > pauseSeconds { return "cache lost after a \(pause(gap)) pause" }
++                return "cache missed: \(k(again)) written again"
++            }
++        }
++        if output >= 2000, output * 4 >= written { return "\(k(output)) reply" }
++        if written >= 10_000 { return "+\(k(written)) context" }
++        return ""
++    }
++
++    /// Idle this long and the prompt cache has gone.
++    static let pauseSeconds = 300.0
++    /// Past these shares of the window every turn is expensive, then wasteful.
++    static let expensiveShare = 0.4
++    static let wastefulShare = 0.7
++
++    /// The session a transcript belongs to: its own name, or for a
++    /// subagent's (<session>/subagents/agent-….jsonl) the folder's.
++    static func session(ofPath path: String) -> String {
++        let parts = path.split(separator: "/")
++        if let i = parts.lastIndex(of: "subagents"), i > 0 { return String(parts[i - 1]) }
++        return ((path as NSString).lastPathComponent as NSString).deletingPathExtension
++    }
++
 +    static func inode(_ url: URL) -> UInt64? {
 +        ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.systemFileNumber] as? NSNumber)?.uint64Value
 +    }
@@ -15936,6 +15994,54 @@ index 0000000..ff8593c
 +    var month = 0.0
 +    var activeDays = 0
 +    var averagePerDay: Double { activeDays > 0 ? month / Double(activeDays) : 0 }
++
++    /// The 30 days before these, for the trend.
++    var prevMonth = 0.0
++    /// Since the 1st of this month.
++    var monthToDate = 0.0
++    /// Today by its end, at a typical day's pace for the hours left.
++    var projected: Double?
++    /// What a typical day has spent by this time.
++    var typicalSoFar = 0.0
++    /// Replies today, every session.
++    var repliesToday = 0
++    /// What pauses cost: turns that wrote again what the cache had let go.
++    var lostToday = 0.0
++    var lostTodayTurns = 0
++    var lost30 = 0.0
++    var lostDays = 0
++
++    /// Claude's 5-hour usage block: from the hour of the first reply after
++    /// the last block ended, for five hours.
++    struct Block: Equatable {
++        var start: Date
++        var end: Date
++        var cost: Double
++        var perHour: Double
++    }
++    var block: Block?
++
++    struct SessionDay: Equatable, Identifiable {
++        var id: String
++        var dollars: Double
++        var last: Date?
++        var project: String
++    }
++    /// Today's spending by session, subagents in their session's.
++    var sessionsToday: [SessionDay] = []
++
++    struct DearTurn: Equatable, Identifiable {
++        var id: String { "\(sid)#\(n)" }
++        var sid: String
++        var n: Int
++        var dollars: Double
++        var context: Int
++        var at: Date
++        var project: String
++        var why: String
++    }
++    /// Today's costliest turns, every session.
++    var dearToday: [DearTurn] = []
 +}
 +
 +/// Every transcript's spending over the last 30 days, kept between launches
@@ -15952,6 +16058,18 @@ index 0000000..ff8593c
 +        var keys: [UInt64] = []
 +        /// Claude Code's own compactions: when, and how full it was.
 +        var autos: [[Double]]?
++        /// Replies by bucket, and in all, for turn numbers.
++        var counts: [String: Int]?
++        var replies: Int?
++        /// The last reply: when, and its context.
++        var lastAt: Double?
++        var lastContext: Int?
++        /// Dear turns of the main conversation: [time, dollars, context, n,
++        /// gap, previous context, written to cache, output].
++        var dear: [[Double]]?
++        /// Turns after a pause that wrote again what the cache had let go:
++        /// [time, what that cost over reading it].
++        var lost: [[Double]]?
 +    }
 +
 +    private var files: [String: FileState] = [:]
@@ -15959,6 +16077,10 @@ index 0000000..ff8593c
 +    /// A folder to the name its spend is listed under (its repo's).
 +    var projectName: (String) -> String = { ($0 as NSString).lastPathComponent }
 +    static let days = 30
++    /// Kept for the trend against the 30 days before.
++    static let keepDays = 60
++    /// A turn this dear is kept for Costliest turns.
++    static let dearFloor = 0.20
 +
 +    private static func hash(_ s: String) -> UInt64 {
 +        var h: UInt64 = 0xcbf29ce484222325
@@ -15979,7 +16101,7 @@ index 0000000..ff8593c
 +    /// time. `progress` is told how many of how many files are done.
 +    func update(projectsDir: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects"),
 +                now: Date = Date(), progress: (Int, Int) -> Void = { _, _ in }) {
-+        let since = Calendar.current.date(byAdding: .day, value: -(Self.days + 1), to: now)!
++        let since = Calendar.current.date(byAdding: .day, value: -(Self.keepDays + 1), to: now)!
 +        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
 +        var dated: [(URL, UInt64, Date)] = []
 +        if let e = FileManager.default.enumerator(at: projectsDir, includingPropertiesForKeys: keys) {
@@ -16000,9 +16122,14 @@ index 0000000..ff8593c
 +            read(url)
 +            progress(i + 1, todo.count)
 +        }
-+        let cutoff = Self.bucket(Calendar.current.date(byAdding: .day, value: -(Self.days + 5), to: now)!)
++        let cutoffDate = Calendar.current.date(byAdding: .day, value: -(Self.keepDays + 5), to: now)!
++        let cutoff = Self.bucket(cutoffDate)
++        let since1970 = cutoffDate.timeIntervalSince1970
 +        for (path, var s) in files {
 +            s.buckets = s.buckets.filter { $0.key >= cutoff }
++            s.counts = s.counts?.filter { $0.key >= cutoff }
++            s.dear = s.dear?.filter { ($0.first ?? 0) >= since1970 }
++            s.lost = s.lost?.filter { ($0.first ?? 0) >= since1970 }
 +            if s.buckets.isEmpty, !FileManager.default.fileExists(atPath: path) || !found.contains(where: { $0.0.path == path }) {
 +                files[path] = nil
 +                s.keys.forEach { seen.remove($0) }
@@ -16038,8 +16165,37 @@ index 0000000..ff8593c
 +            s.keys.append(h)
 +            if s.project == nil, let cwd = d["cwd"] as? String, !cwd.isEmpty { s.project = projectName(cwd) }
 +            guard let stamp = d["timestamp"] as? String, let date = DockUsage.date(iso: Substring(stamp)),
-+                  let model = (d["message"] as? [String: Any])?["model"] as? String else { return }
-+            s.buckets[Self.bucket(date), default: [:]][model, default: 0] += dollars
++                  let msg = d["message"] as? [String: Any], let model = msg["model"] as? String else { return }
++            let bucket = Self.bucket(date)
++            s.buckets[bucket, default: [:]][model, default: 0] += dollars
++            s.counts = s.counts ?? [:]
++            s.counts![bucket, default: 0] += 1
++            // The main conversation's turns: why a dear one was, and what
++            // a pause cost.
++            guard d["isSidechain"] as? Bool != true, let usage = msg["usage"] as? [String: Any] else { return }
++            func n(_ k: String) -> Int { (usage[k] as? NSNumber)?.intValue ?? 0 }
++            let written = n("cache_creation_input_tokens")
++            let context = n("input_tokens") + n("cache_read_input_tokens") + written
++            guard context > 0 else { return }
++            let t = date.timeIntervalSince1970
++            let turn = (s.replies ?? 0) + 1
++            let gap = s.lastAt.map { t - $0 }
++            let prev = s.lastContext ?? (turn == 1 ? 0 : nil)
++            if dollars >= Self.dearFloor {
++                s.dear = (s.dear ?? []) + [[t, dollars, Double(context), Double(turn), gap ?? -1,
++                                             Double(prev ?? -1), Double(written), Double(n("output_tokens"))]]
++            }
++            if let gap, gap > DockUsage.pauseSeconds, let prev, prev > 0, context * 10 >= prev * 6,
++               let (pin, _) = DockCost.prices[model] {
++                let again = written - max(0, context - prev)
++                if again * 10 >= context * 3, again >= 5000 {
++                    let read = DockCost.cacheRead[model] ?? pin * 0.1
++                    s.lost = (s.lost ?? []) + [[t, Double(again) * (pin * 1.25 - read) / 1e6]]
++                }
++            }
++            s.replies = turn
++            s.lastAt = t
++            s.lastContext = context
 +        }
 +        s.offset += UInt64(used)
 +        files[url.path] = s
@@ -16063,32 +16219,80 @@ index 0000000..ff8593c
 +        let today = cal.startOfDay(for: now)
 +        let dayKey: (Date) -> String = { String(Self.bucket($0).prefix(10)) }
 +        let first = cal.date(byAdding: .day, value: -(Self.days - 1), to: today)!
++        let prevFirst = cal.date(byAdding: .day, value: -Self.days, to: first)!
 +        let weekStart = cal.date(byAdding: .day, value: -6, to: today)!
-+        let firstKey = dayKey(first), weekKey = dayKey(weekStart), todayKey = dayKey(today)
++        let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: now))!
++        let firstKey = dayKey(first), prevKey = dayKey(prevFirst), weekKey = dayKey(weekStart)
++        let todayKey = dayKey(today), monthKey = dayKey(monthStart)
++        // The hours a 5-hour block can still be running from.
++        let blockFrom = Self.bucket(now.addingTimeInterval(-6 * 3600))
 +        var byDay: [String: [String: Double]] = [:]
 +        var p30: [String: Double] = [:], p7: [String: Double] = [:], m30: [String: Double] = [:]
 +        var hourSums = Array(repeating: 0.0, count: 24)
-+        for s in files.values {
++        var recentHours: [String: Double] = [:]
++        var sessions: [String: DockSpend.SessionDay] = [:]
++        var dear: [DockSpend.DearTurn] = []
++        let since30 = first.timeIntervalSince1970, midnight = today.timeIntervalSince1970
++        var lostDays: Set<String> = []
++        for (path, s) in files {
++            let project = s.project ?? "Other"
++            let sid = DockUsage.session(ofPath: path)
 +            for (bucket, models) in s.buckets {
 +                let day = String(bucket.prefix(10))
++                let total = models.values.reduce(0, +)
++                if bucket >= blockFrom { recentHours[bucket, default: 0] += total }
++                if day >= prevKey, day < firstKey { out.prevMonth += total }
 +                guard day >= firstKey, day <= todayKey else { continue }
 +                let hour = Int(bucket.suffix(2)) ?? 0
-+                let total = models.values.reduce(0, +)
 +                for (m, v) in models { byDay[day, default: [:]][m, default: 0] += v; m30[m, default: 0] += v }
-+                let project = s.project ?? "Other"
 +                p30[project, default: 0] += total
 +                if day >= weekKey { p7[project, default: 0] += total; out.week += total }
-+                if day == todayKey { out.hours[hour] += total; out.today += total }
++                if day >= monthKey { out.monthToDate += total }
++                if day == todayKey {
++                    out.hours[hour] += total
++                    out.today += total
++                    out.repliesToday += s.counts?[bucket] ?? 0
++                    var row = sessions[sid] ?? DockSpend.SessionDay(id: sid, dollars: 0, last: nil, project: project)
++                    row.dollars += total
++                    if let at = s.lastAt, at >= midnight {
++                        let d = Date(timeIntervalSince1970: at)
++                        row.last = max(row.last ?? d, d)
++                    }
++                    sessions[sid] = row
++                }
 +                hourSums[hour] += total
 +                out.month += total
 +            }
++            for l in s.lost ?? [] where l.count == 2 && l[0] >= since30 {
++                out.lost30 += l[1]
++                let date = Date(timeIntervalSince1970: l[0])
++                lostDays.insert(dayKey(date))
++                if l[0] >= midnight { out.lostToday += l[1]; out.lostTodayTurns += 1 }
++            }
++            for x in s.dear ?? [] where x.count == 8 && x[0] >= midnight {
++                dear.append(DockSpend.DearTurn(
++                    sid: sid, n: Int(x[3]), dollars: x[1], context: Int(x[2]), at: Date(timeIntervalSince1970: x[0]),
++                    project: project,
++                    why: DockUsage.whyDear(context: Int(x[2]), written: Int(x[6]), output: Int(x[7]),
++                                           gap: x[4] >= 0 ? x[4] : nil, prev: x[5] >= 0 ? Int(x[5]) : nil)))
++            }
 +        }
++        out.lostDays = lostDays.count
 +        for i in 0..<Self.days {
 +            let date = cal.date(byAdding: .day, value: i, to: first)!
 +            out.days.append(DockSpend.Day(date: date, byModel: byDay[dayKey(date)] ?? [:]))
 +        }
 +        out.activeDays = out.days.filter { $0.total > 0 }.count
 +        out.typicalHours = hourSums.map { $0 / Double(max(1, out.activeDays)) }
++        let hourNow = cal.component(.hour, from: now)
++        let frac = Double(cal.component(.minute, from: now)) / 60
++        out.typicalSoFar = out.typicalHours[..<hourNow].reduce(0, +) + out.typicalHours[hourNow] * frac
++        if out.activeDays >= 3 {
++            out.projected = out.today + out.typicalHours[(hourNow + 1)...].reduce(0, +) + out.typicalHours[hourNow] * (1 - frac)
++        }
++        out.block = Self.block(recentHours, now: now)
++        out.sessionsToday = sessions.values.filter { $0.dollars > 0 }.sorted { $0.dollars > $1.dollars }
++        out.dearToday = Array(dear.sorted { $0.dollars > $1.dollars }.prefix(5))
 +        func shares(_ d: [String: Double]) -> [DockSpend.Share] {
 +            d.filter { $0.value > 0 }.map { DockSpend.Share(name: $0.key, dollars: $0.value) }.sorted { $0.dollars > $1.dollars }
 +        }
@@ -16096,6 +16300,20 @@ index 0000000..ff8593c
 +        out.projects7 = shares(p7)
 +        out.models30 = shares(m30)
 +        return out
++    }
++
++    /// The 5-hour block running now, from the last hours' spending: a block
++    /// starts at the hour of the first reply after the one before ended.
++    static func block(_ hours: [String: Double], now: Date) -> DockSpend.Block? {
++        var start: Date?, end = Date.distantPast
++        for key in hours.filter({ $0.value > 0 }).keys.sorted() {
++            guard let h = bucketFormat.date(from: key) else { continue }
++            if start == nil || h >= end { start = h; end = h.addingTimeInterval(5 * 3600) }
++        }
++        guard let start, now < end else { return nil }
++        let cost = hours.filter { key, _ in bucketFormat.date(from: key).map { $0 >= start } ?? false }.values.reduce(0, +)
++        let elapsed = max(now.timeIntervalSince(start), 600)
++        return DockSpend.Block(start: start, end: end, cost: cost, perHour: cost / (elapsed / 3600))
 +    }
 +
 +    func save(to url: URL) {
@@ -16114,10 +16332,10 @@ index 0000000..ff8593c
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageModel.swift b/macos/Sources/Features/Dock/DockUsageModel.swift
 new file mode 100644
-index 0000000..dbacedc
+index 0000000..0016739
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageModel.swift
-@@ -0,0 +1,337 @@
+@@ -0,0 +1,384 @@
 +import AppKit
 +import Combine
 +import Darwin
@@ -16133,16 +16351,26 @@ index 0000000..dbacedc
 +    static let tabKey = "dock.usage.tab"
 +    static let widthKey = "dock.usage.width"
 +    static let collapsedKey = "dock.usage.collapsed"
-+    static let askedOldPanelKey = "dock.usage.askedOldPanel"
++    /// Asked once, at the first launch with the pane, to swap the old text
++    /// panel for it.
++    static let askedSwapKey = "dock.usage.askedSwap"
++    static let confirmHideKey = "dock.usage.confirmHide"
 +
++    /// Two pages: this session (and today), and the long run.
 +    enum Tab: String, CaseIterable {
-+        case session, turns, spend, mac
++        case session, history
 +        var label: String {
 +            switch self {
-+            case .session: return "Session"
-+            case .turns: return "Turns"
-+            case .spend: return "Spend"
-+            case .mac: return "This Mac"
++            case .session: return "This Session"
++            case .history: return "Long Term"
++            }
++        }
++
++        /// The four tabs of before 1.0.33x, on their page now.
++        init(saved: String?) {
++            switch saved {
++            case "spend", "mac", "history": self = .history
++            default: self = .session
 +            }
 +        }
 +    }
@@ -16152,7 +16380,6 @@ index 0000000..dbacedc
 +            UserDefaults.standard.set(open, forKey: Self.openKey)
 +            if !open { shellToo = false }
 +            schedule()
-+            if open && !oldValue { offerOldPanelRemoval() }
 +        }
 +    }
 +    /// Folded to a slim rail of the main figures.
@@ -16193,8 +16420,11 @@ index 0000000..dbacedc
 +        var sessions: [String: UInt64] = [:]
 +    }
 +
-+    /// The sessions whose pane is on screen.
-+    private var watched: Set<String> = []
++    /// The sessions whose pane is on screen, with how many panes show each:
++    /// a pane swapped for another (folded, a new theme) can appear before
++    /// the old one goes, and a plain set then forgot the session.
++    private var watching: [String: Int] = [:]
++    private var watched: Set<String> { Set(watching.keys) }
 +    private var timer: Timer?
 +    private var tick = 0
 +    private var spendRunning = false
@@ -16209,7 +16439,7 @@ index 0000000..dbacedc
 +        var indexSaved = Date.distantPast
 +        var roots: [String: String] = [:]
 +        static let indexFile = FileManager.default.homeDirectoryForCurrentUser
-+            .appendingPathComponent(".local/state/ghostty-dock/spend-index.json")
++            .appendingPathComponent(".local/state/ghostty-dock/spend-index-2.json")
 +
 +        init() {
 +            index.projectName = { [unowned self] cwd in
@@ -16226,14 +16456,12 @@ index 0000000..dbacedc
 +        let first = UserDefaults.standard.object(forKey: Self.openKey) == nil
 +        open = first || UserDefaults.standard.bool(forKey: Self.openKey)
 +        collapsed = UserDefaults.standard.bool(forKey: Self.collapsedKey)
-+        tab = Tab(rawValue: UserDefaults.standard.string(forKey: Self.tabKey) ?? "") ?? .session
++        tab = Tab(saved: UserDefaults.standard.string(forKey: Self.tabKey))
 +        schedule()
-+        if open {
-+            // didSet does not run in init; ask once the window is up.
-+            Task { @MainActor in
-+                try? await Task.sleep(nanoseconds: 3_000_000_000)
-+                self.offerOldPanelRemoval()
-+            }
++        // Once the window is up.
++        Task { @MainActor in
++            try? await Task.sleep(nanoseconds: 3_000_000_000)
++            self.offerSwap()
 +        }
 +    }
 +
@@ -16249,36 +16477,74 @@ index 0000000..dbacedc
 +            m.shellToo = false
 +        } else {
 +            m.shellToo = true
-+            if m.tab == .session || m.tab == .turns { m.tab = .spend }
++            m.tab = .history
 +            m.collapsed = false
 +            m.open = true
 +        }
 +    }
 +
-+    /// The first time the pane opens with the old text panel installed:
-+    /// offers to remove it, once.
-+    private func offerOldPanelRemoval() {
-+        guard DockSessions.costPanelInstalled, !UserDefaults.standard.bool(forKey: Self.askedOldPanelKey) else { return }
-+        UserDefaults.standard.set(true, forKey: Self.askedOldPanelKey)
-+        DispatchQueue.main.async {
-+            let alert = NSAlert()
-+            alert.messageText = "Remove the old usage panel?"
-+            alert.informativeText = """
-+                The Usage pane shows what the old text panel beside Claude did, with charts. \
-+                Removing the old one runs its uninstaller in a new tab: it backs up each file it edits. \
-+                You can also do it later in Settings → Sidebar → Cost usage panel.
-+                """
-+            alert.addButton(withTitle: "Remove the Old Panel")
-+            alert.addButton(withTitle: "Keep Both")
-+            guard alert.runModal() == .alertFirstButtonReturn else { return }
++    /// With the old text panel installed, asks once whether to use this
++    /// pane instead: both at once show everything twice.
++    private func offerSwap() {
++        guard DockSessions.costPanelInstalled, !UserDefaults.standard.bool(forKey: Self.askedSwapKey) else { return }
++        UserDefaults.standard.set(true, forKey: Self.askedSwapKey)
++        let alert = NSAlert()
++        alert.messageText = "Use the new Usage pane?"
++        alert.informativeText = """
++            Ghostty Dock now has its own Usage pane beside each Claude session: this session's cost, \
++            context and turns, today across sessions, and the last 30 days, with charts. \
++            It replaces the old text panel that Claude Code draws.
++
++            Using it removes the old panel (its uninstaller runs in a new tab and backs up each file it edits). \
++            Sessions already open keep showing the old panel until they restart (↻ on the row). \
++            ⌘⇧I shows or hides the new pane at any time.
++            """
++        alert.addButton(withTitle: "Use the New Pane")
++        alert.addButton(withTitle: "Keep the Old Panel")
++        if alert.runModal() == .alertFirstButtonReturn {
++            collapsed = false
++            open = true
 +            DockSessions.shared.removeCostPanel(ask: false)
++        } else {
++            open = false
++        }
++    }
++
++    /// The pane's ×: asks first, since the old panel can show behind it and
++    /// it is not obvious how it comes back.
++    func confirmHide() {
++        guard UserDefaults.standard.object(forKey: Self.confirmHideKey) as? Bool ?? true else {
++            open = false
++            return
++        }
++        let alert = NSAlert()
++        alert.messageText = "Hide the Usage pane?"
++        alert.informativeText = "⌘⇧I shows it again, as does Settings → Sidebar. Fold it to a slim strip of the main figures instead with »."
++        alert.addButton(withTitle: "Hide")
++        alert.addButton(withTitle: "Fold Instead")
++        alert.addButton(withTitle: "Cancel")
++        alert.showsSuppressionButton = true
++        alert.suppressionButton?.title = "Do not ask again"
++        let answer = alert.runModalNearPointer()
++        if answer != .alertThirdButtonReturn, alert.suppressionButton?.state == .on {
++            UserDefaults.standard.set(false, forKey: Self.confirmHideKey)
++        }
++        switch answer {
++        case .alertFirstButtonReturn: open = false
++        case .alertSecondButtonReturn: collapsed = true
++        default: break
 +        }
 +    }
 +
 +    /// A pane showing session `sid` came on screen (true) or went (false).
 +    func watch(_ sid: String?, _ on: Bool) {
 +        guard let sid else { return }
-+        if on { if watched.insert(sid).inserted { refreshNow() } } else { watched.remove(sid) }
++        if on {
++            watching[sid, default: 0] += 1
++            if watching[sid] == 1 { refreshNow() }
++        } else if let n = watching[sid] {
++            watching[sid] = n > 1 ? n - 1 : nil
++        }
 +    }
 +
 +    private func schedule() {
@@ -16296,9 +16562,8 @@ index 0000000..dbacedc
 +        refresh()
 +    }
 +
-+    /// Every 5 s: the turns; every 10 s, Burst and memory; every minute, the
-+    /// 30 days. Only what the open tab shows, but the turns, which the
-+    /// Session and Turns tabs share.
++    /// Every 5 s: the turns; every 10 s, Burst, and memory on Long Term;
++    /// every minute, the days' spending, which both pages show.
 +    private func refresh() {
 +        guard open else { return }
 +        defer { tick += 1 }
@@ -16307,7 +16572,7 @@ index 0000000..dbacedc
 +            sessions.rows.contains { $0.sessionId == sid && $0.controller?.window?.occlusionState.contains(.visible) == true }
 +        }
 +        let files = sids.compactMap { sid in sessions.transcriptURL(sid).map { (sid, $0) } }
-+        if tab == .session || tab == .turns || collapsed {
++        do {
 +            let worker = worker
 +            worker.queue.async {
 +                var got: [String: [DockTurn]] = [:]
@@ -16326,12 +16591,12 @@ index 0000000..dbacedc
 +            }
 +        }
 +        if tick % 2 == 0 {
-+            if tab == .session || tab == .mac || collapsed { fetchBurst(sids) }
-+            if tab == .mac { readMac() }
++            fetchBurst(sids)
++            if tab == .history && !collapsed { readMac() }
 +        }
-+        // The 30 days every minute on Spend; otherwise every 10 minutes, for
-+        // where Claude Code compacts.
-+        if tab == .spend && tick % 12 == 0 || Date().timeIntervalSince(spendAt) > 600 { updateSpend() }
++        // The days every minute while a pane shows them; folded, every 10
++        // minutes, for where Claude Code compacts.
++        if !collapsed && tick % 12 == 0 || Date().timeIntervalSince(spendAt) > 600 { updateSpend() }
 +    }
 +
 +    // MARK: Claude Burst
@@ -16457,10 +16722,10 @@ index 0000000..dbacedc
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..3ed6fe2
+index 0000000..94a71bd
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,793 @@
+@@ -0,0 +1,1057 @@
 +import Charts
 +import SwiftUI
 +
@@ -16586,6 +16851,17 @@ index 0000000..3ed6fe2
 +    static var yellow: Color { DockPalette.peach }
 +    static var free: Color { DockPalette.greyLine.opacity(0.35) }
 +
++    /// Blue under expensive, yellow to wasteful, red past it.
++    static func level(_ context: Int, window: Int) -> Color {
++        guard window > 0 else { return DockPalette.blue }
++        let share = Double(context) / Double(window)
++        return share >= DockUsage.wastefulShare ? red : share >= DockUsage.expensiveShare ? yellow : DockPalette.blue
++    }
++
++    /// Slices and bars in turn, as the old panel coloured them.
++    static var series: [Color] { [DockPalette.mauve, DockPalette.blue, DockPalette.peach, DockPalette.green, DockPalette.teal] }
++    static func series(_ i: Int) -> Color { i < series.count ? series[i] : DockPalette.grey }
++
 +    static func model(_ id: String) -> Color {
 +        switch DockUsage.family(id) {
 +        case "opus": return DockPalette.blue
@@ -16630,9 +16906,9 @@ index 0000000..3ed6fe2
 +                Button { model.collapsed = true } label: { Image(systemName: "chevron.right.2") }
 +                    .buttonStyle(.borderless)
 +                    .help("Fold to a slim strip of the main figures")
-+                Button { model.open = false } label: { Image(systemName: "xmark") }
++                Button { model.confirmHide() } label: { Image(systemName: "xmark") }
 +                    .buttonStyle(.borderless)
-+                    .help("Hide the Usage pane (⌘⇧I)")
++                    .help("Hide the Usage pane (⌘⇧I shows it again)")
 +            }
 +            .padding(.horizontal, 10)
 +            .padding(.vertical, 8)
@@ -16640,10 +16916,13 @@ index 0000000..3ed6fe2
 +            ScrollView {
 +                VStack(alignment: .leading, spacing: 12) {
 +                    switch model.tab {
-+                    case .session: DockUsageSessionTab(row: row)
-+                    case .turns: DockUsageTurnsTab(row: row)
-+                    case .spend: DockUsageSpendTab()
-+                    case .mac: DockUsageMacTab()
++                    case .session:
++                        DockUsageSessionTab(row: row)
++                        DockUsageTurnsCard(row: row)
++                        DockUsageTodayCards(row: row)
++                    case .history:
++                        DockUsageHistoryTab(row: row)
++                        DockUsageMacTab()
 +                    }
 +                }
 +                .padding(12)
@@ -16729,9 +17008,9 @@ index 0000000..3ed6fe2
 +                growthChart(Array(turns.suffix(150)), limit: limit, window: window)
 +                costChart(Array(turns.suffix(100)), median: insights.medianCost)
 +            }
-+            insightsCard(insights, turns: turns)
++            insightsCard(insights, turns: turns, context: context, window: window, limit: limit, burst: burst)
 +        } else {
-+            UsageEmpty(text: row == nil ? "No session in this tab." : "No Claude session in this tab.")
++            UsageEmpty(text: row == nil ? "No session in this tab." : "No Claude session in this tab: below is every session's today.")
 +        }
 +    }
 +
@@ -16755,8 +17034,9 @@ index 0000000..3ed6fe2
 +    private func contextCard(context: Int, window: Int, limit: Int, burst: DockUsage.Burst?,
 +                             estimate: [DockUsage.Burst.Part]?, guess: Bool) -> some View {
 +        let pct = window > 0 ? Double(context) / Double(window) : 0
-+        let color = limit > 0 && context >= limit ? UsageColor.red
-+            : limit > 0 && context >= limit * 4 / 5 ? UsageColor.yellow : DockPalette.text
++        let expensive = Int(Double(window) * DockUsage.expensiveShare)
++        let wasteful = Int(Double(window) * DockUsage.wastefulShare)
++        let level = UsageColor.level(context, window: window)
 +        let parts = (burst?.parts ?? estimate ?? []).filter { $0.tokens > 0 }.sorted { $0.tokens > $1.tokens }
 +        return UsageCard(title: "Context", trailing: "\(tokens(context)) of \(tokens(window)) · \(Int((pct * 100).rounded()))%") {
 +            GeometryReader { g in
@@ -16765,7 +17045,7 @@ index 0000000..3ed6fe2
 +                    RoundedRectangle(cornerRadius: 3).fill(UsageColor.free)
 +                    HStack(spacing: 0) {
 +                        if parts.isEmpty {
-+                            Rectangle().fill(DockPalette.blue).frame(width: w * min(1, pct))
++                            Rectangle().fill(level).frame(width: w * min(1, pct))
 +                        } else {
 +                            ForEach(parts, id: \.name) { p in
 +                                Rectangle().fill(UsageColor.part(p.name))
@@ -16774,10 +17054,10 @@ index 0000000..3ed6fe2
 +                        }
 +                    }
 +                    .clipShape(RoundedRectangle(cornerRadius: 3))
++                    marker(w, expensive, window, UsageColor.yellow, "Expensive from \(tokens(expensive))")
++                    marker(w, wasteful, window, UsageColor.red, "Wasteful from \(tokens(wasteful))")
 +                    if limit > 0, limit < window {
-+                        Rectangle().fill(UsageColor.red).frame(width: 2, height: 22)
-+                            .offset(x: w * Double(limit) / Double(window) - 1)
-+                            .help("Compacts at \(tokens(limit))")
++                        marker(w, limit, window, DockPalette.mauve, "Compacts at \(tokens(limit))")
 +                    }
 +                }
 +            }
@@ -16786,11 +17066,14 @@ index 0000000..3ed6fe2
 +                FlowRow(items: parts.map { ($0.name + " " + tokens($0.tokens), UsageColor.part($0.name)) }
 +                        + [("Free " + tokens(max(0, window - context)), UsageColor.free)])
 +            }
++            FlowRow(items: [("expensive from \(tokens(expensive))", UsageColor.yellow),
++                            ("wasteful from \(tokens(wasteful))", UsageColor.red)]
++                    + (limit > 0 && limit < window
++                       ? [(guess ? "compacts at about \(tokens(limit))" : "compacts at \(tokens(limit))", DockPalette.mauve)] : []))
 +            if limit > 0 {
-+                Label(guess ? "Compacts at about \(tokens(limit)) (≈95%, none seen here yet)"
-+                      : burst == nil ? "Compacts at about \(tokens(limit)), as it has here" : "Compacts at \(tokens(limit))",
-+                      systemImage: "arrowtriangle.left.fill")
-+                    .font(.system(size: 11)).foregroundStyle(color == DockPalette.text ? DockPalette.grey : color)
++                Text(guess ? "Compacts at about \(tokens(limit)) (≈95%, none seen here yet)."
++                     : burst == nil ? "Compacts at about \(tokens(limit)), as it has here." : "Claude Burst compacts it at \(tokens(limit)).")
++                    .font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
 +            }
 +            if let b = burst, b.raw > Int(Double(b.context) * 1.1) {
 +                Text("Claude Code still holds \(tokens(b.raw)): Burst sends a compacted \(tokens(b.context)).")
@@ -16800,6 +17083,15 @@ index 0000000..3ed6fe2
 +                Text("The total is exact; the split is estimated from the transcript. Claude Burst gives exact figures when it runs here.")
 +                    .font(.system(size: 10)).foregroundStyle(DockPalette.grey)
 +            }
++        }
++    }
++
++    /// A tick on the context bar at `at` of `window`.
++    @ViewBuilder private func marker(_ w: CGFloat, _ at: Int, _ window: Int, _ color: Color, _ help: String) -> some View {
++        if window > 0 {
++            Rectangle().fill(color).frame(width: 2, height: 22)
++                .offset(x: w * Double(at) / Double(window) - 1)
++                .help(help)
 +        }
 +    }
 +
@@ -16821,8 +17113,18 @@ index 0000000..3ed6fe2
 +                }
 +                if limit > 0 {
 +                    RuleMark(y: .value("Compacts at", limit))
-+                        .foregroundStyle(UsageColor.red)
++                        .foregroundStyle(DockPalette.mauve)
 +                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
++                }
++                if Double(window) * DockUsage.expensiveShare <= Double(top) * 1.08 {
++                    RuleMark(y: .value("Expensive", Double(window) * DockUsage.expensiveShare))
++                        .foregroundStyle(UsageColor.yellow.opacity(0.8))
++                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
++                }
++                if Double(window) * DockUsage.wastefulShare <= Double(top) * 1.08 {
++                    RuleMark(y: .value("Wasteful", Double(window) * DockUsage.wastefulShare))
++                        .foregroundStyle(UsageColor.red.opacity(0.8))
++                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
 +                }
 +                if let h = hoverGrowth {
 +                    RuleMark(x: .value("Turn", h.n)).foregroundStyle(DockPalette.grey.opacity(0.6))
@@ -16871,25 +17173,54 @@ index 0000000..3ed6fe2
 +        }
 +    }
 +
-+    private func insightsCard(_ i: DockUsage.Insights, turns: [DockTurn]) -> some View {
-+        UsageCard(title: "What stands out") {
++    private func insightsCard(_ i: DockUsage.Insights, turns: [DockTurn], context: Int, window: Int, limit: Int,
++                              burst: DockUsage.Burst?) -> some View {
++        let expensive = Int(Double(window) * DockUsage.expensiveShare)
++        let wasteful = Int(Double(window) * DockUsage.wastefulShare)
++        return UsageCard(title: "What stands out") {
 +            VStack(alignment: .leading, spacing: 5) {
-+                if let g = i.growth {
-+                    line("arrow.up.right", DockPalette.blue,
-+                         "Grows \(tokens(g)) a turn" + (i.turnsToLimit.map { ": compacts in about \($0) turns." } ?? "."))
++                // How full the context is and what to do: Burst's to manage
++                // when it runs, else the person's.
++                if burst == nil, window > 0, context >= wasteful {
++                    usageLine("exclamationmark.octagon.fill", UsageColor.red,
++                              "Wasteful: every turn re-sends \(tokens(context)). /compact now, or /clear and start fresh.")
++                } else if burst == nil, window > 0, context >= expensive {
++                    usageLine("exclamationmark.triangle.fill", UsageColor.yellow,
++                              "Getting expensive: every turn re-sends \(tokens(context)). /compact, or /clear at a break in the work.")
++                } else if let g = i.growth, g > 500 {
++                    if burst == nil {
++                        usageLine("arrow.up.right", DockPalette.blue,
++                                  "Grows \(tokens(g)) a turn: expensive (\(tokens(expensive))) in about \(max(0, expensive - context) / g) turns.")
++                    } else {
++                        usageLine("arrow.up.right", DockPalette.blue,
++                                  "Grows \(tokens(g)) a turn" + (i.turnsToLimit.map { ": compacts in about \($0) turns." } ?? "."))
++                    }
 +                }
-+                if let m = i.medianCost {
-+                    line("diamond", DockPalette.green, "A typical turn costs \(money(m)) (median of the last 20).")
++                if let t = i.pauseTurn {
++                    usageLine("clock.arrow.circlepath", UsageColor.yellow,
++                              "Turn \(t.n) came after a \(DockUsage.pause(i.pauseGap)) pause and read \(Int((t.cacheHit * 100).rounded()))% from cache: "
++                              + "\(money(t.cost)) against a \(money(i.medianCost ?? 0)) median.")
 +                }
-+                ForEach(i.outliers, id: \.n) { t in
-+                    line("exclamationmark.triangle.fill", UsageColor.yellow,
-+                         "Turn \(t.n): \(money(t.cost))"
-+                         + (i.medianCost.map { $0 > 0 ? String(format: ", %.0f× the median", t.cost / $0) : "" } ?? "")
-+                         + (t.delta > 10_000 ? ", +\(tokens(t.delta)) context." : "."))
++                if let hit = i.cacheHit, hit < 0.85 {
++                    usageLine("bolt.slash", UsageColor.yellow,
++                              "Cache hit \(Int((hit * 100).rounded()))%: a pause over 5 minutes writes the cache again, at about 25× a read.")
++                } else if let m = i.medianCost {
++                    usageLine("diamond", DockPalette.green, "Median turn \(money(m)) (last 20).")
++                }
++                ForEach(i.outliers.filter { $0.n != i.pauseTurn?.n }, id: \.n) { t in
++                    usageLine("exclamationmark.triangle.fill", UsageColor.yellow,
++                              "Turn \(t.n): \(money(t.cost))"
++                              + (i.medianCost.map { $0 > 0 ? String(format: ", %.0f× the median", t.cost / $0) : "" } ?? "")
++                              + (t.delta > 10_000 ? ", +\(tokens(t.delta)) context." : "."))
 +                }
 +                if i.cacheMisses > 0 {
-+                    line("bolt.slash", UsageColor.red,
-+                         "\(i.cacheMisses) recent turn\(i.cacheMisses == 1 ? "" : "s") mostly missed the cache (\(money(i.cacheMissCost))).")
++                    usageLine("bolt.slash", UsageColor.red,
++                              "\(i.cacheMisses) recent turn\(i.cacheMisses == 1 ? "" : "s") mostly missed the cache (\(money(i.cacheMissCost))).")
++                }
++                if let b = burst, b.context >= 100_000,
++                   let top = b.parts.max(by: { $0.tokens < $1.tokens }), Double(top.tokens) / Double(b.context) >= 0.5 {
++                    usageLine("square.stack.3d.up", DockPalette.teal,
++                              "\(top.name) are \(Int(Double(top.tokens) * 100 / Double(b.context)))% of the context sent.")
 +                }
 +                if turns.isEmpty {
 +                    Text("Nothing yet: it has not replied.").font(.system(size: 11)).foregroundStyle(DockPalette.grey)
@@ -16898,11 +17229,13 @@ index 0000000..3ed6fe2
 +        }
 +    }
 +
-+    private func line(_ icon: String, _ color: Color, _ text: String) -> some View {
-+        HStack(alignment: .firstTextBaseline, spacing: 6) {
-+            Image(systemName: icon).font(.system(size: 10)).foregroundStyle(color).frame(width: 14)
-+            Text(text).font(.system(size: 11.5)).fixedSize(horizontal: false, vertical: true)
-+        }
++}
++
++/// An icon and a sentence, for a list of what stands out.
++private func usageLine(_ icon: String, _ color: Color, _ text: String) -> some View {
++    HStack(alignment: .firstTextBaseline, spacing: 6) {
++        Image(systemName: icon).font(.system(size: 10)).foregroundStyle(color).frame(width: 14)
++        Text(text).font(.system(size: 11.5)).fixedSize(horizontal: false, vertical: true)
 +    }
 +}
 +
@@ -16941,38 +17274,43 @@ index 0000000..3ed6fe2
 +
 +// MARK: Turns
 +
-+private struct DockUsageTurnsTab: View {
++/// The session's turns, newest first: the last dozen, or all of them.
++private struct DockUsageTurnsCard: View {
 +    let row: DockSessions.Row?
 +    @ObservedObject private var model = DockUsageModel.shared
 +    @ObservedObject private var sessions = DockSessions.shared
++    @State private var all = false
 +
 +    var body: some View {
-+        if let sid = row?.sessionId {
-+            let turns = Array((model.turns[sid] ?? []).suffix(300).reversed())
++        if let sid = row?.sessionId, let list = model.turns[sid], !list.isEmpty {
++            let turns = Array(list.suffix(300).reversed())
 +            let median = DockUsage.median(turns.prefix(20).map(\.cost)) ?? 0
-+            UsageCard(title: "Turns", trailing: "newest first") {
-+                HStack {
-+                    UsageStat(label: "average turn", value: money(turns.isEmpty ? 0 : turns.reduce(0) { $0 + $1.cost } / Double(turns.count)))
-+                    UsageStat(label: "typical turn", value: money(median))
-+                    UsageStat(label: "all sessions, an hour now", value: money(sessions.velocity.nowPerHour))
-+                }
-+            }
-+            if turns.isEmpty {
-+                UsageEmpty(text: "Nothing yet: it has not replied.")
-+            } else {
++            let shown = all ? turns : Array(turns.prefix(12))
++            UsageCard(title: "Turns", trailing: trailing) {
 +                VStack(spacing: 0) {
 +                    turnRow(nil, median: median).padding(.bottom, 4)
-+                    ForEach(turns, id: \.n) { t in
++                    ForEach(shown, id: \.n) { t in
 +                        turnRow(t, median: median)
-+                            .padding(.vertical, 2.5)
++                            .padding(.vertical, 2)
 +                            .background(t.compacted ? DockPalette.mauve.opacity(0.12) : Color.clear)
 +                    }
 +                }
 +                .font(.system(size: 11).monospacedDigit())
++                if turns.count > 12 {
++                    Button(all ? "Show the last 12" : "Show all \(turns.count)") { all.toggle() }
++                        .buttonStyle(.borderless).font(.system(size: 11))
++                }
 +            }
-+        } else {
-+            UsageEmpty(text: "No Claude session in this tab.")
 +        }
++    }
++
++    /// Today's average reply, every session, and the 5-hour block's burn.
++    private var trailing: String {
++        var parts: [String] = []
++        if let s = model.spend, s.repliesToday > 0 { parts.append("Avg API \(money(s.today / Double(s.repliesToday)))") }
++        if let b = model.spend?.block { parts.append("All \(money(b.perHour))/hr") }
++        else if sessions.velocity.nowPerHour > 0 { parts.append("All \(money(sessions.velocity.nowPerHour))/hr") }
++        return parts.joined(separator: " · ")
 +    }
 +
 +    /// A turn's row, or the headings for nil.
@@ -16987,7 +17325,7 @@ index 0000000..3ed6fe2
 +            Text(head ? "Time" : t!.date.formatted(date: .omitted, time: .shortened)).frame(width: 52, alignment: .leading)
 +            Text(head ? "Model" : DockUsage.modelName(t!.model)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
 +            Text(head ? "Cost" : money(t!.cost)).foregroundStyle(costColor).frame(width: 50, alignment: .trailing)
-+            Text(head ? "Context" : tokens(t!.context)).frame(width: 50, alignment: .trailing)
++            Text(head ? "Input" : tokens(t!.context)).frame(width: 50, alignment: .trailing)
 +            Text(head ? "+" : t!.delta > 0 ? "+" + tokens(t!.delta) : t!.compacted ? "cmp" : "")
 +                .foregroundStyle(head ? DockPalette.blue : t!.compacted ? DockPalette.mauve : DockPalette.grey)
 +                .frame(width: 42, alignment: .trailing)
@@ -16998,66 +17336,250 @@ index 0000000..3ed6fe2
 +    }
 +}
 +
-+// MARK: Spend
++// MARK: Today, every session
 +
-+private struct DockUsageSpendTab: View {
++private func ratio(_ r: Double) -> String { r >= 10 ? String(format: "%.0f×", r) : String(format: "%.1f×", r) }
++
++/// The name a session goes by: its row's, else *last five of its id.
++@MainActor private func sessionName(_ sid: String) -> String {
++    DockSessions.shared.rows.first { $0.sessionId == sid }?.name ?? "*" + sid.suffix(5)
++}
++
++/// Spending scanning, or not read yet.
++private struct UsageScanning: View {
++    @ObservedObject private var model = DockUsageModel.shared
++
++    var body: some View {
++        if let scan = model.scanning {
++            VStack(alignment: .leading, spacing: 4) {
++                ProgressView(value: Double(scan.done), total: Double(max(scan.of, 1)))
++                Text("Reading the last 60 days' transcripts: \(scan.done) of \(scan.of). Only the first time takes long.")
++                    .font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
++            }
++        } else if model.spend == nil {
++            UsageEmpty(text: "Reading the last 60 days…")
++        }
++    }
++}
++
++private struct DockUsageTodayCards: View {
++    let row: DockSessions.Row?
++    @ObservedObject private var model = DockUsageModel.shared
++
++    var body: some View {
++        UsageScanning()
++        if let s = model.spend {
++            today(s)
++            if !s.sessionsToday.isEmpty { sessionsCard(s) }
++        }
++    }
++
++    private func today(_ s: DockSpend) -> some View {
++        let hourNow = Calendar.current.component(.hour, from: Date())
++        let avg = s.averagePerDay
++        let pace = s.typicalSoFar > 1 ? s.today / s.typicalSoFar : nil
++        return UsageCard(title: "Today", trailing: "all sessions") {
++            HStack(alignment: .firstTextBaseline, spacing: 6) {
++                Text(money(s.today)).font(.system(size: 15, weight: .semibold).monospacedDigit())
++                    .foregroundStyle(avg > 0 && s.today > avg * 2 ? UsageColor.red : DockPalette.green)
++                if let p = s.projected {
++                    Text("→").foregroundStyle(DockPalette.grey)
++                    Text(money(p)).font(.system(size: 13, weight: .semibold).monospacedDigit())
++                        .foregroundStyle(avg > 0 && p > avg * 1.5 ? UsageColor.yellow : DockPalette.text)
++                    Text("by end of day").font(.system(size: 11)).foregroundStyle(DockPalette.grey)
++                }
++            }
++            if s.lost30 >= 0.01 {
++                Text((s.lostToday >= 0.01 ? "\(money(s.lostToday)) re-written after \(s.lostTodayTurns) pause\(s.lostTodayTurns == 1 ? "" : "s")"
++                      : "Nothing re-written after a pause today")
++                     + (s.lostDays > 1 ? ", \(money(s.lost30)) in \(s.lostDays) days" : ""))
++                    .font(.system(size: 11)).foregroundStyle(s.lostToday >= 0.01 ? UsageColor.yellow : DockPalette.grey)
++                    .help("Turns after a pause of over 5 minutes, when the prompt cache had gone and was written again.")
++            }
++            Text("By hour").font(.system(size: 11, weight: .semibold)).foregroundStyle(DockPalette.blue).padding(.top, 2)
++            Chart {
++                ForEach(0..<24, id: \.self) { h in
++                    BarMark(x: .value("Hour", h), y: .value("Typical", s.typicalHours[h]))
++                        .foregroundStyle(h == hourNow ? DockPalette.teal : h < hourNow ? DockPalette.blue : DockPalette.grey.opacity(0.55))
++                }
++                ForEach(0...hourNow, id: \.self) { h in
++                    LineMark(x: .value("Hour", h), y: .value("Today", s.hours[h]))
++                        .foregroundStyle(DockPalette.peach)
++                        .interpolationMethod(.monotone)
++                }
++            }
++            .chartXScale(domain: -0.5...23.5)
++            .chartXAxis { AxisMarks(values: [0, 6, 12, 18, 23]) { v in
++                AxisValueLabel { if let h = v.as(Int.self) { Text("\(h)h").font(.system(size: 9)) } }
++            } }
++            .chartYAxis { AxisMarks(position: .leading) { v in
++                AxisGridLine().foregroundStyle(DockPalette.surface)
++                AxisValueLabel { if let d = v.as(Double.self) { Text(money(d)).font(.system(size: 9)) } }
++            } }
++            .frame(height: 90)
++            FlowRow(items: [("gone", DockPalette.blue), ("this hour", DockPalette.teal), ("to come", DockPalette.grey.opacity(0.55)),
++                            ("today", DockPalette.peach)])
++            Text("Bars: the 30-day average for each hour.").font(.system(size: 10)).foregroundStyle(DockPalette.grey)
++            if let b = s.block { block(b) }
++            VStack(alignment: .leading, spacing: 5) {
++                if let pace, pace >= 1.5 {
++                    usageLine("gauge.with.dots.needle.67percent", pace >= 2 ? UsageColor.red : UsageColor.yellow,
++                              "Busy: \(ratio(pace)) a typical day by this hour.")
++                } else if let pace, pace <= 0.5 {
++                    usageLine("gauge.with.dots.needle.33percent", DockPalette.green,
++                              "Quiet: \(Int((pace * 100).rounded()))% of a typical day by this hour.")
++                }
++                if s.lostToday >= 0.5, s.today > 0, s.lostToday >= s.today * 0.1 {
++                    usageLine("clock.arrow.circlepath", UsageColor.yellow,
++                              "Pauses cost \(money(s.lostToday)) today, \(Int((s.lostToday * 100 / s.today).rounded()))% of the day: the cache goes after 5 minutes idle.")
++                }
++                let typical = s.typicalHours.max() ?? 0
++                if typical > 0, s.typicalHours[hourNow] < typical * 0.1, s.hours[hourNow] > 0,
++                   let best = s.typicalHours.indices.max(by: { s.typicalHours[$0] < s.typicalHours[$1] }) {
++                    usageLine("moon.stars", DockPalette.teal,
++                              "Unusual hour: \(hourNow):00 averages \(money(s.typicalHours[hourNow]))/hr, against \(money(typical)) at \(best):00.")
++                }
++            }
++        }
++    }
++
++    private func block(_ b: DockSpend.Block) -> some View {
++        let left = max(0, b.end.timeIntervalSinceNow)
++        let used = min(1, max(0, 1 - left / (5 * 3600)))
++        let level = Self.burn(b.perHour)
++        return VStack(alignment: .leading, spacing: 4) {
++            HStack {
++                Text("5h block").font(.system(size: 11, weight: .semibold)).foregroundStyle(DockPalette.blue)
++                Text("\(DockUsage.pause(left)) left").font(.system(size: 11)).foregroundStyle(DockPalette.grey)
++            }
++            GeometryReader { g in
++                ZStack(alignment: .leading) {
++                    RoundedRectangle(cornerRadius: 3).fill(UsageColor.free)
++                    RoundedRectangle(cornerRadius: 3).fill(DockPalette.blue).frame(width: g.size.width * used)
++                }
++            }
++            .frame(height: 10)
++            HStack(spacing: 6) {
++                Text(money(b.cost)).foregroundStyle(level.1)
++                Text("\(money(b.perHour))/hr").foregroundStyle(level.1)
++                Text(level.0).foregroundStyle(DockPalette.grey)
++                Spacer()
++                Text("resets \(b.end.formatted(date: .omitted, time: .shortened))").foregroundStyle(DockPalette.grey)
++            }
++            .font(.system(size: 11).monospacedDigit())
++            if level.0 == "high" || level.0 == "very high" {
++                usageLine("flame", level.1, "Burning \(money(b.perHour))/hr (\(level.0)); the block resets in \(DockUsage.pause(left)).")
++            }
++        }
++        .padding(.top, 4)
++    }
++
++    /// How hot an hourly burn is.
++    static func burn(_ perHour: Double) -> (String, Color) {
++        perHour >= 30 ? ("very high", UsageColor.red) : perHour >= 15 ? ("high", UsageColor.yellow)
++            : perHour >= 5 ? ("moderate", DockPalette.text) : ("low", DockPalette.green)
++    }
++
++    private func sessionsCard(_ s: DockSpend) -> some View {
++        let list = Array(s.sessionsToday.prefix(8))
++        let top = list.first?.dollars ?? 1
++        let mine = row?.sessionId
++        return UsageCard(title: "Sessions today", trailing: "\(s.sessionsToday.count)") {
++            VStack(alignment: .leading, spacing: 5) {
++                ForEach(Array(list.enumerated()), id: \.element.id) { i, x in
++                    HStack(spacing: 6) {
++                        Text(sessionName(x.id)).font(.system(size: 11, weight: x.id == mine ? .semibold : .regular))
++                            .foregroundStyle(UsageColor.series(i)).lineLimit(1).frame(width: 110, alignment: .leading)
++                            .help(x.project)
++                        Text(money(x.dollars)).font(.system(size: 11, weight: x.id == mine ? .semibold : .regular).monospacedDigit())
++                            .frame(width: 52, alignment: .trailing)
++                        GeometryReader { g in
++                            RoundedRectangle(cornerRadius: 2).fill(UsageColor.series(i))
++                                .frame(width: max(2, g.size.width * x.dollars / max(top, 0.0001)))
++                        }
++                        .frame(height: 8)
++                        Text((x.last.map { $0.formatted(date: .omitted, time: .shortened) } ?? "") + (x.id == mine ? " ◀" : "  "))
++                            .font(.system(size: 10.5).monospacedDigit())
++                            .foregroundStyle(x.id == mine ? DockPalette.teal : DockPalette.grey)
++                            .frame(width: 64, alignment: .trailing)
++                    }
++                }
++            }
++            if !s.dearToday.isEmpty {
++                Text("Costliest turns today").font(.system(size: 11, weight: .semibold)).foregroundStyle(DockPalette.blue).padding(.top, 4)
++                VStack(alignment: .leading, spacing: 4) {
++                    ForEach(s.dearToday) { t in
++                        VStack(alignment: .leading, spacing: 1) {
++                            HStack(spacing: 6) {
++                                Text(sessionName(t.sid)).lineLimit(1).frame(width: 90, alignment: .leading)
++                                    .foregroundStyle(t.sid == mine ? DockPalette.teal : DockPalette.text)
++                                Text("#\(t.n)").foregroundStyle(DockPalette.grey).frame(width: 46, alignment: .leading)
++                                Text(money(t.dollars)).fontWeight(.semibold).frame(width: 46, alignment: .trailing)
++                                Text(tokens(t.context)).foregroundStyle(DockPalette.grey).frame(width: 40, alignment: .trailing)
++                                Text(t.at.formatted(date: .omitted, time: .shortened)).foregroundStyle(DockPalette.grey)
++                                Text(t.project).foregroundStyle(DockPalette.grey).lineLimit(1).truncationMode(.head)
++                            }
++                            if !t.why.isEmpty {
++                                Text("↳ " + t.why).foregroundStyle(DockPalette.grey).padding(.leading, 12)
++                            }
++                        }
++                        .font(.system(size: 10.5).monospacedDigit())
++                    }
++                }
++            }
++        }
++    }
++}
++
++// MARK: Long term
++
++private struct DockUsageHistoryTab: View {
++    let row: DockSessions.Row?
 +    @ObservedObject private var model = DockUsageModel.shared
 +    @ObservedObject private var sessions = DockSessions.shared
 +    @State private var week = false
 +    @State private var hoverDay: DockSpend.Day?
 +
 +    var body: some View {
-+        if let scan = model.scanning {
-+            VStack(alignment: .leading, spacing: 4) {
-+                ProgressView(value: Double(scan.done), total: Double(max(scan.of, 1)))
-+                Text("Reading the last 30 days' transcripts: \(scan.done) of \(scan.of). Only the first time takes long.")
-+                    .font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
-+            }
-+        }
++        UsageScanning()
 +        if let s = model.spend {
-+            UsageCard(title: "Spend") {
-+                HStack {
-+                    UsageStat(label: "today", value: money(s.today), color: DockPalette.green)
-+                    UsageStat(label: "last 7 days", value: money(s.week))
-+                    UsageStat(label: "last 30 days", value: money(s.month))
-+                }
-+                HStack {
-+                    UsageStat(label: "a day, on days used", value: money(s.averagePerDay))
-+                    UsageStat(label: "an hour now", value: money(sessions.velocity.nowPerHour))
-+                    UsageStat(label: "last hour", value: money(sessions.velocity.lastHour))
-+                }
-+            }
-+            daily(s)
-+            hours(s)
-+            projects(s)
++            days(s)
 +            models(s)
-+        } else if model.scanning == nil {
-+            UsageEmpty(text: "Reading the last 30 days…")
++            projects(s)
 +        }
 +    }
 +
-+    private func topModels(_ s: DockSpend) -> [String] { Array(s.models30.prefix(4).map(\.name)) }
-+
-+    private func daily(_ s: DockSpend) -> some View {
-+        let top = topModels(s)
-+        let shown = hoverDay ?? s.days.last
-+        return UsageCard(title: "By day",
++    private func days(_ s: DockSpend) -> some View {
++        let avg = s.averagePerDay
++        let trend = s.prevMonth > 0 ? s.month / s.prevMonth : nil
++        let shown = hoverDay
++        let peak = s.days.max { $0.total < $1.total }
++        let monthName = Date().formatted(.dateTime.month(.abbreviated))
++        return UsageCard(title: "Last 30 days",
 +                         trailing: shown.map { "\($0.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))): \(money($0.total))" } ?? "") {
-+            Chart {
-+                ForEach(s.days) { d in
-+                    ForEach(stack(d.byModel, top), id: \.0) { name, v in
-+                        BarMark(x: .value("Day", d.date, unit: .day), y: .value("Spend", v))
-+                            .foregroundStyle(by: .value("Model", name == "Other" ? "Other" : DockUsage.modelName(name)))
-+                    }
++            HStack(alignment: .firstTextBaseline, spacing: 10) {
++                Text(money(s.month)).font(.system(size: 15, weight: .semibold).monospacedDigit())
++                    .foregroundStyle(DockPalette.green)
++                Text("\(money(avg))/day").font(.system(size: 12).monospacedDigit())
++                if let trend {
++                    Text("\(trend >= 1 ? "▲" : "▼") \(ratio(trend)) vs prior")
++                        .font(.system(size: 12).monospacedDigit())
++                        .foregroundStyle(trend >= 1.5 ? UsageColor.yellow : trend < 1 ? DockPalette.green : DockPalette.text)
++                        .help("Against the 30 days before: \(money(s.prevMonth)).")
 +                }
-+                if s.averagePerDay > 0 {
-+                    RuleMark(y: .value("Average", s.averagePerDay)).foregroundStyle(DockPalette.grey)
++            }
++            Chart {
++                ForEach(Array(s.days.enumerated()), id: \.element.id) { i, d in
++                    BarMark(x: .value("Day", d.date, unit: .day), y: .value("Spend", d.total))
++                        .foregroundStyle(i == s.days.count - 1 ? DockPalette.teal
++                                         : avg > 0 && d.total > avg * 2 ? UsageColor.red
++                                         : avg > 0 && d.total > avg * 1.5 ? UsageColor.yellow : DockPalette.green)
++                }
++                if avg > 0 {
++                    RuleMark(y: .value("Average", avg)).foregroundStyle(DockPalette.grey)
 +                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
 +                }
 +            }
-+            .chartForegroundStyleScale(domain: top.map(DockUsage.modelName) + ["Other"],
-+                                       range: top.map(UsageColor.model) + [DockPalette.grey])
-+            .chartLegend(position: .bottom, spacing: 6)
 +            .chartYAxis { AxisMarks(position: .leading) { v in
 +                AxisGridLine().foregroundStyle(DockPalette.surface)
 +                AxisValueLabel { if let d = v.as(Double.self) { Text(money(d)).font(.system(size: 9)) } }
@@ -17076,81 +17598,88 @@ index 0000000..3ed6fe2
 +                    }
 +                }
 +            }
-+            .frame(height: 150)
++            .frame(height: 130)
++            HStack(spacing: 12) {
++                if let peak, peak.total > 0 {
++                    pair("peak", "\(money(peak.total)) \(peak.date.formatted(.dateTime.day().month(.abbreviated)))")
++                }
++                pair("this week", money(s.week))
++                pair(monthName, money(s.monthToDate))
++            }
++            FlowRow(items: [("today", DockPalette.teal), ("over 1.5× average", UsageColor.yellow), ("over 2×", UsageColor.red)])
 +        }
 +    }
 +
-+    /// A day's models, the smaller ones as Other.
-+    private func stack(_ byModel: [String: Double], _ top: [String]) -> [(String, Double)] {
-+        var out = top.compactMap { m in byModel[m].map { (m, $0) } }
-+        let other = byModel.filter { !top.contains($0.key) }.values.reduce(0, +)
-+        if other > 0 { out.append(("Other", other)) }
++    private func pair(_ label: String, _ value: String) -> some View {
++        HStack(spacing: 4) {
++            Text(label).foregroundStyle(DockPalette.grey)
++            Text(value).fontWeight(.medium)
++        }
++        .font(.system(size: 11).monospacedDigit())
++    }
++
++    /// Five named, the rest as Other, so every slice has a key.
++    private func slices(_ s: DockSpend) -> [(String, Double, Color)] {
++        var out = s.models30.prefix(5).enumerated().map { (DockUsage.modelName($0.element.name), $0.element.dollars, UsageColor.series($0.offset)) }
++        let rest = s.models30.dropFirst(5).reduce(0) { $0 + $1.dollars }
++        if rest > 0 { out.append(("Other", rest, DockPalette.grey)) }
 +        return out
 +    }
 +
-+    private func hours(_ s: DockSpend) -> some View {
-+        let now = Calendar.current.component(.hour, from: Date())
-+        return UsageCard(title: "Today by hour", trailing: "line: a typical day") {
-+            Chart {
-+                ForEach(0..<24, id: \.self) { h in
-+                    BarMark(x: .value("Hour", h), y: .value("Spend", s.hours[h]))
-+                        .foregroundStyle(h == now ? DockPalette.peach : DockPalette.green)
++    private func models(_ s: DockSpend) -> some View {
++        let list = slices(s)
++        let total = max(list.reduce(0) { $0 + $1.1 }, 0.0001)
++        return UsageCard(title: "By model", trailing: "30 days") {
++            HStack(alignment: .center, spacing: 16) {
++                if #available(macOS 14.0, *) {
++                    Chart(list.indices, id: \.self) { i in
++                        SectorMark(angle: .value("Spend", list[i].1), innerRadius: .ratio(0.5), angularInset: 1)
++                            .foregroundStyle(list[i].2)
++                    }
++                    .frame(width: 110, height: 110)
 +                }
-+                ForEach(0..<24, id: \.self) { h in
-+                    LineMark(x: .value("Hour", h), y: .value("Typical", s.typicalHours[h]))
-+                        .foregroundStyle(DockPalette.grey)
-+                        .interpolationMethod(.monotone)
++                VStack(alignment: .leading, spacing: 5) {
++                    ForEach(list.indices, id: \.self) { i in
++                        HStack(spacing: 6) {
++                            RoundedRectangle(cornerRadius: 2).fill(list[i].2).frame(width: 9, height: 9)
++                            Text("\(Int((list[i].1 * 100 / total).rounded()))%").font(.system(size: 11).monospacedDigit())
++                                .frame(width: 34, alignment: .trailing)
++                            Text(list[i].0).font(.system(size: 11)).lineLimit(1)
++                            Spacer()
++                            Text(money(list[i].1)).font(.system(size: 11).monospacedDigit()).foregroundStyle(DockPalette.grey)
++                        }
++                    }
 +                }
 +            }
-+            .chartXScale(domain: -0.5...23.5)
-+            .chartXAxis { AxisMarks(values: [0, 6, 12, 18, 23]) { v in
-+                AxisValueLabel { if let h = v.as(Int.self) { Text("\(h):00").font(.system(size: 9)) } }
-+            } }
-+            .chartYAxis { AxisMarks(position: .leading) { v in
-+                AxisGridLine().foregroundStyle(DockPalette.surface)
-+                AxisValueLabel { if let d = v.as(Double.self) { Text(money(d)).font(.system(size: 9)) } }
-+            } }
-+            .frame(height: 100)
 +        }
 +    }
 +
 +    private func projects(_ s: DockSpend) -> some View {
 +        let list = Array((week ? s.projects7 : s.projects30).prefix(8))
-+        let total = (week ? s.week : s.month)
-+        return UsageCard(title: "By project") {
++        let total = week ? s.week : s.month
++        let top = list.first?.dollars ?? 1
++        let mine = row.flatMap { r in r.project.map { ($0 as NSString).lastPathComponent } }
++        return UsageCard(title: "Projects") {
 +            Picker("", selection: $week) {
 +                Text("30 days").tag(false)
 +                Text("7 days").tag(true)
 +            }
 +            .pickerStyle(.segmented).labelsHidden()
-+            bars(list.map { ($0.name, $0.dollars, DockPalette.blue) }, total: total)
-+        }
-+    }
-+
-+    private func models(_ s: DockSpend) -> some View {
-+        UsageCard(title: "By model", trailing: "30 days") {
-+            bars(s.models30.prefix(6).map { (DockUsage.modelName($0.name), $0.dollars, UsageColor.model($0.name)) }, total: s.month)
-+        }
-+    }
-+
-+    /// Named bars, longest first, with their share.
-+    private func bars(_ items: [(String, Double, Color)], total: Double) -> some View {
-+        let top = items.map(\.1).max() ?? 1
-+        return VStack(alignment: .leading, spacing: 6) {
-+            ForEach(items.indices, id: \.self) { i in
-+                let (name, v, color) = items[i]
-+                VStack(alignment: .leading, spacing: 2) {
-+                    HStack {
-+                        Text(name).font(.system(size: 11)).lineLimit(1)
-+                        Spacer()
-+                        Text(money(v) + (total > 0 ? "  \(Int((v / total * 100).rounded()))%" : ""))
++            VStack(alignment: .leading, spacing: 5) {
++                ForEach(Array(list.enumerated()), id: \.element.id) { i, p in
++                    HStack(spacing: 6) {
++                        Text(p.name).font(.system(size: 11, weight: p.name == mine ? .semibold : .regular))
++                            .foregroundStyle(p.name == mine ? DockPalette.teal : DockPalette.text)
++                            .lineLimit(1).truncationMode(.head).frame(width: 140, alignment: .leading)
++                        GeometryReader { g in
++                            RoundedRectangle(cornerRadius: 2).fill(UsageColor.series(i))
++                                .frame(width: max(2, g.size.width * p.dollars / max(top, 0.0001)))
++                        }
++                        .frame(height: 9)
++                        Text(money(p.dollars) + (total > 0 ? "  \(Int((p.dollars / total * 100).rounded()))%" : ""))
 +                            .font(.system(size: 11).monospacedDigit()).foregroundStyle(DockPalette.grey)
++                            .frame(width: 84, alignment: .trailing)
 +                    }
-+                    GeometryReader { g in
-+                        RoundedRectangle(cornerRadius: 2).fill(color)
-+                            .frame(width: max(2, g.size.width * v / max(top, 0.0001)))
-+                    }
-+                    .frame(height: 5)
 +                }
 +            }
 +        }

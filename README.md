@@ -304,18 +304,24 @@ reports each session's status.
 
   New to agents? See [Agents: getting started](#agents-getting-started).
 - **Usage (⌘⇧I, or Settings → Sidebar)**: a pane at the right of each Claude
-  session, on until you hide it (shell tabs hide it; ⌘⇧I on one shows it there too), which » folds
-  to a slim strip of cost, context and $/hour. Four tabs.
-  *Session*: what it has spent, its context against the window with the
-  compaction limit, charts of context and cost per turn (hover for a turn),
-  and what stands out (growth per turn, turns until it compacts, costly
-  turns, cache misses). *Turns*: every reply, newest first, costly ones and
-  cache misses coloured. *Spend*: the last 30 days by day and model, today by
-  hour against a typical day, by project and by model. *This Mac*: memory by
-  Claude, the app and the holders, each session's share, parked sessions,
-  your plan and Claude Burst's state. Read from Claude Code's transcripts
-  (the first 30-day read takes a few seconds, then only what is new); Claude
-  Burst adds the context breakdown and compaction limit when it runs here.
+  session, on until you hide it (× asks first; ⌘⇧I brings it back; shell
+  tabs hide it, and ⌘⇧I on one shows it there too), which » folds to a slim
+  strip of cost, context and $/hour. Two pages.
+  *This Session*: what it has spent and its $/hour, its context against the
+  window with where it gets expensive (40%), wasteful (70%) and compacts,
+  charts of context and cost per turn (hover for a turn), what stands out
+  (when to /compact, growth per turn, a pause that cost a cache rewrite,
+  cache hit, costly turns), its turns newest first, then today across every
+  session: spend and where the day will end at a typical pace, what pauses
+  cost, a typical day by hour, the 5-hour block and its burn rate, each
+  session's spend, and the costliest turns with why they cost.
+  *Long Term*: the last 30 days by day against the 30 before, the peak, this
+  week and month, a pie by model, projects over 30 or 7 days, and this Mac's
+  memory, plan and Claude Burst's state. Read from Claude Code's transcripts
+  (the first 60-day read takes a minute or so, then only what is new);
+  Claude Burst adds the context breakdown and compaction limit when it runs
+  here. With the old text panel installed it asks once, at launch, whether to
+  swap to this pane.
 - **Daily Recap (⌘⇧Y or the 📅 button)**: what the day's sessions did. Tiles
   for spend, how long Claude worked, prompts, sessions, files changed and
   commits, then one card per repo (sessions in its subfolders and worktrees
