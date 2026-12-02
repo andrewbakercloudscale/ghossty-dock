@@ -247,13 +247,16 @@ static void end_csi(char final) {
     } else if (final == 'u' && pbuf[0] == '>') {
         if (nkitty < MAX_KITTY) kitty[nkitty++] = atoi(pbuf + 1);
     } else if (final == 'u' && pbuf[0] == '<') {
+        // pbuf takes '-': "ESC[<-50u" made nkitty 50, and the next "=" wrote
+        // past kitty[MAX_KITTY] (a cat of a binary file could do it).
         int n = pbuf[1] ? atoi(pbuf + 1) : 1;
+        if (n < 0) n = 0;
         nkitty = n >= nkitty ? 0 : nkitty - n;
     } else if (final == 'u' && pbuf[0] == '=') {
         int flags = atoi(pbuf + 1), how = 1;
         char *semi = strchr(pbuf, ';');
         if (semi) how = atoi(semi + 1);
-        if (nkitty == 0) kitty[nkitty++] = 0;
+        if (nkitty <= 0 || nkitty > MAX_KITTY) { nkitty = 0; kitty[nkitty++] = 0; }
         int *top = &kitty[nkitty - 1];
         *top = how == 2 ? (*top | flags) : how == 3 ? (*top & ~flags) : flags;
     } else if (final == 'm' && pbuf[0] == '>' && strncmp(pbuf, ">4", 2) == 0) {
@@ -312,6 +315,7 @@ static void keep(const char *buf, size_t n) {
 // The kept output as one block, from the first line start once it has wrapped.
 static char *kept(size_t *n) {
     char *out = malloc(ring_len + 1);
+    if (!out) { *n = 0; return NULL; }
     size_t first = ring_len < RING_SIZE - ring_head ? ring_len : RING_SIZE - ring_head;
     memcpy(out, ring + ring_head, first);
     memcpy(out + first, ring, ring_len - first);
@@ -415,6 +419,7 @@ static void oq_flush(int fd) {
 static int replay(int pty, struct winsize ws) {
     size_t n;
     char *buf = kept(&n);
+    if (!buf) return -1;
     if (oq_add("\x1b[0m", 4) < 0 || oq_add(buf, n) < 0) { free(buf); return -1; }
     char out[2048];
     size_t o = 0;
@@ -498,7 +503,43 @@ static pid_t spawn(int *pty, struct winsize *ws, int login, char **argv, char *h
         fprintf(stderr, "ghostty-dock-hold: %s: %s\n", file, strerror(errno));
         _exit(127);
     }
+    // Typed input is queued and written as the program takes it (iq_flush):
+    // a blocking write of a big paste while the program was busy writing
+    // stopped this loop reading its output, and both waited for ever.
+    fcntl(*pty, F_SETFL, fcntl(*pty, F_GETFL) | O_NONBLOCK);
     return child;
+}
+
+// Input for the program, written as its pty takes it.
+#define IQ_SIZE (64 * 1024)
+static char iq[IQ_SIZE];
+static size_t iq_len, iq_off;
+
+static void iq_reset(void) { iq_len = iq_off = 0; }
+
+static void iq_flush(int pty) {
+    while (pty >= 0 && iq_off < iq_len) {
+        ssize_t w = write(pty, iq + iq_off, iq_len - iq_off);
+        if (w > 0) { iq_off += (size_t)w; continue; }
+        if (w < 0 && errno == EINTR) continue;
+        if (w < 0 && errno == EAGAIN) return;
+        iq_reset();   // the program is gone: its input with it
+        return;
+    }
+    iq_reset();
+}
+
+// Room for one more read of the tab's packets.
+static int iq_room(size_t need) {
+    if (iq_off > 0) { memmove(iq, iq + iq_off, iq_len - iq_off); iq_len -= iq_off; iq_off = 0; }
+    return IQ_SIZE - iq_len >= need;
+}
+
+static void iq_add(int pty, const char *p, size_t n) {
+    if (!iq_room(n)) return;   // cannot happen: the tab is read only with room
+    memcpy(iq + iq_len, p, n);
+    iq_len += n;
+    iq_flush(pty);
 }
 
 // Parking: the Dock ends an idle Claude Code session to give its memory
@@ -595,11 +636,15 @@ static void master(const char *name, int listen_fd, int ready_fd, struct winsize
             log_stall(name, "tab not taking output for 3s+ (%zu KB waiting)", (oq_len - oq_off) / 1024);
         }
 
-        struct pollfd pf[3] = {{listen_fd, POLLIN, 0}, {pty, (short)(pty >= 0 ? POLLIN : 0), 0},
-                               {client, (short)(POLLIN | (lagging || oq_len > oq_off ? POLLOUT : 0)), 0}};
+        // The tab's input is read only while there is room to queue it.
+        short client_in = iq_room(sizeof pending) ? POLLIN : 0;
+        struct pollfd pf[3] = {{listen_fd, POLLIN, 0},
+                               {pty, (short)(pty >= 0 ? POLLIN | (iq_len > iq_off ? POLLOUT : 0) : 0), 0},
+                               {client, (short)(client_in | (lagging || oq_len > oq_off ? POLLOUT : 0)), 0}};
         int np = client >= 0 ? 3 : 2;
         if (poll(pf, (nfds_t)np, 1000) < 0) { if (errno == EINTR) continue; break; }
 
+        if (pty >= 0 && (pf[1].revents & POLLOUT)) iq_flush(pty);
         if (pty >= 0 && (pf[1].revents & (POLLIN | POLLHUP | POLLERR))) {
             ssize_t r = read(pty, buf, sizeof buf);
             if (r > 0) {
@@ -644,6 +689,7 @@ static void master(const char *name, int listen_fd, int ready_fd, struct winsize
                     // The key that resumes it is not passed on.
                     char *pa[6], line[4700];
                     park_argv(pa, line, sizeof line);
+                    iq_reset();
                     pid_t c = spawn(&pty, &cur, 0, pa, hold_env);
                     if (c > 0) {
                         child = c;
@@ -653,7 +699,7 @@ static void master(const char *name, int listen_fd, int ready_fd, struct winsize
                         oq_add(go, strlen(go));
                         log_stall(name, "resumed after parking");
                     } else pty = -1;
-                } else if (type == PKT_INPUT) write_all(pty, pending + 5, len);
+                } else if (type == PKT_INPUT) iq_add(pty, pending + 5, len);
                 else if (type == PKT_WINSIZE && len >= 4) {
                     struct winsize w = {0};
                     memcpy(&w.ws_row, pending + 5, 2);

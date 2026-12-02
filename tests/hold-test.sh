@@ -135,6 +135,34 @@ subprocess.run([HOLD, "kill-detached"], env=env)
 subprocess.run([HOLD, "kill", lst().split("\t")[0]], env=env)
 os.kill(pid, signal.SIGKILL); os.waitpid(pid, 0); time.sleep(1.5); fake.kill()
 
+# Output that pops the keyboard-mode stack below zero then sets a mode
+# (a cat of a binary file can) wrote past the stack and could kill the holder.
+fake = app(); env["GHOSTTY_DOCK_SURFACE"] = "S7"
+pid, fd = spawn(["new", "--", "/bin/sh", "-c",
+                 "printf '\\033[<-50u'; i=0; while [ $i -lt 200 ]; do printf '\\033[=1u'; i=$((i+1)); done; echo survived; cat"])
+check("a negative keyboard-mode pop does not harm it", b"survived" in read(fd, 2) and "\t1\t" in lst())
+name = lst().split("\t")[0]
+fake.kill(); fake.wait(); os.kill(pid, signal.SIGKILL); os.waitpid(pid, 0); time.sleep(0.5)
+fake = app()
+pid, fd = spawn(["attach", name])
+check("and it still replays", b"survived" in read(fd))
+os.kill(pid, signal.SIGHUP); os.waitpid(pid, 0); time.sleep(1.5); fake.kill()
+
+# A big paste into a program that is busy writing and not reading its input,
+# in raw mode as Claude Code is: the holder blocked writing it, stopped
+# reading the output, and the tab froze for good.
+fake = app(); env["GHOSTTY_DOCK_SURFACE"] = "S8"
+pid, fd = spawn(["new", "--", "/bin/sh", "-c", "stty raw -echo; while :; do echo busy; sleep 0.01; done"])
+read(fd, 0.5)
+# Written from a thread while the output is read: the tab's own terminal
+# would otherwise fill and stop the test, not the holder.
+import threading
+writer = threading.Thread(target=lambda: (os.write(fd, b"p" * 6000), os.write(fd, b"q" * 6000)), daemon=True)
+writer.start(); read(fd, 3); writer.join(5)
+check("a big paste into a busy program does not freeze the tab", b"busy" in read(fd, 2))
+os.kill(pid, signal.SIGHUP); os.waitpid(pid, 0); time.sleep(1.5); fake.kill()
+check("and closing it still ends it", lst() == "")
+
 # A holder that stops taking keys: the tab asks, waits when told to, and
 # carries on when the holder recovers.
 fake = app(); env["GHOSTTY_DOCK_SURFACE"] = "S6"

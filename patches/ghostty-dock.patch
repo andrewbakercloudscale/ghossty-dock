@@ -2107,7 +2107,7 @@ index 0000000..5d0017a
 +}
 diff --git a/macos/Sources/Features/Dock/DockAgents.swift b/macos/Sources/Features/Dock/DockAgents.swift
 new file mode 100644
-index 0000000..e956986
+index 0000000..8d28cfe
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockAgents.swift
 @@ -0,0 +1,198 @@
@@ -2210,7 +2210,7 @@ index 0000000..e956986
 +        if end < state.offset { state = FileState(agent: Agent(id: id, sessionId: sessionId)) }
 +        guard end > state.offset else { return state.agent }
 +        try? h.seek(toOffset: state.offset)
-+        let data = h.readData(ofLength: Int(end - state.offset))
++        let data = (try? h.read(upToCount: Int(end - state.offset))) ?? Data()
 +        guard let lastNewline = data.lastIndex(of: UInt8(ascii: "\n")) else { return state.agent }
 +        var start = data.startIndex
 +        while start <= lastNewline {
@@ -2311,7 +2311,7 @@ index 0000000..e956986
 +}
 diff --git a/macos/Sources/Features/Dock/DockAgentsView.swift b/macos/Sources/Features/Dock/DockAgentsView.swift
 new file mode 100644
-index 0000000..0c3ed50
+index 0000000..42c2e1f
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockAgentsView.swift
 @@ -0,0 +1,780 @@
@@ -2503,7 +2503,7 @@ index 0000000..0c3ed50
 +        if let known = headless[url.path] { return known }
 +        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
 +        defer { try? h.close() }
-+        let data = h.readData(ofLength: 256 * 1024)
++        let data = (try? h.read(upToCount: 256 * 1024)) ?? Data()
 +        var entrypoint: String?
 +        var cwd: String?
 +        var what: String?
@@ -4070,7 +4070,7 @@ index 0000000..68f7fcb
 +}
 diff --git a/macos/Sources/Features/Dock/DockCost.swift b/macos/Sources/Features/Dock/DockCost.swift
 new file mode 100644
-index 0000000..2bb8414
+index 0000000..99dc114
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockCost.swift
 @@ -0,0 +1,242 @@
@@ -4222,7 +4222,7 @@ index 0000000..2bb8414
 +        if end < state.offset { state = FileState() }   // rewritten
 +        guard end > state.offset else { return state.dollars }
 +        try? h.seek(toOffset: state.offset)
-+        let data = h.readData(ofLength: Int(end - state.offset))
++        let data = (try? h.read(upToCount: Int(end - state.offset))) ?? Data()
 +        // Only whole lines; a half-written last line waits for next time.
 +        guard let lastNewline = data.lastIndex(of: UInt8(ascii: "\n")) else { return state.dollars }
 +        let usage = Data("\"usage\"".utf8)
@@ -5068,10 +5068,10 @@ index 0000000..fee8caa
 +}
 diff --git a/macos/Sources/Features/Dock/DockHistory.swift b/macos/Sources/Features/Dock/DockHistory.swift
 new file mode 100644
-index 0000000..63ac31e
+index 0000000..2bd8b28
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockHistory.swift
-@@ -0,0 +1,470 @@
+@@ -0,0 +1,476 @@
 +import AppKit
 +import SwiftUI
 +
@@ -5229,12 +5229,18 @@ index 0000000..63ac31e
 +
 +    private static func pruned(_ list: [Entry]) -> [Entry] {
 +        let since = Date().addingTimeInterval(-Double(keepDays) * 86_400)
++        // Newest first, once per session: the list's ids are session ids.
++        var seen = Set<String>()
 +        return list.filter { $0.closedAt > since }.sorted { $0.closedAt > $1.closedAt }
++            .filter { seen.insert($0.sessionId).inserted }
 +    }
++
++    /// One at a time and in order, so an older list never lands last.
++    private static let saveQueue = DispatchQueue(label: "dock.history.save", qos: .utility)
 +
 +    private func save() {
 +        let list = entries
-+        DispatchQueue.global(qos: .utility).async { [file] in
++        Self.saveQueue.async { [file] in
 +            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
 +                                                     withIntermediateDirectories: true)
 +            if let data = try? JSONEncoder().encode(list) { try? data.write(to: file, options: .atomic) }
@@ -5281,13 +5287,13 @@ index 0000000..63ac31e
 +    private static func entry(_ url: URL, closedAt: Date) -> Entry? {
 +        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
 +        defer { try? h.close() }
-+        let head = String(decoding: h.readData(ofLength: 65_536), as: UTF8.self)
++        let head = String(decoding: (try? h.read(upToCount: 65_536)) ?? Data(), as: UTF8.self)
 +        guard head.contains("\"entrypoint\":\"cli\"") else { return nil }
 +        let size = (try? h.seekToEnd()) ?? 0
 +        var tail = ""
 +        if size > 65_536 {
 +            try? h.seek(toOffset: size - 65_536)
-+            tail = String(decoding: h.readDataToEndOfFile(), as: UTF8.self)
++            tail = String(decoding: (try? h.readToEnd()) ?? Data(), as: UTF8.self)
 +        }
 +        guard let cwd = value("cwd", in: head) else { return nil }
 +        let name = value("customTitle", in: tail, last: true) ?? value("customTitle", in: head, last: true)
@@ -6405,10 +6411,10 @@ index 0000000..b9cfd97
 +}
 diff --git a/macos/Sources/Features/Dock/DockLog.swift b/macos/Sources/Features/Dock/DockLog.swift
 new file mode 100644
-index 0000000..f86488f
+index 0000000..19d5d62
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockLog.swift
-@@ -0,0 +1,197 @@
+@@ -0,0 +1,207 @@
 +import Foundation
 +import os
 +
@@ -6464,6 +6470,14 @@ index 0000000..f86488f
 +        var out: Data { lock.withLock { _out } }
 +        var err: Data { lock.withLock { _err } }
 +        func add(_ d: Data, err: Bool) { lock.withLock { if err { _err.append(d) } else { _out.append(d) } } }
++        /// Each pipe's end is counted once, whether it came or reading was
++        /// given up: a DispatchGroup freed with an enter() never left traps
++        /// ("Group object deallocated while in use"), and leaving twice traps too.
++        private var ended: Set<Bool> = []
++        func end(_ isErr: Bool, _ group: DispatchGroup) {
++            let first = lock.withLock { ended.insert(isErr).inserted }
++            if first { group.leave() }
++        }
 +    }
 +
 +    /// Runs a program and waits up to `timeout` seconds. Nil when it could
@@ -6503,7 +6517,7 @@ index 0000000..f86488f
 +                let d = h.availableData
 +                if d.isEmpty {
 +                    h.readabilityHandler = nil
-+                    eof.leave()
++                    box.end(isErr, eof)
 +                } else {
 +                    box.add(d, err: isErr)
 +                }
@@ -6512,6 +6526,8 @@ index 0000000..f86488f
 +        func stopReading() {
 +            out.fileHandleForReading.readabilityHandler = nil
 +            err.fileHandleForReading.readabilityHandler = nil
++            box.end(false, eof)
++            box.end(true, eof)
 +        }
 +        if group.wait(timeout: .now() + timeout) == .timedOut {
 +            p.terminate()
@@ -8882,10 +8898,10 @@ index 0000000..3636924
 +}
 diff --git a/macos/Sources/Features/Dock/DockScreenGate.swift b/macos/Sources/Features/Dock/DockScreenGate.swift
 new file mode 100644
-index 0000000..5054bfc
+index 0000000..1ed1409
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockScreenGate.swift
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,159 @@
 +import AppKit
 +import SwiftUI
 +
@@ -8956,7 +8972,8 @@ index 0000000..5054bfc
 +        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
 +        let found = files.filter { $0.pathExtension == "json" }
 +            .compactMap { try? JSONDecoder().decode(Wait.self, from: Data(contentsOf: $0)) }
-+            .filter { kill(pid_t($0.pid), 0) == 0 }   // a hook that died left its file
++            // A hook that died left its file; a pid that is no pid_t would trap.
++            .filter { pid_t(exactly: $0.pid).map { kill($0, 0) == 0 } ?? false }
 +            .sorted { $0.started < $1.started }
 +        if found != waits { waits = found }
 +        if !found.isEmpty { idle = Self.idleSeconds() }
@@ -9125,10 +9142,10 @@ index 0000000..77f5dd7
 +}
 diff --git a/macos/Sources/Features/Dock/DockSearch.swift b/macos/Sources/Features/Dock/DockSearch.swift
 new file mode 100644
-index 0000000..764cc07
+index 0000000..2667587
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSearch.swift
-@@ -0,0 +1,230 @@
+@@ -0,0 +1,233 @@
 +import AppKit
 +import SwiftUI
 +
@@ -9298,9 +9315,12 @@ index 0000000..764cc07
 +            ScrollViewReader { proxy in
 +                ScrollView {
 +                    LazyVStack(spacing: 2) {
-+                        ForEach(Array(hits.enumerated()), id: \.element.id) { i, hit in
++                        // By place: two tabs on one session, or two shells in
++                        // one folder, share a key, and duplicate ids in a
++                        // LazyVStack with scrollTo are undefined behaviour.
++                        ForEach(Array(hits.enumerated()), id: \.offset) { i, hit in
 +                            hitRow(hit, selected: i == state.index)
-+                                .id(hit.id)
++                                .id(i)
 +                                .contentShape(Rectangle())
 +                                .onTapGesture {
 +                                    state.index = i
@@ -9316,7 +9336,7 @@ index 0000000..764cc07
 +                    .padding(6)
 +                }
 +                .onChange(of: state.index) { i in
-+                    if hits.indices.contains(i) { proxy.scrollTo(hits[i].id) }
++                    if hits.indices.contains(i) { proxy.scrollTo(i) }
 +                }
 +            }
 +        }
@@ -9361,10 +9381,10 @@ index 0000000..764cc07
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..6b77b5f
+index 0000000..1e2c42b
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2364 @@
+@@ -0,0 +1,2376 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -9662,6 +9682,10 @@ index 0000000..6b77b5f
 +    private let statusQueue = DispatchQueue(label: "ghostty-dock.status", qos: .userInitiated)
 +    private var statusTimer: Timer?
 +    private var checkingStatus = false
++    /// One pass of each on costQueue at a time: a slow pass (git, gh, a long
++    /// transcript) let the 3 s and 15 s ticks pile up behind it.
++    private var agentsBusy = false
++    private var costsBusy = false
 +    /// The last screens found stopped (checkSpinners), for the checks between.
 +    private var quietScreens: Set<String> = []
 +    /// Each busy transcript's last interruption check, by path: its size,
@@ -10285,6 +10309,8 @@ index 0000000..6b77b5f
 +            resumed = working
 +            refresh()
 +        }
++        guard !agentsBusy else { return }
++        agentsBusy = true
 +        costQueue.async { [weak self] in
 +            guard let self else { return }
 +            let fm = FileManager.default
@@ -10306,6 +10332,7 @@ index 0000000..6b77b5f
 +            }
 +            self.finishedAgents = finished
 +            DispatchQueue.main.async {
++                self.agentsBusy = false
 +                if running != self.agentsRunning { self.agentsRunning = running }
 +                guard sessions != self.withAgents else { return }
 +                self.withAgents = sessions
@@ -10541,6 +10568,8 @@ index 0000000..6b77b5f
 +            for r in rows where !r.detail.isEmpty { folders[r.key] = (r.detail, r.pid) }
 +        }
 +        let shared = sharedFolders()
++        guard !costsBusy else { return }
++        costsBusy = true
 +        costQueue.async { [weak self] in
 +            guard let self else { return }
 +            let spaces = self.workspaceMeter.gather(folders)
@@ -10573,6 +10602,7 @@ index 0000000..6b77b5f
 +                self.costMeter.save(to: self.costCache)
 +            }
 +            DispatchQueue.main.async {
++                self.costsBusy = false
 +                if velocity != self.velocity { self.velocity = velocity }
 +            }
 +        }
@@ -11387,7 +11417,7 @@ index 0000000..6b77b5f
 +            let stamp = ISO8601DateFormatter().string(from: at)
 +            let line = "\(stamp) MASS EXIT \(gone.count) sessions: \(names) | holder exits: \(hows.joined(separator: "; "))\n"
 +            if let h = try? FileHandle(forWritingTo: log) {
-+                h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close()
++                _ = try? h.seekToEnd(); try? h.write(contentsOf: Data(line.utf8)); try? h.close()
 +            }
 +            let running = Set(self.rows.compactMap(\.sessionId))
 +            var listed = (try? String(contentsOf: self.missingFile, encoding: .utf8)) ?? ""
@@ -11437,10 +11467,12 @@ index 0000000..6b77b5f
 +        let file = FileManager.default.homeDirectoryForCurrentUser
 +            .appendingPathComponent(".local/state/ghostty-dock/missing-sessions.tsv")
 +        let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
++        // Once each: the list is keyed by session id (ForEach in the sidebar).
++        var seen = Set<String>()
 +        return text.split(separator: "\n").compactMap { line in
 +            let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
 +            // A folder, not an id shifted into its place by an old restart.
-+            guard f.count >= 2, !f[1].isEmpty, f[0].hasPrefix("/") else { return nil }
++            guard f.count >= 2, !f[1].isEmpty, f[0].hasPrefix("/"), seen.insert(f[1]).inserted else { return nil }
 +            return Closed(sessionId: f[1], name: Self.folderName(f[0]), folder: f[0],
 +                          flags: f.count > 2 ? f[2] : "")
 +        }
@@ -14370,7 +14402,7 @@ index 0000000..1930311
 +}
 diff --git a/macos/Sources/Features/Dock/DockStallWatch.swift b/macos/Sources/Features/Dock/DockStallWatch.swift
 new file mode 100644
-index 0000000..665793d
+index 0000000..b617c0b
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockStallWatch.swift
 @@ -0,0 +1,122 @@
@@ -14487,8 +14519,8 @@ index 0000000..665793d
 +        let entry = "\(Self.stamp.string(from: Date())) \(text)\n"
 +        guard let data = entry.data(using: .utf8) else { return }
 +        if let h = try? FileHandle(forWritingTo: url) {
-+            h.seekToEndOfFile()
-+            h.write(data)
++            _ = try? h.seekToEnd()
++            try? h.write(contentsOf: data)
 +            try? h.close()
 +        } else {
 +            DockLog.write(data, to: url, atomic: false)
@@ -15041,10 +15073,10 @@ index 0000000..0a5e412
 +}
 diff --git a/macos/Sources/Features/Dock/DockUpdates.swift b/macos/Sources/Features/Dock/DockUpdates.swift
 new file mode 100644
-index 0000000..f9d2617
+index 0000000..19eec81
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUpdates.swift
-@@ -0,0 +1,445 @@
+@@ -0,0 +1,447 @@
 +import AppKit
 +import Combine
 +
@@ -15183,7 +15215,9 @@ index 0000000..f9d2617
 +           let text = try? String(contentsOf: statusURL, encoding: .utf8) {
 +            let f = text.trimmingCharacters(in: .newlines)
 +                .split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-+            let left = max(0, Int((Double(f.count > 1 ? f[1] : "") ?? 0) - Date().timeIntervalSince1970))
++            // Int(Double) traps on nan, inf or a huge value, which Double() accepts.
++            let until = Double(f.count > 1 ? f[1] : "").flatMap { $0.isFinite ? $0 : nil } ?? 0
++            let left = Int(clamping: Int64(max(0, min(until - Date().timeIntervalSince1970, 86_400))))
 +            let names = f.count > 2 ? f[2] : ""
 +            switch f.first {
 +            case "busy": line = "Restart waits for \(names) to finish"
@@ -15440,7 +15474,7 @@ index 0000000..f9d2617
 +            let end = (try? h.seekToEnd()) ?? 0
 +            if end > logOffset {
 +                try? h.seek(toOffset: logOffset)
-+                let data = h.readData(ofLength: Int(end - logOffset))
++                let data = (try? h.read(upToCount: Int(end - logOffset))) ?? Data()
 +                logOffset = end
 +                let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").map { String($0.dropFirst(9)) }
 +                if let last = lines.last { progress = last }
@@ -16046,10 +16080,10 @@ index 0000000..ff8593c
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageModel.swift b/macos/Sources/Features/Dock/DockUsageModel.swift
 new file mode 100644
-index 0000000..d45ac6c
+index 0000000..dbacedc
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageModel.swift
-@@ -0,0 +1,334 @@
+@@ -0,0 +1,337 @@
 +import AppKit
 +import Combine
 +import Darwin
@@ -16368,7 +16402,10 @@ index 0000000..d45ac6c
 +        }
 +        guard r == KERN_SUCCESS else { return 0 }
 +        let page = UInt64(vm_kernel_page_size)
-+        let app = UInt64(stats.internal_page_count) - UInt64(stats.purgeable_count)
++        // Not one snapshot: purgeable can briefly exceed internal, and an
++        // unsigned subtraction below zero traps.
++        let internalPages = UInt64(stats.internal_page_count), purgeable = UInt64(stats.purgeable_count)
++        let app = internalPages > purgeable ? internalPages - purgeable : 0
 +        return (app + UInt64(stats.wire_count) + UInt64(stats.compressor_page_count)) * page
 +    }
 +
@@ -17620,10 +17657,10 @@ index 0000000..e7c18cb
 +}
 diff --git a/macos/Sources/Features/Dock/DockViewerScheme.swift b/macos/Sources/Features/Dock/DockViewerScheme.swift
 new file mode 100644
-index 0000000..30ef0e6
+index 0000000..61cb6d8
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockViewerScheme.swift
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,107 @@
 +import Foundation
 +import UniformTypeIdentifiers
 +import WebKit
@@ -17667,9 +17704,17 @@ index 0000000..30ef0e6
 +        if !page, (try? file.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
 +            return respond(task, url, 200, "application/json; charset=utf-8", Self.listing(file), folder: true)
 +        }
++        // Only a regular file the viewer would open: a Markdown image of
++        // /dev/zero or a named pipe hung the main thread, and a mapped file
++        // cut short by its writer could crash it.
++        if !page {
++            let v = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
++            guard v?.isRegularFile == true else { return fail(task, 404, "not a file") }
++            guard (v?.fileSize ?? 0) <= 20 * 1024 * 1024 else { return fail(task, 413, "too big to show here") }
++        }
 +        let data: Data
 +        do {
-+            data = try Data(contentsOf: file, options: .mappedIfSafe)
++            data = try Data(contentsOf: file)
 +        } catch {
 +            return fail(task, 404, error.localizedDescription)
 +        }
@@ -17936,10 +17981,10 @@ index 0000000..5fba076
 +}
 diff --git a/macos/Sources/Features/Dock/DockWorkspace.swift b/macos/Sources/Features/Dock/DockWorkspace.swift
 new file mode 100644
-index 0000000..8cdfa94
+index 0000000..7ea187c
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockWorkspace.swift
-@@ -0,0 +1,285 @@
+@@ -0,0 +1,289 @@
 +import Foundation
 +
 +/// What each row's folder is up to: its git branch, commits not pushed,
@@ -18177,10 +18222,14 @@ index 0000000..8cdfa94
 +        var out: [String: [String]] = [:]
 +        for g in groups {
 +            let dirty = Set(g.dirty.map { (g.root as NSString).appendingPathComponent($0) })
-+            let mine = Dictionary(uniqueKeysWithValues: g.keys.map { ($0, (edited[$0] ?? []).intersection(dirty)) })
-+            for k in g.keys {
++            // Two tabs on one session (a restart's old and new) share a key:
++            // uniqueKeysWithValues trapped on it.
++            var seen = Set<String>()
++            let keys = g.keys.filter { seen.insert($0).inserted }
++            let mine = Dictionary(uniqueKeysWithValues: keys.map { ($0, (edited[$0] ?? []).intersection(dirty)) })
++            for k in keys {
 +                var shared = Set<String>()
-+                for other in g.keys where other != k { shared.formUnion(mine[k]!.intersection(mine[other]!)) }
++                for other in keys where other != k { shared.formUnion((mine[k] ?? []).intersection(mine[other] ?? [])) }
 +                if !shared.isEmpty {
 +                    out[k] = shared.map { String($0.dropFirst(g.root.count + 1)) }.sorted()
 +                }

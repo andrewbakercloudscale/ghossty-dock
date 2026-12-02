@@ -107,7 +107,19 @@ static void TeachApplication() {
 
 // The app's run loop drives CEF: CEF asks for work when it has some, and
 // a timer catches anything it did not ask for.
-static void PumpWork() { CefDoMessageLoopWork(); }
+// Never inside itself: a page's context menu or <select> runs a nested
+// AppKit loop from within CefDoMessageLoopWork, the main queue keeps running
+// there, and a second call into CEF from inside the first is not allowed.
+static bool gPumping = false;
+static void PumpWork() {
+  if (gPumping) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ PumpWork(); });
+    return;
+  }
+  gPumping = true;
+  CefDoMessageLoopWork();
+  gPumping = false;
+}
 
 // Chromium stops asking a site whose prompts went unanswered a few times
 // (an embargo), and builds before the local network one was asked here
@@ -301,14 +313,21 @@ void DockClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   if (view_) return;
   CefRefPtr<DockClient> client(this);
   dispatch_async(dispatch_get_main_queue(), ^{
+    // A page that closed at once (window.close() on load, a devtools close
+    // right after new_page) is gone by now: no window, no frame.
+    if (!browser->IsValid() || !browser->GetHost()->GetWindowHandle()) return;
+    CefRefPtr<CefFrame> frame = browser->GetMainFrame();
     DockBrowserView* view = [[DockBrowserView alloc] initWithBrowser:browser];
     client->view_ = view;
-    NSString* url = [NSString stringWithUTF8String:browser->GetMainFrame()->GetURL().ToString().c_str()] ?: @"";
+    NSString* url = frame ? ([NSString stringWithUTF8String:frame->GetURL().ToString().c_str()] ?: @"") : @"";
     [[NSNotificationCenter defaultCenter] postNotificationName:kAdopted object:view userInfo:@{@"url": url}];
   });
 }
 
 static bool gStarted = false;
+// Tried once: a second CefInitialize after a failed one is not supported,
+// and TeachApplication swapped sendEvent: back.
+static const char* gFailed = nullptr;
 
 extern "C" {
 
@@ -317,8 +336,9 @@ extern "C" {
 __attribute__((visibility("default")))
 const char* dock_browser_start(const char* framework, const char* helper, const char* cache, int port) {
   if (gStarted) return "";
+  if (gFailed) return gFailed;
   NSString* lib = [[NSString stringWithUTF8String:framework] stringByAppendingPathComponent:@"Chromium Embedded Framework"];
-  if (!cef_load_library(lib.fileSystemRepresentation)) return "could not load Chromium Embedded Framework";
+  if (!cef_load_library(lib.fileSystemRepresentation)) return gFailed = "could not load Chromium Embedded Framework";
   TeachApplication();
 
   CefMainArgs args(0, nullptr);
@@ -330,7 +350,7 @@ const char* dock_browser_start(const char* framework, const char* helper, const 
   CefString(&s.main_bundle_path) = NSBundle.mainBundle.bundlePath.UTF8String;
   CefString(&s.root_cache_path) = cache;
   CefString(&s.cache_path) = cache;
-  if (!CefInitialize(args, s, new DockApp(port), nullptr)) return "Chromium did not start";
+  if (!CefInitialize(args, s, new DockApp(port), nullptr)) return gFailed = "Chromium did not start";
   gStarted = true;
   [NSTimer scheduledTimerWithTimeInterval:1.0 / 30 repeats:YES block:^(NSTimer*) { PumpWork(); }];
   return "";
