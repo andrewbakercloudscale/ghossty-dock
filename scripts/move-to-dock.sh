@@ -21,7 +21,8 @@ LOCK_DIR="$STATE_DIR/moving"
 OPENER="$HOME/.local/bin/ghostty-dock-open"
 GHOSTTY_APP="/Applications/Ghostty.app"
 GHOSTTY_BIN="$GHOSTTY_APP/Contents/MacOS/ghostty"
-DOCK_BIN="$HOME/Applications/Ghostty Dock.app/Contents/MacOS/ghostty"
+DOCK_DIR="$HOME/Applications/Ghostty Dock.app/Contents/MacOS"
+DOCK_BIN="$DOCK_DIR/Ghostty Dock"
 QUIET_SECS=60
 # --now: move at once, interrupting a busy session.
 NOW=false
@@ -378,9 +379,10 @@ function docked_claude() {
     # The app, and each ghostty-dock-hold: a held tab's claude outlives an
     # app restart under its holder, which is then no longer the app's child.
     # Not pgrep -f: it does not match these paths, which have a space in them.
-    roots=$(ps -axo pid=,command= | awk -v bin="$DOCK_BIN" -v hold="$DOCK_BIN-dock-hold " '
+    # The app's program was "ghostty" before 1.0.321.
+    roots=$(ps -axo pid=,command= | awk -v bin="$DOCK_BIN" -v old="$DOCK_DIR/ghostty" -v hold="$DOCK_DIR/ghostty-dock-hold " '
         { pid = $1; $1 = ""; sub(/^ /, ""); sub(/^-/, "") }
-        index($0, bin " ") == 1 || $0 == bin || index($0, hold) == 1 { print pid }')
+        index($0, bin " ") == 1 || $0 == bin || index($0, old " ") == 1 || $0 == old || index($0, hold) == 1 { print pid }')
     for root in $roots; do
         for cpid in $(claude_under "$root" all); do
             [ "$(cut -f1 <<<"$(session_of "$cpid")")" = "$sid" ] && { echo "$cpid"; return; }

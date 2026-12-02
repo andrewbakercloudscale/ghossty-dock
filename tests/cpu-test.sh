@@ -75,7 +75,7 @@ function setup() {
     export HOME="$tmp/home"
     export COUNT="$tmp/count"
     export GHOSTTY_DOCK_HOLD_BIN="$tmp/hold"
-    APP_BIN="$HOME/Applications/Ghostty Dock.app/Contents/MacOS/ghostty"
+    APP_BIN="$HOME/Applications/Ghostty Dock.app/Contents/MacOS/Ghostty Dock"
     local state="$HOME/.local/state/ghostty-dock"
     mkdir -p "$(dirname "$APP_BIN")" "$state/sessions" "$state/hold" "$tmp/bin" "$tmp/shims" "$tmp/work"
 

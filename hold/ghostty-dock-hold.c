@@ -174,7 +174,8 @@ static pid_t find_app(void) {
     for (int hops = 0; pid > 1 && hops < 20; hops++) {
         char name[PROC_PIDPATHINFO_MAXSIZE] = "";
         proc_name(pid, name, sizeof name);
-        if (strcmp(name, "ghostty") == 0) return pid;
+        // "Ghostty Dock" from 1.0.321; "ghostty" before.
+        if (strcmp(name, "ghostty") == 0 || strcmp(name, "Ghostty Dock") == 0) return pid;
         struct kinfo_proc kp;
         size_t len = sizeof kp;
         int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};

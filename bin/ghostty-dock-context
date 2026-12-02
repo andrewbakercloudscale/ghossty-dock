@@ -39,7 +39,7 @@ function in_dock() {
     local pid="$PPID" hops comm
     for ((hops = 0; pid > 1 && hops < 40; hops++)); do
         comm=$(ps -o comm= -p "$pid" 2>/dev/null) || return 1
-        if [ "${comm##*/}" = "ghostty" ]; then
+        if [ "${comm##*/}" = "ghostty" ] || [ "${comm##*/}" = "Ghostty Dock" ]; then
             [[ "$comm" == *"Ghostty Dock.app"* ]]
             return
         fi

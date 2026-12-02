@@ -164,7 +164,7 @@ function check_live() {
     local pid="$1" seconds="$2" max_kb="$3"
     command -v leaks >/dev/null 2>&1 || { echo "FAIL  leaks(1) not found (install Xcode tools)"; return 1; }
     if [ -z "$pid" ]; then
-        pid=$(pgrep -f 'Ghostty Dock.app/Contents/MacOS/ghostty$' | head -1)
+        pid=$(pgrep -f 'Ghostty Dock.app/Contents/MacOS/(Ghostty Dock|ghostty)$' | head -1)
     fi
     [ -n "$pid" ] || { echo "FAIL  Ghostty Dock is not running (or pass --pid)"; return 1; }
     local before after grew

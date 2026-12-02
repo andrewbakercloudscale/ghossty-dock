@@ -57,7 +57,10 @@ HANDOVERS="$STATE_DIR/clean-restart.tsv"
 HANDOVER_SECS=$((15 * 60))
 CLEAN=false
 OPENER="$HOME/.local/bin/ghostty-dock-open"
-APP_BIN="$HOME/Applications/Ghostty Dock.app/Contents/MacOS/ghostty"
+APP_BIN="$HOME/Applications/Ghostty Dock.app/Contents/MacOS/Ghostty Dock"
+# What the program was called before 1.0.321: a restart into the renamed
+# build finds the app still running under the old name.
+APP_BIN_OLD="$HOME/Applications/Ghostty Dock.app/Contents/MacOS/ghostty"
 HOLD="${GHOSTTY_DOCK_HOLD_BIN:-$HOME/Applications/Ghostty Dock.app/Contents/MacOS/ghostty-dock-hold}"
 QUIET_SECS=10
 GIVE_UP_SECS=$((4 * 3600))
@@ -143,7 +146,9 @@ function procs() {
 }
 
 function app_pid() {
-    procs | awk -v bin="$APP_BIN" '{ pid = $1; $1 = $2 = $3 = $4 = ""; sub(/^ +/, "") } index($0, bin) == 1 && (length($0) == length(bin) || substr($0, length(bin) + 1, 1) == " ") { print pid; exit }'
+    procs | awk -v bin="$APP_BIN" -v old="$APP_BIN_OLD" '
+        function is(b) { return index($0, b) == 1 && (length($0) == length(b) || substr($0, length(b) + 1, 1) == " ") }
+        { pid = $1; $1 = $2 = $3 = $4 = ""; sub(/^ +/, "") } is(bin) || is(old) { print pid; exit }'
 }
 
 # Prints the pid of every claude under any of the given pids, however it was

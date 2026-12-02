@@ -211,12 +211,18 @@ function package_app() {
     rm -rf "$app"
     mkdir -p "$ROOT/build" || exit 1
     cp -R "$SRC/macos/build/ReleaseLocal/Ghostty.app" "$app" || exit 1
+    # The program is "Ghostty Dock", so ps, Activity Monitor and process
+    # monitors name it that rather than "ghostty". "ghostty" stays as a link
+    # to it, for Ghostty's own CLI and shell integration ($GHOSTTY_BIN_DIR/ghostty).
+    mv "$app/Contents/MacOS/ghostty" "$app/Contents/MacOS/$APP_NAME" &&
+        ln -s "$APP_NAME" "$app/Contents/MacOS/ghostty" || exit 1
 
     local plist="$app/Contents/Info.plist"
     /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUNDLE_ID" \
         -c "Set :CFBundleName $APP_NAME" \
         -c "Set :CFBundleDisplayName $APP_NAME" \
         -c "Set :CFBundleIconFile AppIcon" \
+        -c "Set :CFBundleExecutable $APP_NAME" \
         -c "Delete :CFBundleIconName" "$plist" || exit 1
     cp "$ROOT/Resources/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns" || exit 1
     # Find Agents' catalogue, from Plexiform (scripts/import-agent-catalog.py).
@@ -303,7 +309,8 @@ function install_app() {
     # a tab opened then killed the app (and the tabs' programs with it), so the
     # new bundle is copied beside it and swapped in with renames.
     local running=false in_use=false
-    ps -axo command= | grep -qxF "$DEST/Contents/MacOS/ghostty" && running=true
+    # Its program was "ghostty" before 1.0.321.
+    ps -axo command= | grep -qxF -e "$DEST/Contents/MacOS/$APP_NAME" -e "$DEST/Contents/MacOS/ghostty" && running=true
     # The app, or a holder keeping a tab running (hold/).
     ps -axo command= | grep -qF "$DEST/Contents/" && in_use=true
     retire_overlay

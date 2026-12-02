@@ -98,7 +98,9 @@ function find_lineage() {
                 return
             fi
         fi
-        if [ "$comm" = "ghostty" ]; then
+        # The app's program is "Ghostty Dock" from 1.0.321, "ghostty" before
+        # (and in stock Ghostty).
+        if [ "$comm" = "ghostty" ] || [ "$comm" = "Ghostty Dock" ]; then
             ghostty="$pid"
             break
         fi
