@@ -36,7 +36,11 @@ function fetch_cef() {
     echo "== fetch chromium (cef ${CEF_NAME#cef_binary_})"
     local tmp
     tmp=$(mktemp -d) || exit 1
-    curl -fsSL "https://cef-builds.spotifycdn.com/${CEF_NAME//+/%2B}.tar.bz2" -o "$tmp/cef.tar.bz2" || exit 1
+    # update.conf's cef_url (a mirror's folder) instead of Spotify's CDN; the
+    # SHA-1 below is checked either way.
+    source "$ROOT/scripts/update-config.sh" && dock_update_config
+    local base="${DOCK_CEF_URL:-https://cef-builds.spotifycdn.com}"
+    curl -fsSL --proto '=https' "${base%/}/${CEF_NAME//+/%2B}.tar.bz2" -o "$tmp/cef.tar.bz2" || exit 1
     echo "$CEF_SHA1  $tmp/cef.tar.bz2" | shasum -c --quiet || { echo "cef download does not match" >&2; exit 1; }
     tar -xjf "$tmp/cef.tar.bz2" -C "$tmp" || exit 1
     rm -rf "$CEF" && mv "$tmp/$CEF_NAME" "$CEF" || exit 1

@@ -37,19 +37,40 @@ EOM
     exit 1
 }
 
+# Zig and Ghostty from their own servers, or from the mirrors update.conf
+# names (zig_url: a folder holding zig-aarch64-macos-<version>.tar.xz;
+# ghostty_git: a git URL with Ghostty's tags).
 function fetch_sources() {
     mkdir -p "$VENDOR" || exit 1
+    source "$ROOT/scripts/update-config.sh" && dock_update_config
     if [ ! -x "$VENDOR/zig/zig" ]; then
         echo "== fetch zig $ZIG_VERSION"
         local tarball="zig-aarch64-macos-$ZIG_VERSION"
-        curl -fsSL "https://ziglang.org/download/$ZIG_VERSION/$tarball.tar.xz" | tar -xJ -C "$VENDOR" || exit 1
+        local base="${DOCK_ZIG_URL:-https://ziglang.org/download/$ZIG_VERSION}"
+        curl -fsSL --proto '=https' "${base%/}/$tarball.tar.xz" | tar -xJ -C "$VENDOR" || exit 1
         mv "$VENDOR/$tarball" "$VENDOR/zig" || exit 1
+    fi
+    # Built from a release's source (get.sh --build), not a clone: vendor/
+    # holds no work of anyone's, so a new release's patch replaces the old.
+    if [ -d "$SRC" ] && [ ! -e "$ROOT/.git" ] && [ -f "$ROOT/source.env" ] &&
+        ! cmp -s "$PATCH" "$VENDOR/.applied.patch"; then
+        if git -C "$SRC" rev-parse -q --verify "refs/tags/$GHOSTTY_TAG" >/dev/null; then
+            echo "== new patch: resetting vendor/ghostty to $GHOSTTY_TAG"
+            git -C "$SRC" checkout -q -f -B ghostty-dock "$GHOSTTY_TAG" &&
+                git -C "$SRC" clean -fdq -- macos/Sources src || exit 1
+            git -C "$SRC" apply "$PATCH" || { echo "patch does not apply to $GHOSTTY_TAG" >&2; exit 1; }
+            cp "$PATCH" "$VENDOR/.applied.patch" || exit 1
+        else
+            echo "== Ghostty $GHOSTTY_TAG is new: fetching it again"
+            rm -rf "$SRC"
+        fi
     fi
     if [ ! -d "$SRC" ]; then
         echo "== fetch ghostty $GHOSTTY_TAG"
-        git clone -q --depth 1 --branch "$GHOSTTY_TAG" https://github.com/ghostty-org/ghostty "$SRC" || exit 1
+        git clone -q --depth 1 --branch "$GHOSTTY_TAG" "${DOCK_GHOSTTY_GIT:-https://github.com/ghostty-org/ghostty}" "$SRC" || exit 1
         git -C "$SRC" checkout -q -b ghostty-dock || exit 1
         git -C "$SRC" apply "$PATCH" || { echo "patch does not apply to $GHOSTTY_TAG" >&2; exit 1; }
+        [ -e "$ROOT/.git" ] || cp "$PATCH" "$VENDOR/.applied.patch" || exit 1
     fi
 }
 
@@ -157,9 +178,16 @@ function build_app() {
 function stamp_version() {
     local plist="$1"
     local count sha
-    count=$(git -C "$ROOT" rev-list --count HEAD) || exit 1
-    sha=$(git -C "$ROOT" rev-parse --short HEAD) || exit 1
-    [ -n "$(git -C "$ROOT" status --porcelain -- . ':!vendor')" ] && sha="$sha+"
+    if [ ! -e "$ROOT/.git" ] && [ -f "$ROOT/source.env" ]; then
+        # A release's source (scripts/release.sh writes source.env): no history.
+        count=$(sed -n 's/^count=\([0-9]*\)$/\1/p' "$ROOT/source.env")
+        sha=$(sed -n 's/^commit=\([0-9a-f]*\)$/\1/p' "$ROOT/source.env")
+        [ -n "$count" ] && [ -n "$sha" ] || { echo "source.env has no count or commit" >&2; exit 1; }
+    else
+        count=$(git -C "$ROOT" rev-list --count HEAD) || exit 1
+        sha=$(git -C "$ROOT" rev-parse --short HEAD) || exit 1
+        [ -n "$(git -C "$ROOT" status --porcelain -- . ':!vendor')" ] && sha="$sha+"
+    fi
     local key value
     for key in GhosttyDockVersion GhosttyDockCommit GhosttyDockSource GhosttyDockBuilt; do
         case $key in

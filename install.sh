@@ -97,8 +97,12 @@ function main() {
     else
         print_step 4 4 "Build and install the app"
         exit_on_missing_tools swift
-        # A stable, trusted signature from the first build, never ad-hoc.
-        bash "$ROOT/scripts/make-sign-id.sh" || exit 1
+        # A stable, trusted signature from the first build, never ad-hoc: the
+        # update.conf sign_identity if there is one, else this Mac's own.
+        source "$ROOT/scripts/update-config.sh" && dock_update_config
+        if [ -z "$DOCK_SIGN_IDENTITY" ]; then
+            bash "$ROOT/scripts/make-sign-id.sh" || exit 1
+        fi
         bash "$ROOT/scripts/build-terminal.sh" --no-open || exit 1
     fi
     print_success "Ghostty Dock is installed: open it from ~/Applications"

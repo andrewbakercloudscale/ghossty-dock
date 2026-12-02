@@ -8,6 +8,15 @@
 # build that would sign differently from the installed app stops, unless
 # DOCK_SIGN_CHANGE=1 says the change is meant (grant Full Disk Access to the
 # new build before restarting into it).
+#
+# An organisation's own identity (a Developer ID, any identity in the
+# keychain) comes from update.conf's sign_identity (scripts/update-config.sh)
+# and wins over the local certificate.
+if [[ -z "${DOCK_SIGN_ID:-}" ]]; then
+    # shellcheck source=update-config.sh
+    source "$(dirname "${BASH_SOURCE[0]}")/update-config.sh" && dock_update_config
+    DOCK_SIGN_ID="${DOCK_SIGN_IDENTITY:-}"
+fi
 if [[ -z "${DOCK_SIGN_ID:-}" ]] && security find-identity -p codesigning 2>/dev/null | grep -q '"Ghostty Dock Local"'; then
     DOCK_SIGN_ID="Ghostty Dock Local"
 fi
@@ -37,6 +46,12 @@ function dock_installed_sign_id() {
 }
 
 DOCK_INSTALLED_SIGN_ID="$(dock_installed_sign_id)"
+# Configured as sign_identity, the change is meant: say so, and go ahead.
+if [[ -n "$DOCK_INSTALLED_SIGN_ID" && "$DOCK_INSTALLED_SIGN_ID" != "$DOCK_SIGN_ID" && -n "${DOCK_SIGN_IDENTITY:-}" && "$DOCK_SIGN_ID" == "$DOCK_SIGN_IDENTITY" ]]; then
+    echo "NOTE: signing as '$DOCK_SIGN_ID' (update.conf sign_identity), was '$DOCK_INSTALLED_SIGN_ID'." >&2
+    echo "  macOS sees a new app: turn on Full Disk Access for it before restarting into it." >&2
+    DOCK_SIGN_CHANGE=1
+fi
 if [[ -n "$DOCK_INSTALLED_SIGN_ID" && "$DOCK_INSTALLED_SIGN_ID" != "$DOCK_SIGN_ID" && "${DOCK_SIGN_CHANGE:-0}" != "1" ]]; then
     echo "ERROR: this build would sign as '$DOCK_SIGN_ID', the installed app is '$DOCK_INSTALLED_SIGN_ID'." >&2
     echo "  macOS would forget Ghostty Dock's permissions and ask folder by folder again." >&2

@@ -7,8 +7,10 @@
 # The app's Update button runs it: --check to see what is new, --install
 # --detach to install.
 #
-# Installed from a release (get.sh) there is no clone: it checks GitHub's
-# latest release instead, and installs it with get.sh.
+# Installed from a release (get.sh) there is no clone: it checks the latest
+# release instead, and installs it with get.sh. That is GitHub's, or the
+# mirror update.conf names (scripts/update-config.sh), downloaded or built
+# there as its mode says.
 
 SCRIPT_NAME=$(basename "$0")
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,6 +24,8 @@ BRANCH="main"
 REPO="andrewbakercloudscale/ghossty-dock"
 RELEASE=false
 [ -d "$ROOT/.git" ] || RELEASE=true
+# shellcheck source=update-config.sh
+source "$ROOT/scripts/update-config.sh" && dock_update_config
 
 function usage() {
     cat <<EOM
@@ -56,13 +60,15 @@ function fail() {
 function check_dependencies() {
     local dep deps=(git xcodebuild /usr/libexec/PlistBuddy)
     $RELEASE && deps=(curl jq /usr/libexec/PlistBuddy)
+    $RELEASE && [[ "$DOCK_UPDATE_URL" == s3://* ]] && deps+=(aws)
     for dep in "${deps[@]}"; do
         command -v "$dep" >/dev/null 2>&1 || { echo "Error: $dep is required" >&2; exit 1; }
     done
 }
 
 function installed_commit() {
-    /usr/libexec/PlistBuddy -c "Print :GhosttyDockCommit" "$APP/Contents/Info.plist" 2>/dev/null
+    # PlistBuddy prints "File Doesn't Exist" to stdout.
+    [ -f "$APP/Contents/Info.plist" ] && /usr/libexec/PlistBuddy -c "Print :GhosttyDockCommit" "$APP/Contents/Info.plist" 2>/dev/null
 }
 
 function fetch() {
@@ -88,7 +94,8 @@ function check() {
 }
 
 function installed_version() {
-    /usr/libexec/PlistBuddy -c "Print :GhosttyDockVersion" "$APP/Contents/Info.plist" 2>/dev/null
+    # PlistBuddy prints "File Doesn't Exist" to stdout.
+    [ -f "$APP/Contents/Info.plist" ] && /usr/libexec/PlistBuddy -c "Print :GhosttyDockVersion" "$APP/Contents/Info.plist" 2>/dev/null
 }
 
 # True when version $1 (1.0.97) is newer than $2.
@@ -129,8 +136,38 @@ function release_changes() {
     [ "$n" -gt 0 ]
 }
 
+# The same lines as check(), from the mirror's latest.json.
+function check_mirror() {
+    local tmp json version
+    tmp=$(mktemp "${TMPDIR:-/tmp}/ghostty-dock-latest.XXXXXX") || exit 1
+    if ! dock_fetch latest.json "$tmp" 2>/dev/null; then
+        rm -f "$tmp"
+        printf 'error\tcould not read latest.json from %s\n' "$(dock_update_source_name)"
+        exit 1
+    fi
+    json=$(cat "$tmp"); rm -f "$tmp"
+    version=$(jq -r '.version // empty' <<<"$json" 2>/dev/null)
+    [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || { printf 'error\t%s has no valid latest.json\n' "$(dock_update_source_name)"; exit 1; }
+    local installed date
+    installed=$(installed_version)
+    date=$(jq -r '.published // empty' <<<"$json")
+    printf 'source\t%s\n' "$(dock_update_source_name)"
+    printf 'installed\t%s\n' "$(installed_commit)"
+    printf 'latest\t%s\t%s\n' "$version" "$(jq -r '.commit // empty' <<<"$json" | cut -c1-7)"
+    printf 'ahead\t0\n'
+    if newer "$version" "${installed:-0}"; then
+        printf 'behind\t1\n'
+        local lines
+        lines=$(jq -r --arg t "v$version" --arg d "$date" '(.changes // [])[:40][] | "commit\t\($t)\t\($d)\t\(.)"' <<<"$json" 2>/dev/null)
+        if [ -n "$lines" ]; then echo "$lines"; else printf 'commit\tv%s\t%s\tGhostty Dock %s\n' "$version" "$date" "$version"; fi
+    else
+        printf 'behind\t0\n'
+    fi
+}
+
 # The same lines as check(), from GitHub's latest release.
 function check_release() {
+    [ -n "$DOCK_UPDATE_URL" ] && { check_mirror; return; }
     local json code
     json=$(curl -sSL --proto '=https' --max-time 30 -w '\n%{http_code}' "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null)
     code=${json##*$'\n'}
@@ -146,6 +183,7 @@ function check_release() {
     sha=$(jq -r '.target_commitish // empty' <<<"$json")
     [ -n "$tag" ] || { printf 'error\tGitHub has no release yet\n'; exit 1; }
     installed=$(installed_version)
+    printf 'source\tGitHub\n'
     printf 'installed\t%s\n' "$(installed_commit)"
     printf 'latest\t%s\t%s\n' "${tag#v}" "${sha:0:7}"
     printf 'ahead\t0\n'
@@ -264,6 +302,12 @@ function main() {
             /bin/bash "$ROOT/scripts/$SCRIPT_NAME" "${rest[@]}" >/dev/null 2>&1 </dev/null &
         echo "updating in the background; log: $LOG"
         exit 0
+    fi
+    local err
+    err=$(dock_update_config_error)
+    if [ -n "$err" ]; then
+        [ "$mode" = check ] && { printf 'error\tupdate.conf: %s\n' "$err"; exit 1; }
+        fail "update.conf: $err"
     fi
     case $mode in
     check) if $RELEASE; then check_release; else check; fi ;;

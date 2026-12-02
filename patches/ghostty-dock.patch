@@ -382,10 +382,10 @@ index 0000000..d6dd4fa
 +}
 diff --git a/macos/Sources/Features/Dock/DockAbout.swift b/macos/Sources/Features/Dock/DockAbout.swift
 new file mode 100644
-index 0000000..89fe133
+index 0000000..cc37998
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockAbout.swift
-@@ -0,0 +1,428 @@
+@@ -0,0 +1,429 @@
 +import AppKit
 +import SwiftUI
 +
@@ -534,7 +534,8 @@ index 0000000..89fe133
 +                    .font(.callout).foregroundStyle(DockPalette.peach).fixedSize(horizontal: false, vertical: true)
 +            }
 +            Text("Checks run 5 seconds after launch and every 6 hours. " + (DockUpdates.fromRelease
-+                ? "Update downloads GitHub's latest release"
++                ? (updates.sourceName == "GitHub" ? "Update downloads GitHub's latest release"
++                    : "Update installs the latest release from \(updates.sourceName)")
 +                : "Update pulls GitHub's latest into the clone it was built from, rebuilds,")
 +                + " and restarts once your sessions are quiet. They come back as tabs.")
 +                .font(.callout).foregroundStyle(DockPalette.text).fixedSize(horizontal: false, vertical: true)
@@ -11461,7 +11462,7 @@ index 0000000..6b77b5f
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 0000000..110b473
+index 0000000..1b9795b
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
 @@ -0,0 +1,547 @@
@@ -11871,7 +11872,7 @@ index 0000000..110b473
 +                    }
 +                }
 +                if updates.available, let latest = updates.latest {
-+                    Text("Version \(latest) is available on GitHub.").font(.callout)
++                    Text(updates.sourceName == "GitHub" ? "Version \(latest) is available on GitHub." : "Version \(latest) is available from \(updates.sourceName).").font(.callout)
 +                }
 +                LabeledContent("Fonts, colours, keys") {
 +                    Button("Edit Ghostty Config…") { Ghostty.App.openConfig() }
@@ -14771,10 +14772,10 @@ index 0000000..0a5e412
 +}
 diff --git a/macos/Sources/Features/Dock/DockUpdates.swift b/macos/Sources/Features/Dock/DockUpdates.swift
 new file mode 100644
-index 0000000..5ef541d
+index 0000000..c99e3be
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUpdates.swift
-@@ -0,0 +1,436 @@
+@@ -0,0 +1,442 @@
 +import AppKit
 +import Combine
 +
@@ -14809,6 +14810,9 @@ index 0000000..5ef541d
 +    /// Commits in the clone that are not on GitHub (unpushed work).
 +    @Published private(set) var ahead = 0
 +    @Published private(set) var lastCheck: Date?
++    /// Where updates come from: "GitHub", or the mirror update.conf names
++    /// (scripts/update-config.sh).
++    @Published private(set) var sourceName = "GitHub"
 +    /// The last line of the update log, while installing.
 +    @Published private(set) var progress = ""
 +    /// Why the last update failed; cleared when one starts.
@@ -15066,6 +15070,7 @@ index 0000000..5ef541d
 +            var latestCommit: String?
 +            var ahead = 0
 +            var error: String?
++            var source: String?
 +            let iso = ISO8601DateFormatter()
 +            for line in text.split(separator: "\n") {
 +                let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
@@ -15077,12 +15082,14 @@ index 0000000..5ef541d
 +                    latestCommit = f.count >= 3 ? f[2] : nil
 +                case "ahead" where f.count >= 2: ahead = Int(f[1]) ?? 0
 +                case "error" where f.count >= 2: error = f[1]
++                case "source" where f.count >= 2: source = f[1]
 +                default: break
 +                }
 +            }
 +            DispatchQueue.main.async {
 +                guard let self else { return }
 +                self.lastCheck = Date()
++                if let source { self.sourceName = source }
 +                if status != 0 || error != nil {
 +                    self.state = .failed(error ?? "The check failed.")
 +                    return

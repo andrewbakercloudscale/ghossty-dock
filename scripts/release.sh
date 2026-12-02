@@ -5,8 +5,12 @@
 # Developer ID and notarizes when those are set up, so it opens without a
 # Gatekeeper warning; otherwise it is signed only for this Mac and says so.
 # Publishing to GitHub Releases is a separate, explicit step (--publish).
+#
+# Beside the zip: Ghostty-Dock-src.tar.gz, the same commit's source for Macs
+# that build rather than download (get.sh --build), and latest.json, which
+# names the newest release for a mirror's readers (scripts/mirror.sh).
 
-DEPENDENCIES=(ditto codesign git shasum)
+DEPENDENCIES=(ditto codesign git shasum jq tar)
 SCRIPT_NAME=$(basename "$0")
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 APP="$HOME/Applications/Ghostty Dock.app"
@@ -99,22 +103,52 @@ function main() {
         echo "   Not Developer ID signed: macOS will refuse to open it on other Macs until they allow it in Privacy & Security." &&
         echo "   install.sh re-signs it with each Mac's own trusted certificate (scripts/sign-local.sh), so Full Disk Access sticks."
 
+    local src
+    src=$(source_bundle "$version" "$commit") || exit 1
+    echo "== $src (source, for get.sh --build)"
+
     if $publish; then
         command -v gh >/dev/null || { echo "Error: gh is required to publish" >&2; exit 1; }
-        # Under a fixed name too, for get.sh's releases/latest/download link.
+        # Under fixed names too, for get.sh's releases/latest/download link.
         cp "$zip" "$OUT/Ghostty-Dock.zip" || exit 1
-        # get.sh refuses a zip that does not match this.
+        cp "$src" "$OUT/Ghostty-Dock-src.tar.gz" || exit 1
+        # get.sh refuses a download that does not match these.
         (cd "$OUT" && shasum -a 256 "$(basename "$zip")" >"$zip.sha256" &&
-            shasum -a 256 Ghostty-Dock.zip >Ghostty-Dock.zip.sha256) || exit 1
+            shasum -a 256 Ghostty-Dock.zip >Ghostty-Dock.zip.sha256 &&
+            shasum -a 256 Ghostty-Dock-src.tar.gz >Ghostty-Dock-src.tar.gz.sha256) || exit 1
         # What changed since the last release, for the notes and the app's
         # update banner (update.sh reads the "## What's new" list).
         local prev changes=""
         prev=$(gh release view --json targetCommitish -q .targetCommitish 2>/dev/null)
         [ -n "$prev" ] && git -C "$ROOT" cat-file -e "$prev^{commit}" 2>/dev/null &&
             changes=$(git -C "$ROOT" log --no-merges --format='- %s' "$prev..HEAD" | head -40)
-        gh release create "v$version" "$zip" "$zip.sha256" "$OUT/Ghostty-Dock.zip" "$OUT/Ghostty-Dock.zip.sha256" --target "$(git -C "$ROOT" rev-parse HEAD)" \
+        latest_json "$version" "$commit" "$changes" >"$OUT/latest.json" || exit 1
+        gh release create "v$version" "$zip" "$zip.sha256" "$OUT/Ghostty-Dock.zip" "$OUT/Ghostty-Dock.zip.sha256" \
+            "$OUT/Ghostty-Dock-src.tar.gz" "$OUT/Ghostty-Dock-src.tar.gz.sha256" "$OUT/latest.json" \
+            --target "$(git -C "$ROOT" rev-parse HEAD)" \
             --title "Ghostty Dock $version" --notes "$(release_notes "$commit" "$signed" "$changes")" || exit 1
     fi
+}
+
+# Commit $2's tracked files as "Ghostty Dock/", plus source.env with its
+# version (a build without git history cannot count commits). Prints its path.
+function source_bundle() {
+    local version="$1" commit="$2" stage="$OUT/src-stage" out="$OUT/Ghostty-Dock-src-$1.tar.gz"
+    rm -rf "$stage" && mkdir -p "$stage/Ghostty Dock" || return 1
+    git -C "$ROOT" archive "$commit" | tar -x -C "$stage/Ghostty Dock" || return 1
+    printf 'version=%s\ncount=%s\ncommit=%s\n' "$version" "${version##*.}" "$commit" >"$stage/Ghostty Dock/source.env" || return 1
+    rm -f "$out"
+    COPYFILE_DISABLE=1 tar -czf "$out" -C "$stage" "Ghostty Dock" || return 1
+    rm -rf "$stage"
+    echo "$out"
+}
+
+# latest.json, which a mirror serves so the app can see what is newest:
+# version, commit, when, and the changes ($3, one "- " line each).
+function latest_json() {
+    jq -n --arg v "$1" --arg c "$2" --arg d "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" --arg ch "$3" \
+        '{version: $v, commit: $c, published: $d,
+          changes: ($ch | split("\n") | map(select(length > 0) | ltrimstr("- ")))}'
 }
 
 function release_notes() {
