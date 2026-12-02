@@ -16881,7 +16881,7 @@ index 0000000..aba34a2
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..b0665a8
+index 0000000..9edaa65
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
 @@ -0,0 +1,1193 @@
@@ -17435,13 +17435,13 @@ index 0000000..b0665a8
 +
 +// MARK: Turns
 +
-+/// The session's turns, newest first: 30 at a time, More adds 30.
++/// The session's turns, newest first: 20 at a time, More adds 20.
 +private struct DockUsageTurnsCard: View {
 +    let row: DockSessions.Row?
 +    @ObservedObject private var model = DockUsageModel.shared
 +    @ObservedObject private var sessions = DockSessions.shared
 +    @State private var limit = DockUsageTurnsCard.page
-+    static let page = 30
++    static let page = 20
 +
 +    var body: some View {
 +        if let sid = row?.sessionId, let list = model.turns[sid], !list.isEmpty {
