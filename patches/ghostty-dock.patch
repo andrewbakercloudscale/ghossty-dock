@@ -8627,10 +8627,10 @@ index 0000000..3636924
 +}
 diff --git a/macos/Sources/Features/Dock/DockScreenGate.swift b/macos/Sources/Features/Dock/DockScreenGate.swift
 new file mode 100644
-index 0000000..d6ce617
+index 0000000..5054bfc
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockScreenGate.swift
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,158 @@
 +import AppKit
 +import SwiftUI
 +
@@ -8658,6 +8658,10 @@ index 0000000..d6ce617
 +        .appendingPathComponent(".local/state/ghostty-dock")
 +    private let dir = stateDir.appendingPathComponent("screen-wait")
 +    private var timer: Timer?
++    /// Held while a session waits: with Ghostty Dock not the front app,
++    /// App Nap slowed the half-second poll so much that the banner never
++    /// counted down, though the hook itself went ahead on time.
++    private var awake: NSObjectProtocol?
 +    private var panel: NSPanel?
 +
 +    /// The setting: on unless screen-gate-off exists, and the pause wanted.
@@ -8687,7 +8691,10 @@ index 0000000..d6ce617
 +
 +    func start() {
 +        guard timer == nil else { return }
-+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.poll() }
++        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.poll() }
++        t.tolerance = 0.1
++        RunLoop.main.add(t, forMode: .common)
++        timer = t
 +    }
 +
 +    private func poll() {
@@ -8698,6 +8705,13 @@ index 0000000..d6ce617
 +            .sorted { $0.started < $1.started }
 +        if found != waits { waits = found }
 +        if !found.isEmpty { idle = Self.idleSeconds() }
++        if found.isEmpty, let a = awake {
++            ProcessInfo.processInfo.endActivity(a)
++            awake = nil
++        } else if !found.isEmpty, awake == nil {
++            awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
++                                                          reason: "A session waits for the screen; the banner counts down")
++        }
 +        found.isEmpty ? hide() : show()
 +    }
 +
