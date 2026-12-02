@@ -16722,10 +16722,10 @@ index 0000000..0016739
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..94a71bd
+index 0000000..9717c2a
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1057 @@
+@@ -0,0 +1,1066 @@
 +import Charts
 +import SwiftUI
 +
@@ -17274,18 +17274,19 @@ index 0000000..94a71bd
 +
 +// MARK: Turns
 +
-+/// The session's turns, newest first: the last dozen, or all of them.
++/// The session's turns, newest first: 30 at a time, More adds 30.
 +private struct DockUsageTurnsCard: View {
 +    let row: DockSessions.Row?
 +    @ObservedObject private var model = DockUsageModel.shared
 +    @ObservedObject private var sessions = DockSessions.shared
-+    @State private var all = false
++    @State private var limit = DockUsageTurnsCard.page
++    static let page = 30
 +
 +    var body: some View {
 +        if let sid = row?.sessionId, let list = model.turns[sid], !list.isEmpty {
 +            let turns = Array(list.suffix(300).reversed())
 +            let median = DockUsage.median(turns.prefix(20).map(\.cost)) ?? 0
-+            let shown = all ? turns : Array(turns.prefix(12))
++            let shown = Array(turns.prefix(limit))
 +            UsageCard(title: "Turns", trailing: trailing) {
 +                VStack(spacing: 0) {
 +                    turnRow(nil, median: median).padding(.bottom, 4)
@@ -17296,10 +17297,18 @@ index 0000000..94a71bd
 +                    }
 +                }
 +                .font(.system(size: 11).monospacedDigit())
-+                if turns.count > 12 {
-+                    Button(all ? "Show the last 12" : "Show all \(turns.count)") { all.toggle() }
-+                        .buttonStyle(.borderless).font(.system(size: 11))
++                HStack(spacing: 12) {
++                    if turns.count > limit {
++                        Button("More (\(min(Self.page, turns.count - limit)) of \(turns.count - limit) left)") {
++                            limit += Self.page
++                        }
++                        Button("All \(turns.count)") { limit = turns.count }
++                    }
++                    if limit > Self.page {
++                        Button("Fewer") { limit = Self.page }
++                    }
 +                }
++                .buttonStyle(.borderless).font(.system(size: 11))
 +            }
 +        }
 +    }
