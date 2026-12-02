@@ -601,6 +601,7 @@ type a password if asked.
     bash tests/browser-tools-test.sh                 # the browser note, dock-browser tools and $BROWSER
     bash tests/restart-test.sh                       # split tabs come back split after a restart
     bash tests/update-config-test.sh                 # update source config, mirror check (offline)
+    bash tests/crash-report-test.sh                  # crash reports found and made readable (macOS)
     bash tests/viewer-test.sh                        # the file viewer's page (macOS, after a build)
     swift test --package-path tests/dock-logic       # sidebar order, groups, cost (after a build)
     bash tests/patch-test.sh --latest                # the patch still applies to Ghostty
@@ -637,6 +638,25 @@ against the newest Ghostty release.
 - The scripts log to `~/.local/state/ghostty-dock/` (`restart-dock.log`,
   `update.log`, `move-to-dock.log`). A few minutes after the app starts these
   are cut to their last 2000 lines, and notes older than a week are removed.
+
+## When it crashes
+
+Every crash is written down, and the next launch shows it:
+
+- macOS writes a crash report for Ghostty Dock (and for a tab's holder,
+  `ghostty-dock-hold`, whose crash closes that tab) in
+  `~/Library/Logs/DiagnosticReports`, with the crashed thread's stack. An
+  uncaught exception's reason and stack are also written as it happens, to
+  `~/.local/state/ghostty-dock/exception.txt`.
+- A few seconds after the next launch, Ghostty Dock finds the reports newer
+  than the last one it showed, adds each, readable, to
+  `~/.local/state/ghostty-dock/crashes.log`, and opens a **Ghostty Dock
+  crashed** window with the newest: what happened, the version and the
+  stack. **Copy Report** puts it on the clipboard to send; **Report on
+  GitHub…** opens a new issue with it filled in; **Show in Finder** shows the
+  macOS report.
+
+`bash tests/crash-report-test.sh` checks the reader against made-up reports.
 
 ## If it goes wrong: undo
 
