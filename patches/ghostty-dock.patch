@@ -17583,10 +17583,10 @@ index 0000000..97f27ea
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..d20b4cf
+index 0000000..db60101
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1268 @@
+@@ -0,0 +1,1305 @@
 +import Charts
 +import SwiftUI
 +
@@ -17796,7 +17796,6 @@ index 0000000..d20b4cf
 +                    switch model.tab {
 +                    case .session:
 +                        DockUsageSessionTab(row: row)
-+                        DockUsageTurnsCard(row: row)
 +                        DockUsageTodayCards(row: row)
 +                        DockUsagePlanCard()
 +                    case .history:
@@ -17891,6 +17890,8 @@ index 0000000..d20b4cf
 +            header(row, sid: sid, turns: turns)
 +            contextCard(context: context, window: window, limit: limit, burst: burst,
 +                        estimate: burst == nil ? self.model.estimates[sid] : nil, guess: burst == nil && own.guess)
++            // The turns next, so the top of the list shows without scrolling.
++            DockUsageTurnsCard(row: row)
 +            if turns.count >= 2 {
 +                growthChart(Array(turns.suffix(150)), limit: limit, window: window)
 +                costChart(Array(turns.suffix(100)), median: insights.medianCost)
@@ -17918,6 +17919,20 @@ index 0000000..d20b4cf
 +        }
 +    }
 +
++    /// Green, amber or red for the context now: red at 90% of where it
++    /// compacts or past wasteful, amber at 70% or past expensive.
++    static func contextRAG(context: Int, window: Int, limit: Int) -> (color: Color, label: String) {
++        let share = window > 0 ? Double(context) / Double(window) : 0
++        let toLimit = limit > 0 ? Double(context) / Double(limit) : 0
++        if share >= DockUsage.wastefulShare || toLimit >= 0.9 {
++            return (UsageColor.red, toLimit >= 0.9 ? "Compacting soon" : "Wasteful")
++        }
++        if share >= DockUsage.expensiveShare || toLimit >= 0.7 {
++            return (UsageColor.yellow, toLimit >= 0.7 ? "Getting full" : "Expensive")
++        }
++        return (DockPalette.green, "Healthy")
++    }
++
 +    private func contextCard(context: Int, window: Int, limit: Int, burst: DockUsage.Burst?,
 +                             estimate: [DockUsage.Burst.Part]?, guess: Bool) -> some View {
 +        let pct = window > 0 ? Double(context) / Double(window) : 0
@@ -17925,7 +17940,29 @@ index 0000000..d20b4cf
 +        let wasteful = Int(Double(window) * DockUsage.wastefulShare)
 +        let level = UsageColor.level(context, window: window)
 +        let parts = (burst?.parts ?? estimate ?? []).filter { $0.tokens > 0 }.sorted { $0.tokens > $1.tokens }
++        let rag = Self.contextRAG(context: context, window: window, limit: limit)
++        let toLimit = limit > 0 ? Double(context) / Double(limit) : pct
 +        return UsageCard(title: "Context", trailing: "\(tokens(context)) of \(tokens(window)) · \(Int((pct * 100).rounded()))%") {
++            // The figure that matters, big and in its RAG colour.
++            HStack(alignment: .firstTextBaseline, spacing: 8) {
++                Text(tokens(context))
++                    .font(.system(size: 26, weight: .bold).monospacedDigit())
++                    .foregroundStyle(rag.color)
++                Text(rag.label)
++                    .font(.system(size: 11, weight: .semibold))
++                    .foregroundStyle(rag.color)
++                    .padding(.horizontal, 7).padding(.vertical, 2)
++                    .background(Capsule().fill(rag.color.opacity(0.15)))
++                Spacer()
++                VStack(alignment: .trailing, spacing: 1) {
++                    if limit > 0 {
++                        Text("\(Int((toLimit * 100).rounded()))% of compaction")
++                            .font(.system(size: 11, weight: .medium)).foregroundStyle(rag.color)
++                    }
++                    Text("\(Int((pct * 100).rounded()))% of window")
++                        .font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
++                }
++            }
 +            GeometryReader { g in
 +                let w = g.size.width
 +                ZStack(alignment: .leading) {
@@ -17948,7 +17985,7 @@ index 0000000..d20b4cf
 +                    }
 +                }
 +            }
-+            .frame(height: 16)
++            .frame(height: 20)
 +            if !parts.isEmpty {
 +                FlowRow(items: parts.map { ($0.name + " " + tokens($0.tokens), UsageColor.part($0.name)) }
 +                        + [("Free " + tokens(max(0, window - context)), UsageColor.free)])
