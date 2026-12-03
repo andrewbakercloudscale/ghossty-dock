@@ -16282,10 +16282,10 @@ index 0000000..6b823a0
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsage.swift b/macos/Sources/Features/Dock/DockUsage.swift
 new file mode 100644
-index 0000000..e4decfc
+index 0000000..0dd286d
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsage.swift
-@@ -0,0 +1,773 @@
+@@ -0,0 +1,839 @@
 +import Foundation
 +
 +/// Ghostty Dock: the figures behind the Usage pane (⌘⇧I), read from Claude
@@ -16306,9 +16306,74 @@ index 0000000..e4decfc
 +    var delta: Int
 +    /// The context was compacted just before it.
 +    var compacted: Bool
++    /// Tokens written to the cache (cache creation): what the turn added,
++    /// or wrote again.
++    var written = 0
 +
 +    /// The share of the context read from the cache.
 +    var cacheHit: Double { context > 0 ? Double(cacheRead) / Double(context) : 0 }
++}
++
++/// The old cost panel's colours for a row of its Turns table
++/// (claude-panel-setup.sh: ctx_pct_color, delta_color, replayed_tokens,
++/// severity_rank), worked out the same way.
++struct DockTurnRAG: Equatable {
++    enum Level: Int, Comparable {
++        case green = 0, yellow, red, purple
++        static func < (a: Level, b: Level) -> Bool { a.rawValue < b.rawValue }
++    }
++
++    /// The whole row's colour, when it has one: blue (nil level, `compaction`)
++    /// for the turn a compaction landed on, else the worse of what it wrote
++    /// and, from red up, how full the context is.
++    var row: Level?
++    var compaction = false
++    /// The Context and Cache cells' own colours, for a row with none.
++    var context: Level = .green
++    var cache: Level = .green
++    /// Sent again in full rather than added (Claude Code replaying its own
++    /// copy after the server lost the thread): the tokens, else 0.
++    var replayed = 0
++
++    /// Context bands, % of the window (CTX_YELLOW/RED/PURPLE).
++    static let contextBands = (yellow: 30.0, red: 50.0, purple: 70.0)
++    /// What it wrote against the session's average (TIER_*_MULT), from a
++    /// floor (MIN_DELTA_ALERT).
++    static let writtenBands = (yellow: 1.5, red: 2.0, floor: 1000)
++
++    static func of(_ t: DockTurn, prev: DockTurn?, averageWritten: Double, window: Int) -> DockTurnRAG {
++        var r = DockTurnRAG()
++        let pct = window > 0 ? Double(t.context) / Double(window) * 100 : 0
++        r.context = pct > contextBands.purple ? .purple : pct > contextBands.red ? .red
++            : pct > contextBands.yellow ? .yellow : .green
++        // Low is bad here, unlike the others: under 90% purple, under 95% red.
++        let hit = t.cacheHit * 100
++        r.cache = hit < 90 ? .purple : hit < 95 ? .red : .green
++        var written: Level = .green
++        if averageWritten > 0, t.written >= writtenBands.floor {
++            let w = Double(t.written)
++            written = w > averageWritten * writtenBands.red ? .red : w > averageWritten * writtenBands.yellow ? .yellow : .green
++        }
++        if let p = prev?.context, p > 0 {
++            let extra = t.context - p - t.written
++            if extra >= 20_000, Double(extra) >= Double(p) * 0.2 {
++                r.replayed = t.context - p
++                written = .yellow
++            }
++        }
++        if t.compacted {
++            r.compaction = true
++            return r
++        }
++        let rank = max(written, r.context >= .red ? r.context : .green)
++        r.row = rank > .green ? rank : nil
++        return r
++    }
++
++    /// The average written per turn, the baseline for `of`.
++    static func averageWritten(_ turns: [DockTurn]) -> Double {
++        turns.isEmpty ? 0 : Double(turns.map(\.written).reduce(0, +)) / Double(turns.count)
++    }
 +}
 +
 +enum DockUsage {
@@ -16657,7 +16722,8 @@ index 0000000..e4decfc
 +            s.turns.append(DockTurn(n: (prev?.n ?? 0) + 1, date: date, model: model,
 +                                    cost: DockCost.cost(of: d)?.dollars ?? 0, context: context,
 +                                    cacheRead: n("cache_read_input_tokens"), output: n("output_tokens"),
-+                                    delta: delta, compacted: s.compacting || dropped))
++                                    delta: delta, compacted: s.compacting || dropped,
++                                    written: n("cache_creation_input_tokens")))
 +            s.compacting = false
 +        }
 +        s.offset += UInt64(used)
@@ -17490,10 +17556,10 @@ index 0000000..aba34a2
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..9edaa65
+index 0000000..dcf9363
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1193 @@
+@@ -0,0 +1,1219 @@
 +import Charts
 +import SwiftUI
 +
@@ -18055,15 +18121,26 @@ index 0000000..9edaa65
 +    var body: some View {
 +        if let sid = row?.sessionId, let list = model.turns[sid], !list.isEmpty {
 +            let turns = Array(list.suffix(300).reversed())
-+            let median = DockUsage.median(turns.prefix(20).map(\.cost)) ?? 0
 +            let shown = Array(turns.prefix(limit))
++            // The old panel's colours: against this session's own average
++            // write, and its model's window.
++            let average = DockTurnRAG.averageWritten(list)
++            let window = DockUsage.window(model: list.last?.model ?? "", seen: list.map(\.context).max() ?? 0)
++            let before = Dictionary(zip(list.dropFirst().map(\.n), list.dropLast()), uniquingKeysWith: { a, _ in a })
 +            UsageCard(title: "Turns", trailing: trailing) {
 +                VStack(spacing: 0) {
-+                    turnRow(nil, median: median).padding(.bottom, 4)
++                    turnRow(nil, rag: nil).padding(.bottom, 4)
 +                    ForEach(shown, id: \.n) { t in
-+                        turnRow(t, median: median)
++                        let rag = DockTurnRAG.of(t, prev: before[t.n], averageWritten: average, window: window)
++                        turnRow(t, rag: rag)
 +                            .padding(.vertical, 2)
-+                            .background(t.compacted ? DockPalette.mauve.opacity(0.12) : Color.clear)
++                            .background(rag.compaction ? DockPalette.blue.opacity(0.10) : Color.clear)
++                        if rag.replayed > 0 {
++                            Text("*** Replayed in full: \(tokens(rag.replayed)) sent again ***")
++                                .foregroundStyle(UsageColor.yellow)
++                                .frame(maxWidth: .infinity, alignment: .leading)
++                                .padding(.leading, 12).padding(.bottom, 2)
++                        }
 +                    }
 +                }
 +                .font(.system(size: 11).monospacedDigit())
@@ -18092,29 +18169,44 @@ index 0000000..9edaa65
 +        return parts.joined(separator: " · ")
 +    }
 +
-+    /// A turn's row, or the headings for nil.
-+    private func turnRow(_ t: DockTurn?, median: Double) -> some View {
++    private static func color(_ l: DockTurnRAG.Level) -> Color {
++        switch l {
++        case .green: return DockPalette.green
++        case .yellow: return UsageColor.yellow
++        case .red: return UsageColor.red
++        case .purple: return DockPalette.mauve
++        }
++    }
++
++    /// A turn's row, or the headings for nil. As the old panel drew it: a
++    /// row that wrote far more than this session's average (1.5× yellow,
++    /// 2× red), or whose context is past half the window (red, purple past
++    /// 70%), is that colour throughout; the turn a compaction landed on is
++    /// blue; otherwise Context is green, yellow past 30%, and Cache green,
++    /// red under 95%, purple under 90%.
++    private func turnRow(_ t: DockTurn?, rag: DockTurnRAG?) -> some View {
 +        let head = t == nil
-+        let costColor: Color = t.map { median > 0 && $0.cost >= median * 5 ? UsageColor.red
-+            : median > 0 && $0.cost >= median * 2 ? UsageColor.yellow : DockPalette.text } ?? DockPalette.blue
 +        let hit = t?.cacheHit ?? 1
-+        let cacheColor: Color = head ? DockPalette.blue : hit < 0.7 ? UsageColor.red : hit < 0.9 ? UsageColor.yellow : DockPalette.green
++        let whole: Color? = head ? DockPalette.blue : rag?.compaction == true ? DockPalette.blue
++            : rag?.row.map(Self.color)
++        let contextColor = whole ?? rag.map { Self.color($0.context) } ?? DockPalette.text
++        let cacheColor = whole ?? rag.map { Self.color($0.cache) } ?? DockPalette.text
 +        return HStack(spacing: 6) {
 +            // Turn numbers reach five digits and times "12:45 PM": one line
 +            // each, wide enough for both.
 +            Text(head ? "Turn" : "\(t!.n)").frame(width: 46, alignment: .trailing)
 +            Text(head ? "Time" : t!.date.formatted(date: .omitted, time: .shortened)).frame(width: 60, alignment: .leading)
 +            Text(head ? "Model" : DockUsage.modelName(t!.model)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-+            Text(head ? "Cost" : money(t!.cost)).foregroundStyle(costColor).frame(width: 50, alignment: .trailing)
-+            Text(head ? "Input" : tokens(t!.context)).frame(width: 50, alignment: .trailing)
++            Text(head ? "Cost" : money(t!.cost)).frame(width: 50, alignment: .trailing)
++            Text(head ? "Input" : tokens(t!.context)).foregroundStyle(contextColor).frame(width: 50, alignment: .trailing)
 +            Text(head ? "+" : t!.delta > 0 ? "+" + tokens(t!.delta) : t!.compacted ? "cmp" : "")
-+                .foregroundStyle(head ? DockPalette.blue : t!.compacted ? DockPalette.mauve : DockPalette.grey)
++                .foregroundStyle(whole ?? DockPalette.grey)
 +                .frame(width: 42, alignment: .trailing)
 +            Text(head ? "Cache" : "\(Int((hit * 100).rounded()))%").foregroundStyle(cacheColor).frame(width: 42, alignment: .trailing)
 +        }
 +        .lineLimit(1)
 +        .minimumScaleFactor(0.8)
-+        .foregroundStyle(head ? DockPalette.blue : DockPalette.text)
++        .foregroundStyle(whole ?? DockPalette.text)
 +        .fontWeight(head ? .semibold : .regular)
 +    }
 +}

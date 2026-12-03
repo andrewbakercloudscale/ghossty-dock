@@ -335,7 +335,11 @@ reports each session's status.
   window with where it gets expensive (40%), wasteful (70%) and compacts,
   charts of context and cost per turn (hover for a turn), what stands out
   (when to /compact, growth per turn, a pause that cost a cache rewrite,
-  cache hit, costly turns), its turns newest first (20, More for the rest), then today across every
+  cache hit, costly turns), its turns newest first (20, More for the rest)
+  coloured as in the old panel (context: green, yellow over 30%, red over
+  50%, purple over 70%; cache under 95% red, under 90% purple; a row turns
+  yellow or red when it wrote 1.5× or 2× the session's average, or when the
+  context was sent again in full; a compaction row is blue), then today across every
   session: spend and where the day will end at a typical pace, what pauses
   cost, a typical day by hour, the 5-hour block and its burn rate, each
   session's spend, and the costliest turns with why they cost.
