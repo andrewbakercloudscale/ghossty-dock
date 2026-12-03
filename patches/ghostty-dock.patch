@@ -9227,10 +9227,10 @@ index 0000000..ea97919
 +}
 diff --git a/macos/Sources/Features/Dock/DockRemoteReconnect.swift b/macos/Sources/Features/Dock/DockRemoteReconnect.swift
 new file mode 100644
-index 0000000..3ed8e19
+index 0000000..08c4e59
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockRemoteReconnect.swift
-@@ -0,0 +1,197 @@
+@@ -0,0 +1,200 @@
 +import AppKit
 +import OSLog
 +
@@ -9279,7 +9279,10 @@ index 0000000..3ed8e19
 +    static func fixable(_ why: String) -> Bool {
 +        let w = why.lowercased()
 +        let needsYou = ["another connection took over", "ended or archived", "account or organization changed",
-+                        "login was rejected", "/login"]
++                        "login was rejected", "/login",
++                        // "Couldn't reconnect to your Remote Control session. Retry, or
++                        // start a fresh session without --resume": only a restart does.
++                        "start a fresh session"]
 +        return !needsYou.contains { w.contains($0) }
 +    }
 +
