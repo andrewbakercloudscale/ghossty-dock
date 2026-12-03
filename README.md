@@ -263,6 +263,10 @@ reports each session's status.
 - **Notifications** when a session needs you or finishes, unless you are
   looking at it. Click one to go to its tab. Each can be turned off. The 🔔 in
   the header lists the last 200; going to a session marks its ones read.
+  Right-click a row → **Mute Notifications** to silence one session (no
+  macOS notifications and no window raising; 🔕 on its status line, and
+  the 🔔 list still gets its lines). Each notification is titled with the
+  session's name.
 - **The tab you are in** has a gold ring; **other running sessions** have a chrome one. A glint runs round the ring while the session works.
 - **Esc stops a turn**: Claude Code runs no hook when you interrupt it, so
   the Dock reads the transcript and shows the session as idle within a few
