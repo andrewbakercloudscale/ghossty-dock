@@ -17583,10 +17583,10 @@ index 0000000..97f27ea
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..db60101
+index 0000000..3db16b0
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1305 @@
+@@ -0,0 +1,1313 @@
 +import Charts
 +import SwiftUI
 +
@@ -18786,13 +18786,21 @@ index 0000000..db60101
 +                labelled("Through it today", "\(money(b.todayUSD)) · \(b.todayRequests) requests", DockPalette.text)
 +                let recent = b.alerts.filter { Date().timeIntervalSince($0.at) < 86400 }.suffix(4).reversed()
 +                ForEach(Array(recent.enumerated()), id: \.offset) { _, a in
++                    // A failure, whatever severity Burst gave it, is red and bold.
++                    let failed = a.severity == "error" || a.title.range(of: "fail", options: .caseInsensitive) != nil
 +                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-+                        Circle().fill(a.severity == "error" ? UsageColor.red : a.severity == "ok" ? DockPalette.green : UsageColor.yellow)
-+                            .frame(width: 7, height: 7)
-+                        Text(a.title).font(.system(size: 11)).help(a.detail)
++                        Image(systemName: failed ? "exclamationmark.triangle.fill" : "circle.fill")
++                            .font(.system(size: failed ? 10 : 7))
++                            .foregroundStyle(failed ? UsageColor.red : a.severity == "ok" ? DockPalette.green : UsageColor.yellow)
++                        Text(a.title).font(.system(size: 11, weight: failed ? .bold : .regular))
++                            .foregroundStyle(failed ? UsageColor.red : DockPalette.text)
++                            .help(a.detail)
 +                        Spacer()
-+                        Text(a.at.formatted(date: .omitted, time: .shortened)).font(.system(size: 10)).foregroundStyle(DockPalette.grey)
++                        Text(a.at.formatted(date: .omitted, time: .shortened)).font(.system(size: 10))
++                            .foregroundStyle(failed ? UsageColor.red : DockPalette.grey)
 +                    }
++                    .padding(.horizontal, failed ? 6 : 0).padding(.vertical, failed ? 3 : 0)
++                    .background(RoundedRectangle(cornerRadius: 5).fill(failed ? UsageColor.red.opacity(0.12) : .clear))
 +                }
 +                if let url = model.burstURL {
 +                    Button("Open Burst's dashboard") { NSWorkspace.shared.open(url) }.font(.system(size: 11))
