@@ -3823,6 +3823,186 @@ index 0000000..4d7dd95
 +        .help(tab.url)
 +    }
 +}
+diff --git a/macos/Sources/Features/Dock/DockBudget.swift b/macos/Sources/Features/Dock/DockBudget.swift
+new file mode 100644
+index 0000000..952c620
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockBudget.swift
+@@ -0,0 +1,98 @@
++import Foundation
++
++/// Spend alerts and a cap (Settings, Notifications, Spend). A session that
++/// passes the warning amount says so, and again at each multiple of it
++/// ($25, $50, $75…); today's spend does the same against its own amount;
++/// and a running session that passes the cap has its turn stopped (Escape,
++/// as you would press it), again at each multiple, so carrying on after a
++/// stop is your choice. Zero turns one off.
++///
++/// What is already over when first seen (at launch, or a session just
++/// opened) is noted without a word: only crossings while the Dock watches
++/// are told. Only Foundation, so tests/dock-logic can run it.
++final class DockBudget {
++    struct Limits: Equatable {
++        var sessionWarn: Double = 0
++        var sessionStop: Double = 0
++        var dayWarn: Double = 0
++    }
++
++    enum Action: Equatable {
++        /// The session passed `limit` (a multiple of the warning amount).
++        case warn(sid: String, dollars: Double, limit: Double)
++        /// Stop its turn: it passed `limit` while running.
++        case stop(sid: String, dollars: Double, limit: Double)
++        /// Today passed `limit`.
++        case day(dollars: Double, limit: Double)
++    }
++
++    /// Session id to the multiples already told (warn) or stopped at.
++    private var warned: [String: Int] = [:]
++    private var stopped: [String: Int] = [:]
++    private var dayTold: Int?
++    private var day: Date?
++
++    /// How many whole `step`s fit in `dollars`.
++    static func level(_ dollars: Double, step: Double) -> Int {
++        step > 0 ? Int((dollars / step).rounded(.down)) : 0
++    }
++
++    private var limits: Limits?
++
++    /// What to do now. `running` is the sessions whose turn is under way:
++    /// only they are stopped. One that passed the cap with its last reply
++    /// has already stopped; the next stop is at the next multiple.
++    func check(costs: [String: Double], running: Set<String>, today: Double,
++               limits: Limits, now: Date = Date()) -> [Action] {
++        if limits != self.limits {
++            reset()
++            self.limits = limits
++        }
++        var out: [Action] = []
++        for (sid, dollars) in costs.sorted(by: { $0.key < $1.key }) {
++            let w = Self.level(dollars, step: limits.sessionWarn)
++            if let before = warned[sid] {
++                if w > before { out.append(.warn(sid: sid, dollars: dollars, limit: Double(w) * limits.sessionWarn)) }
++                warned[sid] = max(before, w)
++            } else {
++                warned[sid] = w
++            }
++            let s = Self.level(dollars, step: limits.sessionStop)
++            if let before = stopped[sid] {
++                if s > before {
++                    if running.contains(sid) {
++                        out.append(.stop(sid: sid, dollars: dollars, limit: Double(s) * limits.sessionStop))
++                    }
++                    stopped[sid] = s
++                }
++            } else {
++                stopped[sid] = s
++            }
++        }
++        // Closed sessions are forgotten.
++        warned = warned.filter { costs[$0.key] != nil }
++        stopped = stopped.filter { costs[$0.key] != nil }
++
++        // A new day starts from nothing, and says so from its first step.
++        let midnight = Calendar.current.startOfDay(for: now)
++        if day != midnight {
++            if day != nil { dayTold = 0 }
++            day = midnight
++        }
++        let d = Self.level(today, step: limits.dayWarn)
++        if let before = dayTold {
++            if d > before { out.append(.day(dollars: today, limit: Double(d) * limits.dayWarn)) }
++            dayTold = max(before, d)
++        } else {
++            dayTold = d
++        }
++        return out
++    }
++
++    /// A limit changed: what is over the new one now is not news.
++    func reset() {
++        warned = [:]
++        stopped = [:]
++        dayTold = nil
++    }
++}
+diff --git a/macos/Sources/Features/Dock/DockBudgetAlerts.swift b/macos/Sources/Features/Dock/DockBudgetAlerts.swift
+new file mode 100644
+index 0000000..ad0b448
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockBudgetAlerts.swift
+@@ -0,0 +1,70 @@
++import AppKit
++import UserNotifications
++
++/// Acts on DockBudget after each read of the sessions' costs: a
++/// notification (and a line in the 🔔) for a warning, Escape for a stop.
++extension DockSessions {
++    static let budget = DockBudget()
++
++    static var budgetLimits: DockBudget.Limits {
++        DockBudget.Limits(sessionWarn: DockSettings.sessionWarn,
++                          sessionStop: DockSettings.sessionStop,
++                          dayWarn: DockSettings.dayWarn)
++    }
++
++    /// Today across every session: the open ones' costs as they come, or
++    /// the Usage pane's whole-day figure (closed sessions too) when it has
++    /// read today.
++    @MainActor var spentToday: Double {
++        var today = velocity.today
++        if let spend = DockUsageModel.shared.spend, let last = spend.days.last,
++           Calendar.current.isDateInToday(last.date) {
++            today = max(today, spend.today)
++        }
++        return today
++    }
++
++    @MainActor func checkBudgets() {
++        let running = Set(rows.filter { $0.status == .running }.compactMap(\.sessionId))
++        let actions = Self.budget.check(costs: costs, running: running, today: spentToday, limits: Self.budgetLimits)
++        for action in actions {
++            switch action {
++            case let .warn(sid, dollars, limit):
++                let name = rows.first { $0.sessionId == sid }?.name ?? "A session"
++                let body = "Has cost \(DockCost.format(dollars)), past your \(DockCost.format(limit)) mark."
++                DockNotices.shared.add(title: name, body: body, sessionId: sid, waiting: false, source: .finished)
++                postBudget(id: "ghostty-dock-budget-" + sid, title: name, body: body, sid: sid)
++            case let .stop(sid, dollars, limit):
++                guard let row = rows.first(where: { $0.sessionId == sid }), row.status == .running,
++                      let controller = row.controller,
++                      let surface = (controller.focusedSurface ?? controller.surfaceTree.first)?.surfaceModel
++                else { continue }
++                surface.sendKeyEvent(Ghostty.Input.KeyEvent(key: .escape, action: .press, mods: []))
++                surface.sendKeyEvent(Ghostty.Input.KeyEvent(key: .escape, action: .release, mods: []))
++                let next = DockCost.format(limit + DockSettings.sessionStop)
++                let body = "Stopped at \(DockCost.format(dollars)) (cap \(DockCost.format(limit))). "
++                    + "Type to carry on; it stops again at \(next)."
++                DockLog.sessions.info("budget stopped \(sid, privacy: .public) at \(dollars)")
++                DockNotices.shared.add(title: row.name, body: body, sessionId: sid, waiting: true, source: .waiting)
++                postBudget(id: "ghostty-dock-budget-" + sid, title: "\(row.name) stopped", body: body, sid: sid)
++            case let .day(dollars, limit):
++                let body = "Today has cost \(DockCost.format(dollars)), past your \(DockCost.format(limit)) mark."
++                DockNotices.shared.add(title: "Spend today", body: body, sessionId: nil, waiting: false, source: .script)
++                postBudget(id: "ghostty-dock-budget-day", title: "Spend today", body: body, sid: nil)
++            }
++        }
++    }
++
++    private func postBudget(id: String, title: String, body: String, sid: String?) {
++        let center = UNUserNotificationCenter.current()
++        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
++            guard granted else { return }
++            let content = UNMutableNotificationContent()
++            content.title = title
++            content.body = body
++            content.sound = .default
++            if let sid { content.userInfo = [Self.notificationSessionKey: sid] }
++            center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
++        }
++    }
++}
 diff --git a/macos/Sources/Features/Dock/DockBypass.swift b/macos/Sources/Features/Dock/DockBypass.swift
 new file mode 100644
 index 0000000..a5887f7
@@ -4583,15 +4763,18 @@ index 0000000..9935f8d
 +}
 diff --git a/macos/Sources/Features/Dock/DockDiff.swift b/macos/Sources/Features/Dock/DockDiff.swift
 new file mode 100644
-index 0000000..345ec01
+index 0000000..7f925bd
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockDiff.swift
-@@ -0,0 +1,268 @@
+@@ -0,0 +1,571 @@
 +import AppKit
 +import SwiftUI
 +
-+/// A session's uncommitted changes: staged, unstaged and new files, against
-+/// the last commit. Opened from a row's git line or View Diff.
++/// What a session changed, to review before you keep it: either everything
++/// since the session started (its commits and what is not yet committed),
++/// or only what is not yet committed. Uncommitted files can be committed
++/// (the ticked ones) or discarded (to the Trash for new files). Opened from
++/// a row's git line or View Changes.
 +final class DockDiffModel: ObservableObject {
 +    struct File: Identifiable, Equatable {
 +        var id: String { path }
@@ -4600,6 +4783,22 @@ index 0000000..345ec01
 +        var code: String
 +        var added = 0
 +        var removed = 0
++        /// Not committed yet: it can be committed or discarded.
++        var uncommitted = true
++        /// Its code in git status, which says how to discard it.
++        var openCode = ""
++    }
++
++    struct Commit: Identifiable, Equatable {
++        var id: String { hash }
++        var hash: String
++        var subject: String
++    }
++
++    enum Scope: String, CaseIterable, Identifiable {
++        case session, uncommitted
++        var id: String { rawValue }
++        var label: String { self == .session ? "Since It Started" : "Uncommitted" }
 +    }
 +
 +    @Published var folder = ""
@@ -4607,48 +4806,85 @@ index 0000000..345ec01
 +    @Published var root = ""
 +    @Published var name = ""
 +    @Published var branch: String?
++    /// When the session started; nil shows only uncommitted changes.
++    @Published var since: Date?
++    @Published var scope: Scope = .session
++    /// The commit HEAD was on when the session started.
++    @Published var base: String?
++    @Published var commits: [Commit] = []
 +    @Published var files: [File] = []
 +    @Published var selected: String?
 +    @Published var lines: [Substring] = []
 +    @Published var loading = false
 +    @Published var error: String?
++    /// Ticked for the next commit: every uncommitted file, unless unticked.
++    @Published var unticked: Set<String> = []
++    @Published var message = ""
++    @Published var working = false
++    /// What the last commit or discard said when it failed.
++    @Published var actionError: String?
 +    private var generation = 0
 +    private static let maxLines = 6000
++    /// git's empty tree: the base for a repository with no commit before.
++    static let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 +
-+    func load(folder: String, name: String) {
++    var toCommit: [File] { files.filter { $0.uncommitted && !unticked.contains($0.path) } }
++
++    func load(folder: String, name: String, since: Date?) {
 +        self.folder = folder
 +        self.name = name
++        self.since = since
++        scope = since == nil ? .uncommitted : .session
++        unticked = []
++        message = ""
++        actionError = nil
 +        refresh()
 +    }
 +
 +    func refresh() {
 +        generation += 1
 +        let gen = generation, dir = folder, keep = selected
++        let since = scope == .session ? since : nil
 +        loading = true
 +        DispatchQueue.global(qos: .userInitiated).async {
-+            let top = DockWorkspace.run("git", ["rev-parse", "--show-toplevel"], in: dir)
-+                .map { String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
++            let top = DockWorkspace.run("git", ["rev-parse", "--show-toplevel"], in: dir).map(Self.trim)
 +            let root = top ?? dir
 +            let status = top == nil ? nil
 +                : DockWorkspace.run("git", ["status", "--porcelain=v1", "--branch", "--untracked-files=all"], in: root)
 +            let numstat = DockWorkspace.run("git", ["diff", "HEAD", "--numstat", "--no-renames"], in: root)
++            var base: String?, commits: [Commit] = [], sinceFiles: [File]?
++            if let since, top != nil {
++                base = Self.base(at: since, in: root)
++                if let base {
++                    let log = DockWorkspace.run("git", ["log", "--format=%h%x09%s", "\(base)..HEAD"], in: root)
++                    commits = Self.parseLog(log.map { String(decoding: $0, as: UTF8.self) } ?? "")
++                    let names = DockWorkspace.run("git", ["diff", base, "--name-status", "--no-renames"], in: root)
++                    let counts = DockWorkspace.run("git", ["diff", base, "--numstat", "--no-renames"], in: root)
++                    sinceFiles = Self.parseNameStatus(names.map { String(decoding: $0, as: UTF8.self) } ?? "",
++                                                      numstat: counts.map { String(decoding: $0, as: UTF8.self) } ?? "")
++                }
++            }
 +            DispatchQueue.main.async {
 +                guard gen == self.generation else { return }
 +                self.root = root
 +                guard let status else {
 +                    self.files = []
++                    self.commits = []
 +                    self.lines = []
 +                    self.loading = false
 +                    self.error = "Not a git repository."
 +                    return
 +                }
 +                self.error = nil
-+                let (branch, files) = Self.parse(String(decoding: status, as: UTF8.self),
-+                                                 numstat: numstat.map { String(decoding: $0, as: UTF8.self) } ?? "")
++                let (branch, open) = Self.parse(String(decoding: status, as: UTF8.self),
++                                                numstat: numstat.map { String(decoding: $0, as: UTF8.self) } ?? "")
 +                self.branch = branch
-+                self.files = files
++                self.base = base
++                self.commits = commits
++                self.files = Self.merge(since: sinceFiles, open: open)
++                self.unticked.formIntersection(self.files.map(\.path))
 +                self.loading = false
-+                self.select(keep.flatMap { k in files.first { $0.path == k }?.path } ?? files.first?.path)
++                self.select(keep.flatMap { k in self.files.first { $0.path == k }?.path } ?? self.files.first?.path)
 +            }
 +        }
 +    }
@@ -4656,7 +4892,7 @@ index 0000000..345ec01
 +    func select(_ path: String?) {
 +        selected = path
 +        generation += 1
-+        let gen = generation, dir = root
++        let gen = generation, dir = root, against = scope == .session ? (base ?? "HEAD") : "HEAD"
 +        guard let path, let file = files.first(where: { $0.path == path }) else { lines = []; return }
 +        DispatchQueue.global(qos: .userInitiated).async {
 +            let data: Data?
@@ -4664,7 +4900,7 @@ index 0000000..345ec01
 +                // A new file: git diff --no-index exits 1 when they differ.
 +                data = Self.diffNew(path, in: dir)
 +            } else {
-+                data = DockWorkspace.run("git", ["diff", "HEAD", "--no-color", "--no-ext-diff", "--", path], in: dir)
++                data = DockWorkspace.run("git", ["diff", against, "--no-color", "--no-ext-diff", "--", path], in: dir)
 +                    ?? DockWorkspace.run("git", ["diff", "--no-color", "--no-ext-diff", "--", path], in: dir)
 +            }
 +            var text = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
@@ -4678,6 +4914,121 @@ index 0000000..345ec01
 +        }
 +    }
 +
++    // MARK: Keeping and throwing away
++
++    /// Commits the ticked uncommitted files, and only them: anything else
++    /// already staged stays staged, uncommitted.
++    func commit() {
++        let paths = toCommit.map(\.path)
++        let msg = message.trimmingCharacters(in: .whitespacesAndNewlines)
++        guard !paths.isEmpty, !msg.isEmpty, !working else { return }
++        working = true
++        actionError = nil
++        let dir = root
++        DispatchQueue.global(qos: .userInitiated).async {
++            var failed: String?
++            let add = Self.git(["add", "-A", "--"] + paths, in: dir)
++            if add?.status != 0 {
++                failed = add.map { "git add: " + $0.text } ?? "git add did not finish."
++            } else {
++                // Hooks can take a while: a minute before giving up.
++                let c = Self.git(["commit", "-m", msg, "--"] + paths, in: dir, timeout: 60)
++                if c?.status != 0 { failed = c.map { $0.text } ?? "git commit did not finish in a minute." }
++            }
++            DispatchQueue.main.async {
++                self.working = false
++                if let failed {
++                    self.actionError = failed.trimmingCharacters(in: .whitespacesAndNewlines)
++                } else {
++                    self.message = ""
++                    self.unticked = []
++                }
++                self.refresh()
++            }
++        }
++    }
++
++    /// Throws away one file's uncommitted changes, after asking: back to the
++    /// last commit, or to the Trash for a file git never had.
++    func discard(_ path: String) {
++        guard let file = files.first(where: { $0.path == path }), file.uncommitted, !working else { return }
++        let alert = NSAlert()
++        alert.messageText = "Discard the changes to \((path as NSString).lastPathComponent)?"
++        alert.informativeText = file.openCode == "?" || file.openCode == "A"
++            ? "It is a new file: it goes to the Trash."
++            : "It goes back to how it was at the last commit. This cannot be undone."
++        alert.addButton(withTitle: "Discard")
++        alert.addButton(withTitle: "Cancel")
++        alert.buttons.first?.hasDestructiveAction = true
++        guard alert.runModal() == .alertFirstButtonReturn else { return }
++        working = true
++        actionError = nil
++        let dir = root
++        DispatchQueue.global(qos: .userInitiated).async {
++            var failed: String?
++            let url = URL(fileURLWithPath: dir).appendingPathComponent(path)
++            switch file.openCode {
++            case "?":
++                do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
++                catch { failed = error.localizedDescription }
++            case "A":
++                let r = Self.git(["rm", "--cached", "--quiet", "--", path], in: dir)
++                if r?.status != 0 { failed = r?.text ?? "git rm did not finish." }
++                else if FileManager.default.fileExists(atPath: url.path) {
++                    do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
++                    catch { failed = error.localizedDescription }
++                }
++            default:
++                let r = Self.git(["restore", "--source=HEAD", "--staged", "--worktree", "--", path], in: dir)
++                if r?.status != 0 { failed = r?.text ?? "git restore did not finish." }
++            }
++            DispatchQueue.main.async {
++                self.working = false
++                self.actionError = failed?.trimmingCharacters(in: .whitespacesAndNewlines)
++                self.refresh()
++            }
++        }
++    }
++
++    // MARK: git
++
++    private static func trim(_ d: Data) -> String {
++        String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
++    }
++
++    /// git with its errors in the output, for telling you what went wrong.
++    private static func git(_ args: [String], in dir: String, timeout: TimeInterval = 20) -> DockProcess.Result? {
++        var env = ProcessInfo.processInfo.environment
++        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
++        env["GIT_TERMINAL_PROMPT"] = "0"
++        return DockProcess.run("/bin/sh", ["-c", "git \"$@\" 2>&1", "sh"] + args,
++                               in: dir, environment: env, timeout: timeout, quiet: [1])
++    }
++
++    /// The commit HEAD was on at `date`: from the reflog (which knows about
++    /// pulls and checkouts), else the last commit made before it, else the
++    /// empty tree for a repository that had none.
++    static func base(at date: Date, in dir: String) -> String? {
++        let f = DateFormatter()
++        f.locale = Locale(identifier: "en_US_POSIX")
++        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
++        let when = f.string(from: date)
++        if let r = DockWorkspace.run("git", ["rev-parse", "--verify", "--quiet", "HEAD@{\(when)}"], in: dir).map(trim),
++           !r.isEmpty,
++           // The reflog answers with its oldest entry for a time before it
++           // begins; only trust it when that entry is old enough.
++           let t = DockWorkspace.run("git", ["log", "-1", "-g", "--format=%gd", "--date=unix", "HEAD@{\(when)}"], in: dir)
++               .map(trim).flatMap({ Double($0.split(separator: "{").last?.dropLast() ?? "") }),
++           t <= date.timeIntervalSince1970 {
++            return r
++        }
++        if let r = DockWorkspace.run("git", ["rev-list", "-1", "--before=\(Int(date.timeIntervalSince1970))", "HEAD"], in: dir)
++            .map(trim), !r.isEmpty {
++            return r
++        }
++        return DockWorkspace.run("git", ["rev-parse", "--verify", "--quiet", "HEAD"], in: dir) == nil ? nil : emptyTree
++    }
++
 +    private static func diffNew(_ path: String, in dir: String) -> Data? {
 +        var env = ProcessInfo.processInfo.environment
 +        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
@@ -4685,14 +5036,58 @@ index 0000000..345ec01
 +                               in: dir, environment: env, timeout: 10, quiet: [1])?.output
 +    }
 +
-+    /// The branch and changed files from `git status --porcelain=v1 --branch`,
-+    /// with line counts from `git diff HEAD --numstat`.
-+    static func parse(_ status: String, numstat: String) -> (String?, [File]) {
++    /// `git log --format=%h%x09%s`.
++    static func parseLog(_ text: String) -> [Commit] {
++        text.split(separator: "\n").compactMap { line in
++            let f = line.split(separator: "\t", maxSplits: 1).map(String.init)
++            return f.isEmpty ? nil : Commit(hash: f[0], subject: f.count > 1 ? f[1] : "")
++        }
++    }
++
++    private static func counts(_ numstat: String) -> [String: (Int, Int)] {
 +        var counts: [String: (Int, Int)] = [:]
 +        for line in numstat.split(separator: "\n") {
 +            let f = line.split(separator: "\t", maxSplits: 2).map(String.init)
 +            if f.count == 3 { counts[f[2]] = (Int(f[0]) ?? 0, Int(f[1]) ?? 0) }
 +        }
++        return counts
++    }
++
++    /// `git diff <base> --name-status --no-renames`, with line counts.
++    static func parseNameStatus(_ text: String, numstat: String) -> [File] {
++        let counts = counts(numstat)
++        return text.split(separator: "\n").compactMap { line in
++            let f = line.split(separator: "\t", maxSplits: 1).map(String.init)
++            guard f.count == 2 else { return nil }
++            var file = File(path: f[1], code: String(f[0].prefix(1)), uncommitted: false)
++            if let c = counts[f[1]] { (file.added, file.removed) = c }
++            return file
++        }
++    }
++
++    /// Since the start (nil: not asked) and what is open now, as one list:
++    /// a file still open is uncommitted, with the whole span's counts; new
++    /// files git does not know come from the open list.
++    static func merge(since: [File]?, open: [File]) -> [File] {
++        guard let since else { return open }
++        let opened = Dictionary(open.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
++        var out = since.map { f -> File in
++            var f = f
++            if let o = opened[f.path] {
++                f.uncommitted = true
++                f.openCode = o.openCode
++            }
++            return f
++        }
++        let have = Set(out.map(\.path))
++        out += open.filter { !have.contains($0.path) }
++        return out.sorted { $0.path < $1.path }
++    }
++
++    /// The branch and changed files from `git status --porcelain=v1 --branch`,
++    /// with line counts from `git diff HEAD --numstat`.
++    static func parse(_ status: String, numstat: String) -> (String?, [File]) {
++        let counts = counts(numstat)
 +        var branch: String?
 +        var files: [File] = []
 +        for line in status.split(separator: "\n") {
@@ -4706,7 +5101,7 @@ index 0000000..345ec01
 +            if let arrow = path.range(of: " -> ") { path = String(path[arrow.upperBound...]) }
 +            if path.hasPrefix("\""), path.hasSuffix("\""), path.count > 1 { path = String(path.dropFirst().dropLast()) }
 +            let code = xy == "??" ? "?" : String(xy.trimmingCharacters(in: .whitespaces).prefix(1))
-+            var f = File(path: path, code: code)
++            var f = File(path: path, code: code, openCode: code)
 +            if let c = counts[path] { (f.added, f.removed) = c }
 +            files.append(f)
 +        }
@@ -4719,11 +5114,24 @@ index 0000000..345ec01
 +
 +    var body: some View {
 +        HSplitView {
-+            fileList.frame(minWidth: 220, idealWidth: 280, maxWidth: 420)
++            fileList.frame(minWidth: 240, idealWidth: 300, maxWidth: 440)
 +            diff.frame(minWidth: 400)
 +        }
 +        .background(DockPalette.base)
 +        .environment(\.colorScheme, DockPalette.scheme)
++    }
++
++    private var summary: String {
++        let open = model.files.filter(\.uncommitted).count
++        var parts = [model.branch].compactMap { $0 }
++        if model.scope == .session {
++            parts.append("\(model.files.count) changed")
++            if !model.commits.isEmpty { parts.append("\(model.commits.count) commit\(model.commits.count == 1 ? "" : "s")") }
++            parts.append("\(open) uncommitted")
++        } else {
++            parts.append("\(open) changed")
++        }
++        return parts.joined(separator: " · ")
 +    }
 +
 +    private var fileList: some View {
@@ -4731,8 +5139,7 @@ index 0000000..345ec01
 +            HStack {
 +                VStack(alignment: .leading, spacing: 2) {
 +                    Text(model.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-+                    Text([model.branch, "\(model.files.count) changed"].compactMap { $0 }.joined(separator: " · "))
-+                        .font(.system(size: 11)).foregroundStyle(DockPalette.grey)
++                    Text(summary).font(.system(size: 11)).foregroundStyle(DockPalette.grey)
 +                }
 +                Spacer()
 +                Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }
@@ -4741,41 +5148,117 @@ index 0000000..345ec01
 +            }
 +            .foregroundStyle(DockPalette.text)
 +            .padding(10)
++            if model.since != nil {
++                Picker("", selection: Binding(get: { model.scope }, set: { model.scope = $0; model.refresh() })) {
++                    ForEach(DockDiffModel.Scope.allCases) { Text($0.label).tag($0) }
++                }
++                .pickerStyle(.segmented).labelsHidden()
++                .padding(.horizontal, 10).padding(.bottom, 8)
++                .help("Since It Started: every change since the session began, its commits included (and any other session's in this folder). Uncommitted: only what is not committed yet.")
++            }
 +            Divider()
 +            if let error = model.error {
 +                Text(error).font(.system(size: 12)).foregroundStyle(DockPalette.grey).padding(10)
 +            } else if model.files.isEmpty && !model.loading {
-+                Text("No uncommitted changes.").font(.system(size: 12)).foregroundStyle(DockPalette.grey).padding(10)
++                Text(model.scope == .session ? "Nothing has changed since it started." : "No uncommitted changes.")
++                    .font(.system(size: 12)).foregroundStyle(DockPalette.grey).padding(10)
 +            }
-+            List(model.files, selection: Binding(get: { model.selected }, set: { model.select($0) })) { f in
-+                HStack(spacing: 6) {
-+                    Text(f.code == "?" ? "N" : f.code)
-+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-+                        .foregroundStyle(Self.codeColor(f.code)).frame(width: 12)
-+                    VStack(alignment: .leading, spacing: 0) {
-+                        Text((f.path as NSString).lastPathComponent).font(.system(size: 12)).lineLimit(1)
-+                        let dir = (f.path as NSString).deletingLastPathComponent
-+                        if !dir.isEmpty {
-+                            Text(dir).font(.system(size: 10)).foregroundStyle(.secondary)
-+                                .lineLimit(1).truncationMode(.head)
++            List(selection: Binding(get: { model.selected }, set: { model.select($0) })) {
++                if model.scope == .session && !model.commits.isEmpty {
++                    Section("Commits since it started") {
++                        ForEach(model.commits) { c in
++                            HStack(spacing: 6) {
++                                Text(c.hash).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(DockPalette.blue)
++                                Text(c.subject).font(.system(size: 11.5)).lineLimit(1)
++                            }
++                            .help(c.subject)
 +                        }
 +                    }
-+                    Spacer(minLength: 4)
-+                    if f.added + f.removed > 0 {
-+                        Text("+\(f.added)").foregroundColor(DockPalette.green)
-+                        + Text(" −\(f.removed)").foregroundColor(Color(hex: 0xf0566a))
++                    Section("Files") {
++                        ForEach(model.files) { f in fileRow(f) }
 +                    }
-+                }
-+                .font(.system(size: 10.5, design: .monospaced))
-+                .tag(f.path)
-+                .contextMenu {
-+                    Button("Open") { open(f.path) }
-+                    Button("Show in Finder") {
-+                        NSWorkspace.shared.activateFileViewerSelecting([url(f.path)])
-+                    }
++                } else {
++                    ForEach(model.files) { f in fileRow(f) }
 +                }
 +            }
 +            .listStyle(.sidebar)
++            commitBox
++        }
++    }
++
++    private func fileRow(_ f: DockDiffModel.File) -> some View {
++        HStack(spacing: 6) {
++            if f.uncommitted {
++                Toggle("", isOn: Binding(get: { !model.unticked.contains(f.path) },
++                                         set: { on in if on { model.unticked.remove(f.path) } else { model.unticked.insert(f.path) } }))
++                    .toggleStyle(.checkbox).labelsHidden().controlSize(.small)
++                    .help("Include in the next commit")
++            } else {
++                Image(systemName: "checkmark.seal").font(.system(size: 9)).foregroundStyle(DockPalette.grey)
++                    .frame(width: 14).help("Committed")
++            }
++            Text(f.code == "?" ? "N" : f.code)
++                .font(.system(size: 10, weight: .bold, design: .monospaced))
++                .foregroundStyle(Self.codeColor(f.code)).frame(width: 12)
++            VStack(alignment: .leading, spacing: 0) {
++                Text((f.path as NSString).lastPathComponent).font(.system(size: 12)).lineLimit(1)
++                let dir = (f.path as NSString).deletingLastPathComponent
++                if !dir.isEmpty {
++                    Text(dir).font(.system(size: 10)).foregroundStyle(.secondary)
++                        .lineLimit(1).truncationMode(.head)
++                }
++            }
++            Spacer(minLength: 4)
++            if f.added + f.removed > 0 {
++                Text("+\(f.added)").foregroundColor(DockPalette.green)
++                + Text(" −\(f.removed)").foregroundColor(Color(hex: 0xf0566a))
++            }
++        }
++        .font(.system(size: 10.5, design: .monospaced))
++        .tag(f.path)
++        .contextMenu {
++            Button("Open") { open(f.path) }
++            Button("Show in Finder") {
++                NSWorkspace.shared.activateFileViewerSelecting([url(f.path)])
++            }
++            if f.uncommitted {
++                Divider()
++                Button("Discard Changes…") { model.discard(f.path) }
++            }
++        }
++    }
++
++    /// The commit message and buttons, while anything is uncommitted.
++    @ViewBuilder private var commitBox: some View {
++        if model.files.contains(where: \.uncommitted) {
++            VStack(alignment: .leading, spacing: 6) {
++                Divider()
++                if let err = model.actionError {
++                    ScrollView {
++                        Text(err).font(.system(size: 10.5, design: .monospaced))
++                            .foregroundStyle(Color(hex: 0xf0566a)).textSelection(.enabled)
++                            .frame(maxWidth: .infinity, alignment: .leading)
++                    }
++                    .frame(maxHeight: 70)
++                }
++                TextField("Commit message", text: $model.message, axis: .vertical)
++                    .lineLimit(1...4).textFieldStyle(.roundedBorder).font(.system(size: 12))
++                HStack {
++                    let n = model.toCommit.count
++                    Button(n == 0 ? "Commit" : "Commit \(n) File\(n == 1 ? "" : "s")") { model.commit() }
++                        .keyboardShortcut(.return, modifiers: .command)
++                        .disabled(n == 0 || model.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.working)
++                        .help("Commits only the ticked files (⌘↩). Anything else staged stays staged.")
++                    if model.working { ProgressView().controlSize(.small) }
++                    Spacer()
++                    if let sel = model.selected, model.files.first(where: { $0.path == sel })?.uncommitted == true {
++                        Button("Discard…") { model.discard(sel) }
++                            .disabled(model.working)
++                            .help("Throw away this file's uncommitted changes (asks first)")
++                    }
++                }
++            }
++            .padding(10)
 +        }
 +    }
 +
@@ -4832,15 +5315,15 @@ index 0000000..345ec01
 +    }
 +}
 +
-+/// The diff in its own window, reused for whichever session asks.
++/// The changes in their own window, reused for whichever session asks.
 +final class DockDiffWindow {
 +    static let shared = DockDiffWindow()
 +    private var window: NSWindow?
 +    private let model = DockDiffModel()
 +
-+    func show(folder: String, name: String) {
++    func show(folder: String, name: String, since: Date? = nil) {
 +        model.selected = nil
-+        model.load(folder: folder, name: name)
++        model.load(folder: folder, name: name, since: since)
 +        if window == nil {
 +            let w = NSWindow(contentViewController: NSHostingController(rootView: DockDiffView(model: model)))
 +            w.styleMask = [.titled, .closable, .miniaturizable, .resizable]
@@ -9497,10 +9980,10 @@ index 0000000..2667587
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..611d74e
+index 0000000..4b49797
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2384 @@
+@@ -0,0 +1,2385 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -10720,6 +11203,7 @@ index 0000000..611d74e
 +            DispatchQueue.main.async {
 +                self.costsBusy = false
 +                if velocity != self.velocity { self.velocity = velocity }
++                Task { @MainActor in self.checkBudgets() }
 +            }
 +        }
 +    }
@@ -11887,10 +12371,10 @@ index 0000000..611d74e
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 0000000..1b9795b
+index 0000000..9fa5d08
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,547 @@
+@@ -0,0 +1,578 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -11951,6 +12435,13 @@ index 0000000..1b9795b
 +    /// Hold the window back while any session is still running.
 +    static let raiseWhenAllQuietKey = "dock.raiseWhenAllQuiet"
 +    static let notifyFinishedKey = "dock.notifyFinished"
++    /// Spend alerts and the cap (DockBudget), in dollars; 0 is off.
++    static let sessionWarnKey = "dock.budget.sessionWarn"
++    static let sessionStopKey = "dock.budget.sessionStop"
++    static let dayWarnKey = "dock.budget.dayWarn"
++    static let sessionWarnChoices: [Double] = [0, 5, 10, 25, 50, 100, 200]
++    static let sessionStopChoices: [Double] = [0, 10, 25, 50, 100, 200, 500]
++    static let dayWarnChoices: [Double] = [0, 25, 50, 100, 200, 500, 1000]
 +    static let showBellKey = "dock.bell.show"
 +    static let bellKeepKey = "dock.bell.keep"
 +    static let bellWaitingKey = "dock.bell.waiting"
@@ -11978,6 +12469,9 @@ index 0000000..1b9795b
 +            notifyWaitingKey: true,
 +            showWorkspaceKey: true,
 +            notifyFinishedKey: true,
++            sessionWarnKey: 25.0,
++            sessionStopKey: 0.0,
++            dayWarnKey: 100.0,
 +            showBellKey: true,
 +            bellKeepKey: 200,
 +            bellWaitingKey: true,
@@ -12005,6 +12499,9 @@ index 0000000..1b9795b
 +    static var raiseFinished: Bool { UserDefaults.standard.object(forKey: raiseFinishedKey) as? Bool ?? true }
 +    static var raiseWhenAllQuiet: Bool { UserDefaults.standard.object(forKey: raiseWhenAllQuietKey) as? Bool ?? true }
 +    static var notifyFinished: Bool { UserDefaults.standard.bool(forKey: notifyFinishedKey) }
++    static var sessionWarn: Double { UserDefaults.standard.double(forKey: sessionWarnKey) }
++    static var sessionStop: Double { UserDefaults.standard.double(forKey: sessionStopKey) }
++    static var dayWarn: Double { UserDefaults.standard.double(forKey: dayWarnKey) }
 +    static var showTabBar: Bool { UserDefaults.standard.bool(forKey: showTabBarKey) }
 +    static var jumpHotKey: Bool { UserDefaults.standard.bool(forKey: jumpHotKeyKey) }
 +    static var dockBadge: Bool { UserDefaults.standard.bool(forKey: dockBadgeKey) }
@@ -12045,6 +12542,9 @@ index 0000000..1b9795b
 +    @AppStorage(DockSettings.raiseFinishedKey) private var raiseFinished = true
 +    @AppStorage(DockSettings.raiseWhenAllQuietKey) private var raiseWhenAllQuiet = true
 +    @AppStorage(DockSettings.notifyFinishedKey) private var notifyFinished = true
++    @AppStorage(DockSettings.sessionWarnKey) private var sessionWarn = 25.0
++    @AppStorage(DockSettings.sessionStopKey) private var sessionStop = 0.0
++    @AppStorage(DockSettings.dayWarnKey) private var dayWarn = 100.0
 +    @AppStorage(DockSettings.showBellKey) private var showBell = true
 +    @AppStorage(DockSettings.bellKeepKey) private var bellKeep = 200
 +    @AppStorage(DockSettings.bellWaitingKey) private var bellWaiting = true
@@ -12165,6 +12665,14 @@ index 0000000..1b9795b
 +            }
 +    }
 +
++    private func amountPicker(_ title: String, _ value: Binding<Double>, _ choices: [Double]) -> some View {
++        Picker(title, selection: value) {
++            ForEach(choices + (choices.contains(value.wrappedValue) ? [] : [value.wrappedValue]), id: \.self) { v in
++                Text(v == 0 ? "Off" : "$\(Int(v))").tag(v)
++            }
++        }
++    }
++
 +    @ViewBuilder private var notifications: some View {
 +            Section {
 +                Toggle("⌃⌥J jumps to the next session that needs you", isOn: $jumpHotKey)
@@ -12179,6 +12687,13 @@ index 0000000..1b9795b
 +                    .disabled(!raiseWaiting && !raiseFinished)
 +                    .padding(.leading, 18)
 +                Text("Not for the session on screen. Click a notification to go to its tab. The window only comes forward while you are in another app or it is minimised, so it never switches tabs as you type. The Bell tab sets what the 🔔 in the sidebar keeps.")
++                    .font(.callout)
++            }
++            Section("Spend") {
++                amountPicker("Tell me when a session passes", $sessionWarn, DockSettings.sessionWarnChoices)
++                amountPicker("Tell me when today passes", $dayWarn, DockSettings.dayWarnChoices)
++                amountPicker("Stop a session's turn when it passes", $sessionStop, DockSettings.sessionStopChoices)
++                Text("Each says so again at every multiple ($25, $50, $75…). A stop presses Escape in the session, as you would; type to carry on, and it stops again at the next multiple. Costs are read every 15 seconds, so a stop can land a little past the amount. Spend already over when Ghostty Dock starts is not told.")
 +                    .font(.callout)
 +            }
 +    }
@@ -12636,7 +13151,7 @@ index 0000000..1fb8226
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..e770ae1
+index 0000000..b0b9dff
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
 @@ -0,0 +1,1832 @@
@@ -13424,7 +13939,7 @@ index 0000000..e770ae1
 +    @AppStorage(DockSettings.selectedRunningRingKey) private var selectedRunningRing = DockRing.gold
 +
 +    private var folder: String { row.project ?? row.detail }
-+    private func viewDiff() { DockDiffWindow.shared.show(folder: folder, name: row.name) }
++    private func viewDiff() { DockDiffWindow.shared.show(folder: folder, name: row.name, since: row.started) }
 +
 +    var body: some View {
 +        HStack(spacing: 9) {
@@ -13626,7 +14141,7 @@ index 0000000..e770ae1
 +                    NSWorkspace.shared.open(URL(string: "http://localhost:\(port)")!)
 +                } label: { Self.item("Open localhost:\(port)", "globe", .systemTeal) }
 +            }
-+            Button { viewDiff() } label: { Self.item("View Diff", "plusminus", .systemGreen) }.disabled(folder.isEmpty)
++            Button { viewDiff() } label: { Self.item("View Changes", "plusminus", .systemGreen) }.disabled(folder.isEmpty)
 +            Button { DockPromptsWindow.shared.show(sessionId: row.sessionId, name: row.name) } label: { Self.item("View Prompts", "text.bubble", .systemBlue) }
 +                .disabled(row.sessionId == nil)
 +            Button { model.newWorktreeSession(row) } label: { Self.item("New Session in a Worktree…", "arrow.triangle.branch", .systemPurple) }.disabled(folder.isEmpty)

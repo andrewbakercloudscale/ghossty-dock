@@ -241,6 +241,19 @@ reports each session's status.
   `main ↑2 ●3 · #42 · :3000` (commits not pushed, files changed, the open PR
   via `gh`, ports the session's processes listen on). Right-click to open
   the PR or the port. Off in Settings.
+- **View Changes** (right-click, or click the git line when files changed):
+  what the session changed, to review before you keep it. **Since It
+  Started** shows every change since the session began, its commits
+  listed above the files (another session's commits in the same folder
+  show too); **Uncommitted** shows only what is not committed yet. Tick the
+  files to keep, write a message and **Commit** (⌘↩): only the ticked files
+  are committed, and anything else staged stays staged. Right-click a file
+  to **Discard** its changes (asks first; a new file goes to the Trash).
+- **Spend alerts and a cap** (Settings, Notifications, Spend): a
+  notification when a session passes $25 and when today passes $100, again
+  at each multiple, and, if you set one, a cap that stops a running
+  session's turn (Escape, as you would press it). Type to carry on; it stops
+  again at the next multiple. Spend already over at launch is not told.
 - **A glowing ring** around a row that needs you.
 - **Notifications** when a session needs you or finishes, unless you are
   looking at it. Click one to go to its tab. Each can be turned off. The 🔔 in
@@ -506,6 +519,8 @@ Five tabs: **Sidebar** (with Compaction), **Theme**, **Notifications**,
 | Notify me when a session needs me / finishes | on | macOS notifications, not for the session on screen. If Claude Code already notifies you through the terminal, turn one off. |
 | Bring the window to the front when a session needs me / finishes | on | Un-minimises Ghostty Dock and shows that session's tab, over whatever app you are in. Never while you are already looking at Ghostty Dock, so it can't switch tabs as you type. It waits until you have not typed or moved the mouse for 10 seconds, then a note at the top of the screen says it is coming up in 3 seconds (**Show now**, **Not now**; typing puts it off again). The window then fades in as it rises into place over about a second and a half. |
 | …only once no session is running | on | Holds the window back until every session is idle or waiting on you, so it comes up once, when there is nothing left to wait for. |
+| Tell me when a session passes / today passes | $25 / $100 | A notification and a line in the 🔔, again at each multiple. Off turns it off. |
+| Stop a session's turn when it passes | Off | Presses Escape in a running session that passes the amount (costs are read every 15 seconds, so it can land a little past it). Type to carry on; the next stop is at the next multiple. |
 | Reopen Claude sessions when Ghostty Dock starts | on | The app records its open sessions every 10 seconds; after a quit, crash or update they come back as tabs with `claude --resume`. Sessions already running elsewhere are skipped. |
 | Keep tabs running when Ghostty Dock quits | on | Every tab runs in a small holder (`ghostty-dock-hold`, inside the app) instead of in the app itself. Closing a tab ends what runs in it, as usual; a quit, crash or restart does not. Shells, dev servers and Claude sessions carry on, and the next app reattaches a tab to each, replaying the last 4 MB of its output so scrollback and search still work. Applies to tabs opened after you change it. |
 | Keep the Mac awake while sessions run | on | New, resumed and moved sessions start under `caffeinate -i`, so the Mac does not sleep mid-turn (the display still can). Saved as `CLAUDE_PANEL_CAFFEINATE` in `~/.config/claude-panel/options`. |
