@@ -17583,10 +17583,10 @@ index 0000000..97f27ea
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..3c80d60
+index 0000000..d20b4cf
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1264 @@
+@@ -0,0 +1,1268 @@
 +import Charts
 +import SwiftUI
 +
@@ -18762,6 +18762,10 @@ index 0000000..3c80d60
 +                }
 +            } else {
 +                labelled("Proxy", "Claude Burst is not running here", DockPalette.grey)
++                Text("A control plane for Claude Code: compaction without the pause, alerts, and exact figures here.")
++                    .font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
++                Link("Set up Claude Burst on GitHub ↗", destination: URL(string: "https://github.com/andrewbakercloudscale/claude-burst")!)
++                    .font(.system(size: 11))
 +            }
 +        }
 +    }
