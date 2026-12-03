@@ -205,6 +205,11 @@ reports each session's status.
 - **⌘V pastes an image** into Claude Code: with only an image on the clipboard
   (a screenshot, say), ⌘V sends Claude Code's own Ctrl-V, so you no longer
   need to remember it. Text pastes as before.
+- **Images** (at the foot of the sidebar): the selected session's pasted
+  images, the newest two. Swipe with two fingers over them (or turn the
+  scroll wheel) to step back and forward one at a time; "3–4 of 51" shows
+  where you are, and clicking it goes back to the newest. **More** shows them
+  all in a grid; click one to open it.
 - Click a row's **Undock** icon (↗, beside ✕; or right-click → Undock) to move that session out
   to its own Ghostty window: claude is stopped and resumed there at once.
 - **Undocked**: Claude Code sessions in their own Ghostty windows are listed

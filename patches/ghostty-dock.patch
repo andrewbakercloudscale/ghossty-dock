@@ -6190,10 +6190,10 @@ index 0000000..b35bf4a
 +}
 diff --git a/macos/Sources/Features/Dock/DockImages.swift b/macos/Sources/Features/Dock/DockImages.swift
 new file mode 100644
-index 0000000..74c9c9c
+index 0000000..9c3425d
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockImages.swift
-@@ -0,0 +1,482 @@
+@@ -0,0 +1,560 @@
 +import AppKit
 +import SwiftUI
 +
@@ -6421,20 +6421,29 @@ index 0000000..74c9c9c
 +    @AppStorage("dock.images.open") private var open = true
 +    @AppStorage(DockSettings.showImagesKey) private var enabled = true
 +    @State private var showAll = false
++    /// How far back the strip is: 0 shows the newest. A two-finger swipe
++    /// (or the scroll wheel) over it steps one image at a time.
++    @State private var back = 0
++    @StateObject private var thumbs = DockThumbs()
 +
 +    private var sid: String? { model.rows.first(where: \.selected)?.sessionId }
 +
 +    var body: some View {
 +        if enabled, let sid {
 +            let all = store.images[sid] ?? []
-+            let shown = Array(all.suffix(DockImages.keep).reversed())
-+            let clip = store.clip
++            let newest = Array(all.reversed())
++            let start = min(back, max(0, newest.count - DockImages.keep))
++            let shown = Array(newest.dropFirst(start).prefix(DockImages.keep))
++            // The clipboard's tile only at the front, so stepping back
++            // always shows two pasted images.
++            let clip = start == 0 ? store.clip : nil
 +            VStack(spacing: 0) {
 +                if !shown.isEmpty || clip != nil {
 +                    Divider().opacity(0.4)
-+                    bar(count: all.count + (clip == nil ? 0 : 1), more: all.count > shown.count ? sid : nil)
++                    bar(count: all.count + (store.clip == nil ? 0 : 1), more: all.count > DockImages.keep ? sid : nil,
++                        place: start > 0 ? "\(start + 1)–\(start + shown.count) of \(all.count)" : nil)
 +                    if open {
-+                        // The last two, plus the clipboard, sharing the width.
++                        // Two images, plus the clipboard, sharing the width.
 +                        HStack(spacing: 6) {
 +                            if let clip { DockClipTile(clip: clip).id(clip.count) }
 +                            ForEach(shown) { tile($0) }
@@ -6442,9 +6451,15 @@ index 0000000..74c9c9c
 +                        .padding(.horizontal, 10)
 +                        .padding(.bottom, 8)
 +                        .frame(height: 128)
++                        .background(DockScrollSteps { step in
++                            let last = max(0, newest.count - DockImages.keep)
++                            let next = min(max(0, min(back, last) + step), last)
++                            if next != back { withAnimation(.easeOut(duration: 0.12)) { back = next } }
++                        })
 +                    }
 +                }
 +            }
++            .onChange(of: sid) { _ in back = 0 }
 +            // Read now and every few seconds while this session is selected.
 +            .task(id: sid) {
 +                while !Task.isCancelled {
@@ -6458,7 +6473,7 @@ index 0000000..74c9c9c
 +    // The whole bar toggles, not just its left: a tap on a full-width
 +    // shape, with a system tooltip that never covers the chevron (the
 +    // drawn tip sat over the right half and the clicks there were lost).
-+    private func bar(count: Int, more sid: String?) -> some View {
++    private func bar(count: Int, more sid: String?, place: String?) -> some View {
 +        HStack(spacing: 6) {
 +            Image(systemName: "photo.on.rectangle").font(.system(size: 11, weight: .semibold))
 +                .foregroundStyle(DockPalette.mauve)
@@ -6469,6 +6484,15 @@ index 0000000..74c9c9c
 +                .padding(.horizontal, 6).padding(.vertical, 1)
 +                .background(Capsule().fill(DockPalette.mauve.opacity(0.15)))
 +            Spacer()
++            // Stepped back: where, and the way to the newest.
++            if let place {
++                Button { withAnimation(.easeOut(duration: 0.12)) { back = 0 } } label: {
++                    Text(place).font(.system(size: 10, weight: .medium)).monospacedDigit()
++                        .foregroundStyle(DockPalette.grey)
++                }
++                .buttonStyle(.plain)
++                .help("Back to the newest")
++            }
 +            // Every image pasted into the session, not just the last two.
 +            if let sid {
 +                Button { showAll = true } label: {
@@ -6491,12 +6515,12 @@ index 0000000..74c9c9c
 +        .frame(maxWidth: .infinity)
 +        .contentShape(Rectangle())
 +        .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } }
-+        .help("The last two images pasted into this session, newest first. Click one to open it")
++        .help("Images pasted into this session, newest first. Swipe with two fingers over them to step back and forward; click one to open it")
 +    }
 +
 +    private func tile(_ p: DockImages.Pasted) -> some View {
 +        Button { NSWorkspace.shared.open(p.file) } label: {
-+            Image(nsImage: p.thumb ?? NSImage())
++            Image(nsImage: p.thumb ?? thumbs.images[p.id] ?? NSImage())
 +                .resizable()
 +                // The whole image, not a crop of its middle: a wide
 +                // screenshot filled the tile with a few words of it.
@@ -6520,6 +6544,60 @@ index 0000000..74c9c9c
 +        .buttonStyle(.plain)
 +        .help(DockImages.tip(p))
 +        .contextMenu { DockImages.menu(p) }
++        .onAppear { if p.thumb == nil { thumbs.load(p) } }
++    }
++}
++
++/// Turns two-finger swipes and scroll-wheel turns over the view it sits
++/// behind into steps: +1 for an older image, -1 for a newer one. Left or
++/// up (with natural scrolling, fingers moving left or up) goes back. Only
++/// the gesture itself counts, not its coasting, so one swipe never flings
++/// through dozens.
++private struct DockScrollSteps: NSViewRepresentable {
++    let step: (Int) -> Void
++
++    func makeNSView(context: Context) -> Watcher { Watcher(step: step) }
++    func updateNSView(_ view: Watcher, context: Context) { view.step = step }
++
++    final class Watcher: NSView {
++        var step: (Int) -> Void
++        private var monitor: Any?
++        private var pending: CGFloat = 0
++        /// Points of travel for one image.
++        private static let stride: CGFloat = 36
++
++        init(step: @escaping (Int) -> Void) {
++            self.step = step
++            super.init(frame: .zero)
++        }
++        required init?(coder: NSCoder) { fatalError() }
++
++        // Clicks go through to the tiles.
++        override func hitTest(_ point: NSPoint) -> NSView? { nil }
++
++        override func viewDidMoveToWindow() {
++            super.viewDidMoveToWindow()
++            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
++            guard window != nil else { return }
++            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
++                guard let self, let w = self.window, e.window === w,
++                      self.bounds.contains(self.convert(e.locationInWindow, from: nil)) else { return e }
++                if !e.momentumPhase.isEmpty { return nil }
++                if e.phase == .began || (e.phase.isEmpty && !e.hasPreciseScrollingDeltas) { self.pending = 0 }
++                let dx = e.scrollingDeltaX, dy = e.scrollingDeltaY
++                var d = abs(dx) >= abs(dy) ? dx : dy
++                if !e.hasPreciseScrollingDeltas { d *= Self.stride }  // a wheel's notch is one image
++                self.pending -= d
++                while abs(self.pending) >= Self.stride {
++                    let s = self.pending > 0 ? 1 : -1
++                    self.pending -= CGFloat(s) * Self.stride
++                    self.step(s)
++                }
++                return nil
++            }
++        }
++
++        deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
 +    }
 +}
 +
