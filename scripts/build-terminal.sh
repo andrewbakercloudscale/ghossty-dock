@@ -326,6 +326,19 @@ function install_app() {
     fi
     retire "$DEST.old" $in_use
     echo "== installed: $DEST"
+    # The helper scripts go with the app: a build that left them behind
+    # kept a restart script looking for the app's old program name, so
+    # Restart found "Ghostty Dock is not running" and did nothing.
+    local bin="$HOME/.local/bin" f
+    if [ -d "$bin" ]; then
+        for f in ghostty-dock ghostty-dock-open ghostty-dock-hook ghostty-dock-context ghostty-dock-browser-mcp \
+            ghostty-dock-browse ghostty-dock-rc-titles ghostty-dock-screen-gate; do
+            install -m 0755 "$ROOT/bin/$f" "$bin/$f" || echo "== warning: could not install $f"
+        done
+        install -m 0755 "$ROOT/scripts/move-to-dock.sh" "$bin/ghostty-dock-move" || echo "== warning: could not install ghostty-dock-move"
+        install -m 0755 "$ROOT/scripts/restart-dock.sh" "$bin/ghostty-dock-restart" || echo "== warning: could not install ghostty-dock-restart"
+        echo "== scripts: $bin/ghostty-dock*"
+    fi
     if $running; then
         echo "== it is running the old build: scripts/restart-dock.sh restarts it and resumes its sessions"
     fi
