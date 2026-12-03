@@ -3217,10 +3217,10 @@ index 0000000..3725d37
 +}
 diff --git a/macos/Sources/Features/Dock/DockBrowser.swift b/macos/Sources/Features/Dock/DockBrowser.swift
 new file mode 100644
-index 0000000..55c1d56
+index 0000000..640c1e3
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockBrowser.swift
-@@ -0,0 +1,550 @@
+@@ -0,0 +1,519 @@
 +import AppKit
 +import SwiftUI
 +
@@ -3613,92 +3613,61 @@ index 0000000..55c1d56
 +    }
 +}
 +
-+/// Drag to make the browser (or the file viewer) wider or narrower. An AppKit view, not a
-+/// SwiftUI gesture: its cursor rect shows the resize arrow over the
-+/// terminal's and Chromium's cursors, and the drag is measured in window
-+/// coordinates, which do not move as the handle itself moves.
-+struct DockBrowserHandle: NSViewRepresentable {
++/// The edge between the terminal and a side pane: drag it to resize the
++/// pane. SwiftUI's own hover and drag, as the sidebar's edge uses: an
++/// AppKit view here never got the pointer, so the cursor never changed.
++/// The drag is measured in global coordinates, which do not move as the
++/// handle itself moves.
++struct DockBrowserHandle: View {
 +    /// Wide enough to grab without hunting for it.
 +    static let width = 12.0
 +    let width: Double
 +    let onDrag: (Double) -> Void
 +    let onEnd: () -> Void
++    @State private var start: Double?
++    @State private var hovering = false
 +
-+    func makeNSView(context: Context) -> HandleView { HandleView() }
-+
-+    func updateNSView(_ view: HandleView, context: Context) {
-+        view.width = width
-+        view.onDrag = onDrag
-+        view.onEnd = onEnd
-+    }
-+
-+    final class HandleView: NSView {
-+        var width = 0.0
-+        var onDrag: (Double) -> Void = { _ in }
-+        var onEnd: () -> Void = {}
-+        private var start: (x: CGFloat, width: Double)? { didSet { needsDisplay = true } }
-+        private var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
-+
-+        override var mouseDownCanMoveWindow: Bool { false }
-+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-+
-+        // Cursor rects lose to the hosting view's own cursor handling, so the
-+        // arrow is set on every move over the handle and through the drag.
-+        override func updateTrackingAreas() {
-+            super.updateTrackingAreas()
-+            trackingAreas.forEach(removeTrackingArea)
-+            addTrackingArea(NSTrackingArea(rect: .zero,
-+                                           options: [.cursorUpdate, .mouseEnteredAndExited, .mouseMoved,
-+                                                     .activeAlways, .inVisibleRect],
-+                                           owner: self))
-+        }
-+
-+        override func cursorUpdate(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
-+        override func mouseEntered(with event: NSEvent) { NSCursor.resizeLeftRight.set(); hovering = true }
-+        override func mouseMoved(with event: NSEvent) { NSCursor.resizeLeftRight.set(); hovering = true }
-+        override func mouseExited(with event: NSEvent) {
-+            hovering = false
-+            if start == nil { NSCursor.arrow.set() }
-+        }
-+
-+        /// A line the length of the edge and a grip in its middle, both
-+        /// stronger under the pointer and while dragging, so the edge can
-+        /// be found and held.
-+        override func draw(_ dirtyRect: NSRect) {
-+            let active = hovering || start != nil
-+            (active ? NSColor.controlAccentColor : NSColor.separatorColor).setFill()
-+            let line = active ? 2.0 : 1.0
-+            NSRect(x: bounds.midX - line / 2, y: 0, width: line, height: bounds.height).fill()
-+            // A slider knob: a pill with ridges across it, dark enough to
-+            // see on any theme's background.
-+            let grip = NSRect(x: bounds.midX - 4, y: bounds.midY - 30, width: 8, height: 60)
-+            (active ? NSColor.controlAccentColor : NSColor.secondaryLabelColor).setFill()
-+            NSBezierPath(roundedRect: grip, xRadius: 4, yRadius: 4).fill()
-+            NSColor.white.withAlphaComponent(0.85).setFill()
-+            for dy in [-8.0, -4, 0, 4, 8] {
-+                NSRect(x: grip.minX + 2, y: grip.midY + dy - 0.5, width: grip.width - 4, height: 1).fill()
++    var body: some View {
++        let active = hovering || start != nil
++        ZStack {
++            Color.clear
++            Rectangle()
++                .fill(active ? Color.accentColor : Color(nsColor: .separatorColor))
++                .frame(width: active ? 2 : 1)
++            // A slider knob: a pill with ridges across it.
++            ZStack {
++                Capsule().fill(active ? Color.accentColor : Color(nsColor: .secondaryLabelColor))
++                VStack(spacing: 3) {
++                    ForEach(0..<5, id: \.self) { _ in
++                        Rectangle().fill(Color.white.opacity(0.85)).frame(width: 4, height: 1)
++                    }
++                }
 +            }
++            .frame(width: 8, height: 60)
 +        }
-+
-+        override func mouseDown(with event: NSEvent) {
-+            start = (event.locationInWindow.x, width)
++        .frame(maxHeight: .infinity)
++        .contentShape(Rectangle())
++        .onHover { inside in
++            hovering = inside
++            if inside { NSCursor.resizeLeftRight.push() } else if start == nil { NSCursor.pop() }
 +        }
-+
-+        override func mouseDragged(with event: NSEvent) {
-+            guard let start else { return }
-+            NSCursor.resizeLeftRight.set()
-+            let w = start.width - Double(event.locationInWindow.x - start.x)
-+            onDrag(min(max(w, 320), 2000))
-+        }
-+
-+        override func mouseUp(with event: NSEvent) {
-+            start = nil
-+            onEnd()
-+            if !bounds.contains(convert(event.locationInWindow, from: nil)) { NSCursor.arrow.set() }
-+        }
++        .gesture(
++            DragGesture(minimumDistance: 1, coordinateSpace: .global)
++                .onChanged { drag in
++                    let from = start ?? width
++                    start = from
++                    NSCursor.resizeLeftRight.set()
++                    onDrag(min(max(from - drag.translation.width, 320), 2000))
++                }
++                .onEnded { _ in
++                    start = nil
++                    onEnd()
++                    if !hovering { NSCursor.pop() }
++                }
++        )
++        .help("Drag to resize")
 +    }
 +}
-+
 +
 +private struct DockBrowserBar: View {
 +    @ObservedObject var model: DockBrowserModel
@@ -17613,10 +17582,10 @@ index 0000000..936678b
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..148970d
+index 0000000..fa76c86
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1245 @@
+@@ -0,0 +1,1250 @@
 +import Charts
 +import SwiftUI
 +
@@ -17851,9 +17820,14 @@ index 0000000..148970d
 +            content()
 +        }
 +        .padding(10)
-+        .frame(maxWidth: .infinity, alignment: .leading)
-+        .background(RoundedRectangle(cornerRadius: 8).fill(DockPalette.mantle))
-+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(DockPalette.surface, lineWidth: 1))
++        // Whatever a row inside would like, the card is the column's width:
++        // a wider one was centred over it, its rounded corners cut off at
++        // both edges. What still overflows is clipped inside the border.
++        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
++        .clipShape(RoundedRectangle(cornerRadius: 8))
++        .background(RoundedRectangle(cornerRadius: 8).fill(DockPalette.mantle)
++            .shadow(color: .black.opacity(0.12), radius: 2, x: 0, y: 1))
++        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(DockPalette.surface, lineWidth: 1))
 +    }
 +}
 +
