@@ -17144,10 +17144,10 @@ index 0000000..0dd286d
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageModel.swift b/macos/Sources/Features/Dock/DockUsageModel.swift
 new file mode 100644
-index 0000000..936678b
+index 0000000..97f27ea
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageModel.swift
-@@ -0,0 +1,432 @@
+@@ -0,0 +1,433 @@
 +import AppKit
 +import Combine
 +import Darwin
@@ -17411,7 +17411,8 @@ index 0000000..936678b
 +            fetchBurst(sids)
 +            if tab == .history && !collapsed { readMac() } else if tab == .session && !collapsed { readLicense() }
 +        }
-+        if tab == .scripts && !collapsed { readScripts() }
++        // Every 5 s on Scripts; every 10 s elsewhere, for the count above its tab.
++        if !collapsed && (tab == .scripts || tick % 2 == 0) { readScripts() }
 +        // The days every minute while a pane shows them; folded, every 10
 +        // minutes, for where Claude Code compacts.
 +        if !collapsed && tick % 12 == 0 || Date().timeIntervalSince(spendAt) > 600 { updateSpend() }
@@ -17582,10 +17583,10 @@ index 0000000..936678b
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..fa76c86
+index 0000000..3c80d60
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1250 @@
+@@ -0,0 +1,1264 @@
 +import Charts
 +import SwiftUI
 +
@@ -17763,6 +17764,20 @@ index 0000000..fa76c86
 +                }
 +                .pickerStyle(.segmented)
 +                .labelsHidden()
++                // How many commands Claude sessions are running, above the
++                // Scripts tab (the last one, so the picker's top-right corner).
++                .overlay(alignment: .topTrailing) {
++                    let n = model.scripts.count
++                    Text("\(n)")
++                        .font(.system(size: 10, weight: .bold).monospacedDigit())
++                        .foregroundStyle(n > 0 ? DockPalette.alertInk : DockPalette.grey)
++                        .padding(.horizontal, 5).padding(.vertical, 1)
++                        .background(Capsule().fill(n > 0 ? DockPalette.alert : DockPalette.surface))
++                        .overlay(Capsule().strokeBorder(DockPalette.greyLine, lineWidth: n > 0 ? 0 : 1))
++                        .offset(x: 4, y: -9)
++                        .allowsHitTesting(false)
++                }
++                .padding(.top, 6)
 +                Button { model.collapsed = true } label: { Image(systemName: "chevron.right.2") }
 +                    .buttonStyle(.borderless)
 +                    .help("Fold to a slim strip of the main figures")
