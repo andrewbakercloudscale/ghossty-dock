@@ -3217,10 +3217,10 @@ index 0000000..3725d37
 +}
 diff --git a/macos/Sources/Features/Dock/DockBrowser.swift b/macos/Sources/Features/Dock/DockBrowser.swift
 new file mode 100644
-index 0000000..dfc3f2f
+index 0000000..55c1d56
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockBrowser.swift
-@@ -0,0 +1,544 @@
+@@ -0,0 +1,550 @@
 +import AppKit
 +import SwiftUI
 +
@@ -3669,9 +3669,15 @@ index 0000000..dfc3f2f
 +            (active ? NSColor.controlAccentColor : NSColor.separatorColor).setFill()
 +            let line = active ? 2.0 : 1.0
 +            NSRect(x: bounds.midX - line / 2, y: 0, width: line, height: bounds.height).fill()
-+            let grip = NSRect(x: bounds.midX - 2.5, y: bounds.midY - 22, width: 5, height: 44)
-+            (active ? NSColor.controlAccentColor : NSColor.tertiaryLabelColor).setFill()
-+            NSBezierPath(roundedRect: grip, xRadius: 2.5, yRadius: 2.5).fill()
++            // A slider knob: a pill with ridges across it, dark enough to
++            // see on any theme's background.
++            let grip = NSRect(x: bounds.midX - 4, y: bounds.midY - 30, width: 8, height: 60)
++            (active ? NSColor.controlAccentColor : NSColor.secondaryLabelColor).setFill()
++            NSBezierPath(roundedRect: grip, xRadius: 4, yRadius: 4).fill()
++            NSColor.white.withAlphaComponent(0.85).setFill()
++            for dy in [-8.0, -4, 0, 4, 8] {
++                NSRect(x: grip.minX + 2, y: grip.midY + dy - 0.5, width: grip.width - 4, height: 1).fill()
++            }
 +        }
 +
 +        override func mouseDown(with event: NSEvent) {
@@ -10062,10 +10068,10 @@ index 0000000..2667587
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..2e7cca1
+index 0000000..511d05e
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2391 @@
+@@ -0,0 +1,2433 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -10314,6 +10320,37 @@ index 0000000..2e7cca1
 +    /// `startingSecs` shows what it is, a shell.
 +    private var firstSeen: [ObjectIdentifier: Date] = [:]
 +    private static let startingSecs: TimeInterval = 120
++    /// How long a resumed tab waits for its start hook before the Dock
++    /// writes its row's file itself.
++    private static let adoptSecs: TimeInterval = 20
++    /// Surfaces already looked at for that, so each is tried once.
++    private var adopted: Set<String> = []
++
++    /// Writes surface <surface>'s row file for session <sid> when no hook
++    /// has and a claude resuming it is running: idle, in its folder.
++    private func adopt(surface: String, sid: String, folder: String) {
++        guard adopted.insert(surface).inserted else { return }
++        let file = sessionsDir.appendingPathComponent("srf-\(surface).json")
++        ioQueue.async {
++            guard !FileManager.default.fileExists(atPath: file.path),
++                  let out = DockProcess.run("/usr/bin/pgrep", ["-f", "^claude .*--resume \(sid)"],
++                                            timeout: 5, quiet: [1])?.text,
++                  let pid = out.split(separator: "\n").compactMap({ Int32($0) }).first else { return }
++            let now = Int(Date().timeIntervalSince1970)
++            let home = FileManager.default.homeDirectoryForCurrentUser.path
++            let trimmed = folder.hasSuffix("/") ? String(folder.dropLast()) : folder
++            let name = trimmed == home ? "Home" : (trimmed as NSString).lastPathComponent
++            let row: [String: Any] = [
++                "key": "srf-\(surface)", "status": "idle", "since": now, "updated": now, "created": now,
++                "session_id": sid, "project": trimmed, "cwd": trimmed, "name": name,
++                "claude_pid": pid, "event": "SessionStart",
++            ]
++            guard let data = try? JSONSerialization.data(withJSONObject: row) else { return }
++            // Not over a file the hook wrote meanwhile.
++            guard !FileManager.default.fileExists(atPath: file.path) else { return }
++            try? data.write(to: file, options: .atomic)
++        }
++    }
 +    private struct TabKey {
 +        let key: String
 +        /// The folder it was in, so a tab's colour only follows its own work.
@@ -11424,6 +11461,16 @@ index 0000000..2e7cca1
 +            let resuming = best == nil && !failed
 +                && Date().timeIntervalSince(firstSeen[id] ?? Date()) < Self.startingSecs
 +                ? DockSurfaceRetry.resumedSession(focused?.startConfig?.command) : nil
++            // Its start hook was cut off (14 sessions resuming at once ran
++            // past Claude's 5 s hook limit): the row would turn into a Shell.
++            // The claude it resumed is running, so the Dock writes the row's
++            // file itself, as the hook would have.
++            if best == nil, !failed, let surface = focused,
++               Date().timeIntervalSince(firstSeen[id] ?? Date()) >= Self.adoptSecs,
++               let sid = DockSurfaceRetry.resumedSession(surface.startConfig?.command) {
++                adopt(surface: surface.id.uuidString, sid: sid,
++                      folder: surface.pwd ?? surface.startConfig?.workingDirectory ?? "")
++            }
 +            // Parked: its session ended to free memory, the tab waiting on
 +            // a key to resume it. Still that session's row.
 +            if best != nil { parkedTabs[id] = nil }
@@ -11497,6 +11544,7 @@ index 0000000..2e7cca1
 +        tabKeys = tabKeys.filter { id, _ in built.contains { $0.id == id } }
 +        firstSeen = firstSeen.filter { id, _ in built.contains { $0.id == id } }
 +        parkedTabs = parkedTabs.filter { id, _ in built.contains { $0.id == id } }
++        adopted = adopted.filter { k in built.contains { r in r.controller?.surfaceTree.contains { $0.id.uuidString == k } == true } }
 +        // Tab order: windows in the order first seen, tabs as in each window.
 +        func place(_ r: Row) -> (Int, Int) {
 +            guard let w = r.controller?.window else { return (0, 0) }
@@ -17127,10 +17175,10 @@ index 0000000..0dd286d
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageModel.swift b/macos/Sources/Features/Dock/DockUsageModel.swift
 new file mode 100644
-index 0000000..aba34a2
+index 0000000..936678b
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageModel.swift
-@@ -0,0 +1,423 @@
+@@ -0,0 +1,432 @@
 +import AppKit
 +import Combine
 +import Darwin
@@ -17392,7 +17440,7 @@ index 0000000..aba34a2
 +        }
 +        if tick % 2 == 0 {
 +            fetchBurst(sids)
-+            if tab == .history && !collapsed { readMac() }
++            if tab == .history && !collapsed { readMac() } else if tab == .session && !collapsed { readLicense() }
 +        }
 +        if tab == .scripts && !collapsed { readScripts() }
 +        // The days every minute while a pane shows them; folded, every 10
@@ -17500,6 +17548,15 @@ index 0000000..aba34a2
 +
 +    // MARK: This Mac
 +
++    /// The plan, for the Plan and proxy card on This Session.
++    private func readLicense() {
++        worker.queue.async {
++            let license = (try? Data(contentsOf: FileManager.default.homeDirectoryForCurrentUser
++                .appendingPathComponent(".claude.json"))).flatMap(DockUsage.license)
++            Task { @MainActor in if self.license != license { self.license = license } }
++        }
++    }
++
 +    private func readMac() {
 +        let pids = Dictionary(DockSessions.shared.rows.compactMap { r in r.pid.flatMap { p in r.sessionId.map { (p, $0) } } },
 +                              uniquingKeysWith: { a, _ in a })
@@ -17556,10 +17613,10 @@ index 0000000..aba34a2
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..dcf9363
+index 0000000..148970d
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1219 @@
+@@ -0,0 +1,1245 @@
 +import Charts
 +import SwiftUI
 +
@@ -17747,6 +17804,9 @@ index 0000000..dcf9363
 +            .padding(.horizontal, 10)
 +            .padding(.vertical, 8)
 +            Divider()
++            // The cards are as wide as the pane, whatever a row inside one
++            // would like: a wide row no longer pushes them all off its edge.
++            GeometryReader { g in
 +            ScrollView {
 +                VStack(alignment: .leading, spacing: 12) {
 +                    switch model.tab {
@@ -17754,6 +17814,7 @@ index 0000000..dcf9363
 +                        DockUsageSessionTab(row: row)
 +                        DockUsageTurnsCard(row: row)
 +                        DockUsageTodayCards(row: row)
++                        DockUsagePlanCard()
 +                    case .history:
 +                        DockUsageHistoryTab(row: row)
 +                        DockUsageMacTab()
@@ -17761,8 +17822,9 @@ index 0000000..dcf9363
 +                        DockUsageScriptsTab(row: row)
 +                    }
 +                }
++                .frame(width: max(0, g.size.width - 24), alignment: .leading)
 +                .padding(12)
-+                .frame(maxWidth: .infinity, alignment: .leading)
++            }
 +            }
 +        }
 +        .foregroundStyle(DockPalette.text)
@@ -18144,18 +18206,26 @@ index 0000000..dcf9363
 +                    }
 +                }
 +                .font(.system(size: 11).monospacedDigit())
-+                HStack(spacing: 12) {
++                HStack(spacing: 8) {
 +                    if turns.count > limit {
-+                        Button("More (\(min(Self.page, turns.count - limit)) of \(turns.count - limit) left)") {
++                        // A real button, so it reads as one.
++                        Button {
 +                            limit += Self.page
++                        } label: {
++                            Label("More: \(min(Self.page, turns.count - limit)) of \(turns.count - limit) left",
++                                  systemImage: "chevron.down")
 +                        }
++                        .buttonStyle(.borderedProminent).controlSize(.small)
 +                        Button("All \(turns.count)") { limit = turns.count }
++                            .buttonStyle(.bordered).controlSize(.small)
 +                    }
 +                    if limit > Self.page {
 +                        Button("Fewer") { limit = Self.page }
++                            .buttonStyle(.bordered).controlSize(.small)
 +                    }
 +                }
-+                .buttonStyle(.borderless).font(.system(size: 11))
++                .font(.system(size: 11))
++                .padding(.top, 2)
 +            }
 +        }
 +    }
@@ -18191,18 +18261,21 @@ index 0000000..dcf9363
 +            : rag?.row.map(Self.color)
 +        let contextColor = whole ?? rag.map { Self.color($0.context) } ?? DockPalette.text
 +        let cacheColor = whole ?? rag.map { Self.color($0.cache) } ?? DockPalette.text
-+        return HStack(spacing: 6) {
++        // Fixed columns come to 270 pt with their gaps, what the narrowest
++        // pane (320) leaves inside its card: wider pushed every card past
++        // the pane's right edge. Model takes what is left, or nothing.
++        return HStack(spacing: 4) {
 +            // Turn numbers reach five digits and times "12:45 PM": one line
-+            // each, wide enough for both.
-+            Text(head ? "Turn" : "\(t!.n)").frame(width: 46, alignment: .trailing)
-+            Text(head ? "Time" : t!.date.formatted(date: .omitted, time: .shortened)).frame(width: 60, alignment: .leading)
++            // each, scaled down a little if need be.
++            Text(head ? "Turn" : "\(t!.n)").frame(width: 38, alignment: .trailing)
++            Text(head ? "Time" : t!.date.formatted(date: .omitted, time: .shortened)).frame(width: 52, alignment: .leading)
 +            Text(head ? "Model" : DockUsage.modelName(t!.model)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-+            Text(head ? "Cost" : money(t!.cost)).frame(width: 50, alignment: .trailing)
-+            Text(head ? "Input" : tokens(t!.context)).foregroundStyle(contextColor).frame(width: 50, alignment: .trailing)
++            Text(head ? "Cost" : money(t!.cost)).frame(width: 44, alignment: .trailing)
++            Text(head ? "Input" : tokens(t!.context)).foregroundStyle(contextColor).frame(width: 40, alignment: .trailing)
 +            Text(head ? "+" : t!.delta > 0 ? "+" + tokens(t!.delta) : t!.compacted ? "cmp" : "")
 +                .foregroundStyle(whole ?? DockPalette.grey)
-+                .frame(width: 42, alignment: .trailing)
-+            Text(head ? "Cache" : "\(Int((hit * 100).rounded()))%").foregroundStyle(cacheColor).frame(width: 42, alignment: .trailing)
++                .frame(width: 36, alignment: .trailing)
++            Text(head ? "Cache" : "\(Int((hit * 100).rounded()))%").foregroundStyle(cacheColor).frame(width: 36, alignment: .trailing)
 +        }
 +        .lineLimit(1)
 +        .minimumScaleFactor(0.8)
@@ -18643,30 +18716,6 @@ index 0000000..dcf9363
 +            }
 +        }
 +        sessionsCard(m)
-+        UsageCard(title: "Plan and proxy") {
-+            if let l = model.license {
-+                labelled("License", l, DockPalette.teal)
-+            }
-+            if let b = model.burst.values.first ?? model.burst[""], model.burstURL != nil {
-+                labelled("Claude Burst", "\(b.version) · \(b.route.capitalized)", DockPalette.green)
-+                labelled("Through it today", "\(money(b.todayUSD)) · \(b.todayRequests) requests", DockPalette.text)
-+                let recent = b.alerts.filter { Date().timeIntervalSince($0.at) < 86400 }.suffix(4).reversed()
-+                ForEach(Array(recent.enumerated()), id: \.offset) { _, a in
-+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-+                        Circle().fill(a.severity == "error" ? UsageColor.red : a.severity == "ok" ? DockPalette.green : UsageColor.yellow)
-+                            .frame(width: 7, height: 7)
-+                        Text(a.title).font(.system(size: 11)).help(a.detail)
-+                        Spacer()
-+                        Text(a.at.formatted(date: .omitted, time: .shortened)).font(.system(size: 10)).foregroundStyle(DockPalette.grey)
-+                    }
-+                }
-+                if let url = model.burstURL {
-+                    Button("Open Burst's dashboard") { NSWorkspace.shared.open(url) }.font(.system(size: 11))
-+                }
-+            } else {
-+                labelled("Proxy", "Claude Burst is not running here", DockPalette.grey)
-+            }
-+        }
 +    }
 +
 +    private func sessionsCard(_ m: DockUsageModel.Mac) -> some View {
@@ -18690,6 +18739,40 @@ index 0000000..dcf9363
 +                        .frame(width: 60, height: 5)
 +                    }
 +                }
++            }
++        }
++    }
++}
++
++// MARK: Plan and proxy
++
++/// The plan, Claude Burst's route and its recent alerts: on This Session.
++private struct DockUsagePlanCard: View {
++    @ObservedObject private var model = DockUsageModel.shared
++
++    var body: some View {
++        UsageCard(title: "Plan and proxy") {
++            if let l = model.license {
++                labelled("License", l, DockPalette.teal)
++            }
++            if let b = model.burst.values.first ?? model.burst[""], model.burstURL != nil {
++                labelled("Claude Burst", "\(b.version) · \(b.route.capitalized)", DockPalette.green)
++                labelled("Through it today", "\(money(b.todayUSD)) · \(b.todayRequests) requests", DockPalette.text)
++                let recent = b.alerts.filter { Date().timeIntervalSince($0.at) < 86400 }.suffix(4).reversed()
++                ForEach(Array(recent.enumerated()), id: \.offset) { _, a in
++                    HStack(alignment: .firstTextBaseline, spacing: 6) {
++                        Circle().fill(a.severity == "error" ? UsageColor.red : a.severity == "ok" ? DockPalette.green : UsageColor.yellow)
++                            .frame(width: 7, height: 7)
++                        Text(a.title).font(.system(size: 11)).help(a.detail)
++                        Spacer()
++                        Text(a.at.formatted(date: .omitted, time: .shortened)).font(.system(size: 10)).foregroundStyle(DockPalette.grey)
++                    }
++                }
++                if let url = model.burstURL {
++                    Button("Open Burst's dashboard") { NSWorkspace.shared.open(url) }.font(.system(size: 11))
++                }
++            } else {
++                labelled("Proxy", "Claude Burst is not running here", DockPalette.grey)
 +            }
 +        }
 +    }

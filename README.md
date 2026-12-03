@@ -342,11 +342,13 @@ reports each session's status.
   context was sent again in full; a compaction row is blue), then today across every
   session: spend and where the day will end at a typical pace, what pauses
   cost, a typical day by hour, the 5-hour block and its burn rate, each
-  session's spend, and the costliest turns with why they cost.
+  session's spend, and the costliest turns with why they cost. More, All and
+  Fewer under the turns are buttons; drag the pane's edge by its grip to widen it.
   *Long Term*: spend by day over 7, 30 or 60 days against the same span
   before, the peak, this week and month, a pie by model with its total,
-  projects over 30 or 7 days with their total, and this Mac's memory, plan
-  and Claude Burst's state.
+  projects over 30 or 7 days with their total, and this Mac's memory.
+  *This Session* ends with the plan and Claude Burst's state (its route,
+  today's requests and its recent alerts).
   *Scripts*: every command a Claude session is running, by session, with how
   long it has run and its CPU and memory (everything it started counted, and
   its busiest process named), and Stop, which ends it and all it started
