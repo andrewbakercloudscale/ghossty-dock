@@ -199,6 +199,8 @@ reports each session's status.
   the header buttons keep their size.
 - **Busy rows step in**: a running session, or one waiting on a script, is
   indented 20 points (28 when selected), so the busy ones stand out down the list.
+  The selected row steps in 14 points when idle, so its raised card sits
+  inside the list instead of against the edge.
 - **"Shell still running" badge**: while a session is waiting on a shell
   command, script or background agent, a pulsing orange capsule at the top right
   of its terminal says so ("2 shells still running"). Clicks go through it.

@@ -6190,10 +6190,10 @@ index 0000000..b35bf4a
 +}
 diff --git a/macos/Sources/Features/Dock/DockImages.swift b/macos/Sources/Features/Dock/DockImages.swift
 new file mode 100644
-index 0000000..9c3425d
+index 0000000..e1adacd
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockImages.swift
-@@ -0,0 +1,560 @@
+@@ -0,0 +1,561 @@
 +import AppKit
 +import SwiftUI
 +
@@ -6713,7 +6713,6 @@ index 0000000..9c3425d
 +/// green border and a clipboard badge, until it's pasted or replaced.
 +private struct DockClipTile: View {
 +    let clip: DockImages.Clip
-+    @State private var lit = false
 +
 +    var body: some View {
 +        Button { NSWorkspace.shared.open(clip.file) } label: {
@@ -6727,14 +6726,17 @@ index 0000000..9c3425d
 +                .clipped()
 +                .clipShape(RoundedRectangle(cornerRadius: 5))
 +                .overlay(
-+                    RoundedRectangle(cornerRadius: 5)
-+                        .strokeBorder(DockPalette.alert, lineWidth: 2.5)
-+                        .opacity(lit ? 1 : 0.25)
-+                        // Only this border pulses. A repeatForever started
-+                        // with withAnimation also caught the strip's own
-+                        // open and close, so the chevron seemed to need
-+                        // several clicks.
-+                        .animation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true), value: lit)
++                    // The pulse is worked out from the clock, not animated:
++                    // a repeatForever on the border also animated its size
++                    // and place, so when the strip's layout changed (the
++                    // tile coming and going as you step through) the green
++                    // box swept back and forth across every image, for ever.
++                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { tl in
++                        let t = tl.date.timeIntervalSinceReferenceDate
++                        RoundedRectangle(cornerRadius: 5)
++                            .strokeBorder(DockPalette.alert, lineWidth: 2.5)
++                            .opacity(0.25 + 0.75 * (0.5 + 0.5 * sin(t * .pi / 0.6)))
++                    }
 +                )
 +                .overlay(alignment: .topTrailing) {
 +                    Image(systemName: "doc.on.clipboard.fill")
@@ -6751,7 +6753,6 @@ index 0000000..9c3425d
 +            Button("Open") { NSWorkspace.shared.open(clip.file) }
 +            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([clip.file]) }
 +        }
-+        .onAppear { lit = true }
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockLayerAnimation.swift b/macos/Sources/Features/Dock/DockLayerAnimation.swift
@@ -13238,10 +13239,10 @@ index 0000000..1fb8226
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..9d75d8a
+index 0000000..61a205b
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,1836 @@
+@@ -0,0 +1,1838 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -13465,11 +13466,13 @@ index 0000000..9d75d8a
 +    /// A child terminal sits 14pt in under its session. A row that is
 +    /// working or waiting on a script steps in 20pt so it stands out down
 +    /// the list; selected, it goes 28pt, since the selected
-+    /// row's raise (a little larger) otherwise eats the nudge. A child
++    /// row's raise (a little larger) otherwise eats the nudge. The
++    /// selected row steps in 14pt when idle too: raised with no nudge, it
++    /// grew out past the others' left edge, against the sidebar's. A child
 +    /// moves with its session.
 +    static func indent(_ row: DockSessions.Row) -> CGFloat {
 +        let busy = row.status == .running || row.scripting
-+        let nudge: CGFloat = busy ? (row.selected ? 28 : 20) : 0
++        let nudge: CGFloat = busy ? (row.selected ? 28 : 20) : (row.selected ? 14 : 0)
 +        return (row.parent != nil ? 14 : 0) + nudge
 +    }
 +
