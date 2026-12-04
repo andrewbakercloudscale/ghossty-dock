@@ -21,6 +21,13 @@ if [ -z "${GHOSTTY_APP:-}" ] && [ -d "$DOCK_APP" ] && [ ! -e "$STATE_DIR/disable
 fi
 GHOSTTY_APP="${GHOSTTY_APP:-/Applications/Ghostty.app}"
 APP_REF="${APP_REF:-application \"Ghostty\"}"
+# While restart-dock.sh reopens the tabs (its marker is fresh) the app stays
+# in the background: no activate per tab, and a launch that doesn't take the
+# front. The restart brings it forward once, when everything is back.
+QUIET_SED=""
+if [ "${GHOSTTY_DOCK_QUIET:-}" = 1 ] || [ -n "$(find "$STATE_DIR/restarting.tsv" -mmin -10 2>/dev/null)" ]; then
+    QUIET_SED='; /^[[:space:]]*activate$/d'
+fi
 
 function usage() {
     cat <<EOM
@@ -230,7 +237,7 @@ function open_batch() {
 # Prints "<tab id> <terminal id>" for each (dock id, command, folder) of
 # its arguments, or "-" for one it could not open.
 function open_tabs() {
-    sed "s/tell application \"Ghostty\"/tell $APP_REF/" <<'APPLESCRIPT' | osa_bounded "$BATCH_TIMEOUT" - "$@" 2>/dev/null
+    sed "s/tell application \"Ghostty\"/tell $APP_REF/$QUIET_SED" <<'APPLESCRIPT' | osa_bounded "$BATCH_TIMEOUT" - "$@" 2>/dev/null
 on run argv
     set out to {}
     tell application "Ghostty"
@@ -277,7 +284,9 @@ function ensure_ghostty_running() {
     if ghostty_running; then
         return 0
     fi
-    open -a "$GHOSTTY_APP" --args --window-save-state=never --initial-window=false --quit-after-last-window-closed=true || return 1
+    local background=()
+    [ -n "$QUIET_SED" ] && background=(-g)
+    open "${background[@]}" -a "$GHOSTTY_APP" --args --window-save-state=never --initial-window=false --quit-after-last-window-closed=true || return 1
     local i
     for ((i = 0; i < 40; i++)); do
         if ghostty_running && osa_bounded 5 -e "tell $APP_REF to count windows" >/dev/null 2>&1; then
@@ -300,7 +309,7 @@ function open_tab() {
     local folder="$3"
     local window="$4"
     # Ghostty Dock understands Ghostty's dictionary; only the target differs.
-    sed "s/tell application \"Ghostty\"/tell $APP_REF/" <<'APPLESCRIPT' | osa_bounded "$TAB_TIMEOUT" - "$dock_id" "$command" "$folder" "$window" 2>&1
+    sed "s/tell application \"Ghostty\"/tell $APP_REF/$QUIET_SED" <<'APPLESCRIPT' | osa_bounded "$TAB_TIMEOUT" - "$dock_id" "$command" "$folder" "$window" 2>&1
 on run argv
     set dockId to item 1 of argv
     set cmd to item 2 of argv
@@ -334,7 +343,7 @@ function split_terminal() {
     local folder="$3"
     local target="$4"
     local direction="$5"
-    sed "s/tell application \"Ghostty\"/tell $APP_REF/; s/direction right/direction $direction/" <<'APPLESCRIPT' | osa_bounded "$TAB_TIMEOUT" - "$dock_id" "$command" "$folder" "$target" 2>&1
+    sed "s/tell application \"Ghostty\"/tell $APP_REF/; s/direction right/direction $direction/$QUIET_SED" <<'APPLESCRIPT' | osa_bounded "$TAB_TIMEOUT" - "$dock_id" "$command" "$folder" "$target" 2>&1
 on run argv
     set dockId to item 1 of argv
     set cmd to item 2 of argv

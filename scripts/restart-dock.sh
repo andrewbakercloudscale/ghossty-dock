@@ -61,6 +61,8 @@ APP_BIN="$HOME/Applications/Ghostty Dock.app/Contents/MacOS/Ghostty Dock"
 # What the program was called before 1.0.321: a restart into the renamed
 # build finds the app still running under the old name.
 APP_BIN_OLD="$HOME/Applications/Ghostty Dock.app/Contents/MacOS/ghostty"
+DOCK_APP="$HOME/Applications/Ghostty Dock.app"
+DOCK_ID="consulting.cloudscale.ghosttydock"
 HOLD="${GHOSTTY_DOCK_HOLD_BIN:-$HOME/Applications/Ghostty Dock.app/Contents/MacOS/ghostty-dock-hold}"
 QUIET_SECS=10
 GIVE_UP_SECS=$((4 * 3600))
@@ -880,6 +882,11 @@ function record_missing() {
     mv "$MISSING.tmp" "$MISSING"
 }
 
+# The bundle id of the app in front (lsappinfo needs no permission).
+function front_app() {
+    lsappinfo info -only bundleid "$(lsappinfo front)" 2>/dev/null | sed -n 's/.*="\(.*\)"/\1/p'
+}
+
 function restart() {
     local now="$1"
     local dry="$2"
@@ -935,6 +942,8 @@ function restart() {
     # back the sessions as they exit, for the new app to reopen twice.
     pkill -f "$SCRIPT_NAME --save" 2>/dev/null
     log "quitting Ghostty Dock ($pid)"
+    local front_before front_after_quit
+    front_before=$(front_app)
     status quitting
     # The holders keep their tabs' programs running rather than hang them up.
     mkdir -p "$STATE_DIR/hold" && echo "$pid" >"$STATE_DIR/hold/quitting"
@@ -953,6 +962,7 @@ function restart() {
     # These are resumed below; the new app must not reopen them too.
     rm -f "$SAVED"
     sleep 1
+    front_after_quit=$(front_app)
     if $fresh; then
         local hp
         for hp in $(holder_pids); do
@@ -981,6 +991,11 @@ function restart() {
         "$OPENER" --shell "$dir" >>"$LOG" 2>&1 || log "$(basename "$dir"): opening the shell failed"
     done <<<"$shells"
     rm -f "$RESTARTING" "$LAYOUT_KEPT"
+    # Forward once, now every tab is back, and only if the user was in the
+    # Dock and hasn't moved to another app while it reloaded.
+    if [ "$front_before" = "$DOCK_ID" ] && [ "$(front_app)" = "$front_after_quit" ]; then
+        open -a "$DOCK_APP" 2>/dev/null
+    fi
     $fresh && rm -f "$fresh_mark"
     $CLEAN && rm -f "$HANDOVERS"
     log "done"
