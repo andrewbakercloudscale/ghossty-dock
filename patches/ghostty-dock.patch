@@ -7602,10 +7602,10 @@ index 0000000..bc033d2
 +}
 diff --git a/macos/Sources/Features/Dock/DockOrdering.swift b/macos/Sources/Features/Dock/DockOrdering.swift
 new file mode 100644
-index 0000000..3b10b65
+index 0000000..b8722d9
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockOrdering.swift
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,242 @@
 +import Foundation
 +
 +/// What a tab is doing. Raw values are the urgency order: needs you first.
@@ -7634,6 +7634,9 @@ index 0000000..3b10b65
 +    case blue, indigo, purple, magenta, pink, brown, slate
 +    // Electric: the third row, at full brightness.
 +    case blaze, volt, neon, aqua, electric, fuchsia, flamingo
++    // Super high contrast: the fourth row, pure white, black and primaries
++    // and two deep ones, each far from every other colour.
++    case snow, ink, signal, beacon, cobalt, forest, oxblood
 +    // No longer offered, as each was too like one above; rows given one
 +    // keep it.
 +    case scarlet, coral, amber, gold, emerald, cyan, ultra, violet, rose
@@ -7643,6 +7646,7 @@ index 0000000..3b10b65
 +        .red, .orange, .yellow, .lime, .green, .teal, .sky,
 +        .blue, .indigo, .purple, .magenta, .pink, .brown, .slate,
 +        .blaze, .volt, .neon, .aqua, .electric, .fuchsia, .flamingo,
++        .snow, .ink, .signal, .beacon, .cobalt, .forest, .oxblood,
 +    ]
 +
 +    var label: String { rawValue.capitalized }
@@ -7680,6 +7684,13 @@ index 0000000..3b10b65
 +        case .ultra: return 0x6a2bff
 +        case .fuchsia: return 0xff00e1
 +        case .flamingo: return 0xff2e93
++        case .snow: return 0xffffff
++        case .ink: return 0x000000
++        case .signal: return 0xff0000
++        case .beacon: return 0xffff00
++        case .cobalt: return 0x0000ff
++        case .forest: return 0x00602a
++        case .oxblood: return 0x6e0018
 +        }
 +    }
 +}
@@ -12476,7 +12487,7 @@ index 0000000..511d05e
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 0000000..9fa5d08
+index 0000000..c7bcff9
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
 @@ -0,0 +1,578 @@
@@ -12705,7 +12716,7 @@ index 0000000..9fa5d08
 +                    ForEach(DockSettings.ColourStrength.allCases, id: \.self) { Text($0.label).tag($0) }
 +                }
 +                .pickerStyle(.segmented)
-+                Text("How strongly a colour you give a session shows. Subtle is a pale wash; Vivid is about half the colour; Electric fills its row with the full colour (its text turns dark or light to read) and tints its terminal much more. Pick a colour from the 🎨 button, or right-click a row → Colourise; the third row of colours is the electric ones.")
++                Text("How strongly a colour you give a session shows. Subtle is a pale wash; Vivid is about half the colour; Electric fills its row with the full colour (its text turns dark or light to read) and tints its terminal much more. Pick a colour from the 🎨 button, or right-click a row → Colourise; the third row of colours is the electric ones, and the fourth the super high contrast ones (white, black, pure red, yellow and blue, deep green and oxblood).")
 +                    .font(.callout)
 +            }
 +            Section("Selected row border") {
@@ -13256,10 +13267,10 @@ index 0000000..1fb8226
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..61a205b
+index 0000000..7bc4801
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,1838 @@
+@@ -0,0 +1,1846 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -13810,12 +13821,18 @@ index 0000000..61a205b
 +    @State private var hoverHatch: DockHatch?
 +    @State private var hoveringHatch = false
 +
++    /// The tick on the chosen swatch: dark on a bright one, so it shows on white and yellow.
++    static func tick(_ tag: DockTag) -> Color {
++        let r = Double((tag.hex >> 16) & 0xff), g = Double((tag.hex >> 8) & 0xff), b = Double(tag.hex & 0xff)
++        return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.55 ? Color(hex: 0x141414) : .white
++    }
++
 +    var body: some View {
 +        VStack(alignment: .leading, spacing: 10) {
 +            Text("Colour for \(row.name)").font(.system(size: 12, weight: .semibold))
 +                .foregroundStyle(DockPalette.text).lineLimit(1)
 +            LazyVGrid(columns: Array(repeating: GridItem(.fixed(26), spacing: 8), count: 7), spacing: 8) {
-+                // Only the offered colours, three full rows: a row's colour no
++                // Only the offered colours, four full rows: a row's colour no
 +                // longer offered shows beside its name below, not on a row of its own.
 +                ForEach(DockTag.offered, id: \.self) { tag in
 +                    Button {
@@ -13824,9 +13841,11 @@ index 0000000..61a205b
 +                    } label: {
 +                        Circle().fill(DockPalette.color(tag))
 +                            .frame(width: 24, height: 24)
++                            // A hairline so white and black show on either theme.
++                            .overlay(Circle().strokeBorder(DockPalette.grey.opacity(0.5), lineWidth: 0.5))
 +                            .overlay(Circle().strokeBorder(DockPalette.text, lineWidth: row.tag == tag ? 2.5 : 0))
 +                            .overlay(row.tag == tag ? Image(systemName: "checkmark")
-+                                .font(.system(size: 10, weight: .heavy)).foregroundStyle(.white) : nil)
++                                .font(.system(size: 10, weight: .heavy)).foregroundStyle(Self.tick(tag)) : nil)
 +                            .scaleEffect(hover == tag ? 1.15 : 1)
 +                    }
 +                    .buttonStyle(.plain)
@@ -14266,7 +14285,7 @@ index 0000000..61a205b
 +                .disabled(model.visibleRows.last?.key == row.key)
 +            Menu {
 +                ForEach(DockTag.offered + (row.tag.map { DockTag.offered.contains($0) ? [] : [$0] } ?? []), id: \.self) { tag in
-+                    if tag == .blue || tag == .blaze || !DockTag.offered.contains(tag) { Divider() }
++                    if tag == .blue || tag == .blaze || tag == .snow || !DockTag.offered.contains(tag) { Divider() }
 +                    Button { model.setTag(row, tag) } label: {
 +                        Image(nsImage: Self.swatch(tag))
 +                        Text(row.tag == tag ? "\(tag.label) ✓" : tag.label)
