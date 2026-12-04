@@ -6168,10 +6168,10 @@ index 0000000..b35bf4a
 +}
 diff --git a/macos/Sources/Features/Dock/DockImages.swift b/macos/Sources/Features/Dock/DockImages.swift
 new file mode 100644
-index 0000000..e914442
+index 0000000..d523360
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockImages.swift
-@@ -0,0 +1,606 @@
+@@ -0,0 +1,653 @@
 +import AppKit
 +import SwiftUI
 +
@@ -6418,7 +6418,7 @@ index 0000000..e914442
 +}
 +
 +/// A strip of the selected session's pasted images at the foot of the
-+/// sidebar: the terminal shows only "[Image #N]". Click one to open it.
++/// sidebar: the terminal shows only "[Image #N]". Double-click one to open it.
 +struct DockImageStrip: View {
 +    @ObservedObject private var model = DockSessions.shared
 +    @ObservedObject private var store = DockImages.shared
@@ -6538,11 +6538,12 @@ index 0000000..e914442
 +        .frame(maxWidth: .infinity)
 +        .contentShape(Rectangle())
 +        .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } }
-+        .help("Images pasted into this session, newest first. Swipe with two fingers over them to step back and forward; click one to open it")
++        .help("Images pasted into this session, newest first. Swipe with two fingers over them to step back and forward; double-click one to open it")
 +    }
 +
 +    private func tile(_ p: DockImages.Pasted) -> some View {
-+        Button { NSWorkspace.shared.open(p.file) } label: {
++        // Double-click opens it, so a stray click on the way past does not.
++        Group {
 +            Image(nsImage: p.thumb ?? thumbs.images[p.id] ?? NSImage())
 +                .resizable()
 +                // The whole image, not a crop of its middle: a wide
@@ -6564,7 +6565,8 @@ index 0000000..e914442
 +                    }
 +                }
 +        }
-+        .buttonStyle(.plain)
++        .contentShape(Rectangle())
++        .onTapGesture(count: 2) { DockImageViewer.show(p.file) }
 +        .help(DockImages.tip(p))
 +        .contextMenu { DockImages.menu(p) }
 +        .onAppear { if p.thumb == nil { thumbs.load(p) } }
@@ -6633,7 +6635,8 @@ index 0000000..e914442
 +    }
 +
 +    @ViewBuilder static func menu(_ p: Pasted) -> some View {
-+        Button("Open") { NSWorkspace.shared.open(p.file) }
++        Button("Open") { DockImageViewer.show(p.file) }
++        Button("Open in Preview") { NSWorkspace.shared.open(p.file) }
 +        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([p.file]) }
 +        Button("Copy Image") {
 +            if let img = NSImage(contentsOf: p.file) {
@@ -6664,16 +6667,17 @@ index 0000000..e914442
 +                    .padding(.horizontal, 6).padding(.vertical, 1)
 +                    .background(Capsule().fill(DockPalette.mauve.opacity(0.15)))
 +                Spacer()
-+                Text("Newest first. Click one to open it").font(.caption).foregroundStyle(.secondary)
++                Text("Newest first. Double-click one to open it").font(.caption).foregroundStyle(.secondary)
 +            }
 +            ScrollView {
 +                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], spacing: 8) {
 +                    ForEach(all) { p in
-+                        Button {
-+                            NSWorkspace.shared.open(p.file)
++                        cell(p)
++                        .contentShape(Rectangle())
++                        .onTapGesture(count: 2) {
++                            DockImageViewer.show(p.file)
 +                            done()
-+                        } label: { cell(p) }
-+                        .buttonStyle(.plain)
++                        }
 +                        .help(DockImages.tip(p))
 +                        .contextMenu { DockImages.menu(p) }
 +                    }
@@ -6738,7 +6742,7 @@ index 0000000..e914442
 +    let clip: DockImages.Clip
 +
 +    var body: some View {
-+        Button { NSWorkspace.shared.open(clip.file) } label: {
++        Group {
 +            Image(nsImage: clip.thumb)
 +                .resizable()
 +                // The whole image, not a crop of its middle: a wide
@@ -6770,12 +6774,55 @@ index 0000000..e914442
 +                        .padding(3)
 +                }
 +        }
-+        .buttonStyle(.plain)
++        .contentShape(Rectangle())
++        .onTapGesture(count: 2) { DockImageViewer.show(clip.file) }
 +        .help("On your clipboard, not pasted yet. Press ⌘V in a session to paste it")
 +        .contextMenu {
-+            Button("Open") { NSWorkspace.shared.open(clip.file) }
++            Button("Open") { DockImageViewer.show(clip.file) }
++            Button("Open in Preview") { NSWorkspace.shared.open(clip.file) }
 +            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([clip.file]) }
 +        }
++    }
++}
++
++/// An image in Ghostty Dock's own window, not Preview: as large as it is,
++/// up to most of the screen. One window, reused; Esc closes it.
++enum DockImageViewer {
++    private static var window: NSWindow?
++
++    static func show(_ file: URL) {
++        guard let image = NSImage(contentsOf: file) else {
++            NSWorkspace.shared.open(file)
++            return
++        }
++        let w = window ?? {
++            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
++                             styleMask: [.titled, .closable, .miniaturizable, .resizable],
++                             backing: .buffered, defer: false)
++            w.isReleasedWhenClosed = false
++            DockEscape.closes(w)
++            window = w
++            return w
++        }()
++        let view = NSImageView(image: image)
++        view.imageScaling = .scaleProportionallyUpOrDown
++        view.imageFrameStyle = .none
++        w.contentView = view
++        w.title = file.lastPathComponent
++        let screen = NSApp.keyWindow?.screen ?? NSScreen.main
++        let room = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
++        // Its size in points on this screen: a Retina screenshot at its pixels
++        // halved, not doubled.
++        var size = image.size
++        if let rep = image.representations.first, rep.pixelsWide > 0, rep.pixelsHigh > 0 {
++            let scale = screen?.backingScaleFactor ?? 2
++            size = NSSize(width: CGFloat(rep.pixelsWide) / scale, height: CGFloat(rep.pixelsHigh) / scale)
++        }
++        let k = min(1, room.width * 0.85 / max(size.width, 1), room.height * 0.85 / max(size.height, 1))
++        w.setContentSize(NSSize(width: max(240, size.width * k), height: max(160, size.height * k)))
++        w.center()
++        NSApp.activate(ignoringOtherApps: true)
++        w.makeKeyAndOrderFront(nil)
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockLayerAnimation.swift b/macos/Sources/Features/Dock/DockLayerAnimation.swift
