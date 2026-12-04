@@ -17583,10 +17583,10 @@ index 0000000..97f27ea
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..64d7e81
+index 0000000..90214f6
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1330 @@
+@@ -0,0 +1,1331 @@
 +import Charts
 +import SwiftUI
 +
@@ -18844,7 +18844,7 @@ index 0000000..64d7e81
 +            return name(a) < name(b)
 +        }
 +        UsageCard(title: "Scripts", trailing: list.isEmpty ? "" :
-+                    "\(list.count) running · \(cpu(list.reduce(0) { $0 + $1.cpu })) · \(bytes(list.reduce(0) { $0 + $1.rss }))") {
++                    "\(list.count) \(list.count == 1 ? "command" : "commands") · \(cpu(list.reduce(0) { $0 + $1.cpu })) · \(bytes(list.reduce(0) { $0 + $1.rss }))") {
 +            if list.isEmpty {
 +                Text("No Claude session is running a command.")
 +                    .font(.system(size: 11)).foregroundStyle(DockPalette.grey)
@@ -18863,7 +18863,8 @@ index 0000000..64d7e81
 +                    .textCase(.uppercase).padding(.top, first ? 0 : 4)
 +            }
 +            UsageCard(title: name(owner),
-+                      trailing: "\(procs.count) · \(cpu(procs.reduce(0) { $0 + $1.cpu })) · \(bytes(procs.reduce(0) { $0 + $1.rss }))") {
++                      // One command's figures are on its own line; only a total of several here.
++                      trailing: procs.count < 2 ? "" : "\(procs.count) commands · \(cpu(procs.reduce(0) { $0 + $1.cpu })) · \(bytes(procs.reduce(0) { $0 + $1.rss }))") {
 +                if let r, r.scripting {
 +                    Text("Its turn is over; these were left running.")
 +                        .font(.system(size: 10.5)).foregroundStyle(DockPalette.peach)
