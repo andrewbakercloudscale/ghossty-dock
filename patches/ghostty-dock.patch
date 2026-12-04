@@ -17583,10 +17583,10 @@ index 0000000..97f27ea
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..90214f6
+index 0000000..ec6925d
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1331 @@
+@@ -0,0 +1,1341 @@
 +import Charts
 +import SwiftUI
 +
@@ -18843,13 +18843,23 @@ index 0000000..90214f6
 +            if newest[a] != newest[b] { return newest[a]! < newest[b]! }
 +            return name(a) < name(b)
 +        }
-+        UsageCard(title: "Scripts", trailing: list.isEmpty ? "" :
-+                    "\(list.count) \(list.count == 1 ? "command" : "commands") · \(cpu(list.reduce(0) { $0 + $1.cpu })) · \(bytes(list.reduce(0) { $0 + $1.rss }))") {
++        // A summary of every session's commands, as big figures, before the
++        // cards for each session.
++        UsageCard(title: "All sessions", trailing: list.isEmpty ? "" : "Summary") {
 +            if list.isEmpty {
 +                Text("No Claude session is running a command.")
 +                    .font(.system(size: 11)).foregroundStyle(DockPalette.grey)
 +            } else {
-+                Text("CPU is of one core; a command counts everything it started.")
++                let total = list.reduce(0) { $0 + $1.cpu }
++                HStack {
++                    UsageStat(label: list.count == 1 ? "command running" : "commands running",
++                              value: "\(list.count)", color: DockPalette.green)
++                    UsageStat(label: owners.count == 1 ? "session" : "sessions", value: "\(owners.count)")
++                    UsageStat(label: "CPU, of one core", value: String(format: "%.0f%%", total),
++                              color: total >= 80 ? UsageColor.red : total >= 25 ? UsageColor.yellow : DockPalette.text)
++                    UsageStat(label: "memory", value: bytes(list.reduce(0) { $0 + $1.rss }))
++                }
++                Text("A command counts everything it started.")
 +                    .font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
 +            }
 +        }
