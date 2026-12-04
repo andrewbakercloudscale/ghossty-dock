@@ -335,9 +335,9 @@ reports each session's status.
   - *This Session*: what it has spent (agents too), its $/hour and turns.
     **Context** shows the size once, large, with the share of the window in
     brackets (`97k (10%)`), coloured like a traffic light with a label:
-    green **Healthy**, amber **Getting full** (70% of the way to compaction)
-    or **Expensive** (40% of the window), red **Compacting soon** (90%) or
-    **Wasteful** (70% of the window); "55% of compaction" beside it. Under
+    green **Healthy**, amber **Near auto compaction** (70% of the way to compaction)
+    or **Expensive** (40% of the window), red **Auto compaction soon** (90%) or
+    **Wasteful** (70% of the window); "79% of the way to auto compaction" under it. Under
     it, the context by part against the window, with where it gets
     expensive, wasteful and compacts. Then **Turns**, newest first (20, then
     More, All and Fewer), coloured as in the old panel (context: green,

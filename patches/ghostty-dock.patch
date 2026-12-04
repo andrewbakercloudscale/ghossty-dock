@@ -17583,10 +17583,10 @@ index 0000000..97f27ea
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..ec6925d
+index 0000000..a874b96
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1341 @@
+@@ -0,0 +1,1346 @@
 +import Charts
 +import SwiftUI
 +
@@ -17925,10 +17925,10 @@ index 0000000..ec6925d
 +        let share = window > 0 ? Double(context) / Double(window) : 0
 +        let toLimit = limit > 0 ? Double(context) / Double(limit) : 0
 +        if share >= DockUsage.wastefulShare || toLimit >= 0.9 {
-+            return (UsageColor.red, toLimit >= 0.9 ? "Compacting soon" : "Wasteful")
++            return (UsageColor.red, toLimit >= 0.9 ? "Auto compaction soon" : "Wasteful")
 +        }
 +        if share >= DockUsage.expensiveShare || toLimit >= 0.7 {
-+            return (UsageColor.yellow, toLimit >= 0.7 ? "Getting full" : "Expensive")
++            return (UsageColor.yellow, toLimit >= 0.7 ? "Near auto compaction" : "Expensive")
 +        }
 +        return (DockPalette.green, "Healthy")
 +    }
@@ -17944,21 +17944,26 @@ index 0000000..ec6925d
 +        let toLimit = limit > 0 ? Double(context) / Double(limit) : pct
 +        return UsageCard(title: "Context", trailing: "\(tokens(window)) window") {  // the size and % are in the headline
 +            // The figure that matters, big and in its RAG colour.
-+            HStack(alignment: .firstTextBaseline, spacing: 8) {
++            // The size and its share of the window on one line, then the
++            // label and how far it is to auto compaction.
++            VStack(alignment: .leading, spacing: 4) {
 +                (Text(tokens(context)).font(.system(size: 26, weight: .bold).monospacedDigit())
 +                 + Text(" (\(Int((pct * 100).rounded()))%)").font(.system(size: 15, weight: .semibold).monospacedDigit()))
 +                    .foregroundStyle(rag.color)
++                    .lineLimit(1).fixedSize()
 +                    .help("\(tokens(context)) of the \(tokens(window)) window")
-+                Text(rag.label)
-+                    .font(.system(size: 11, weight: .semibold))
-+                    .foregroundStyle(rag.color)
-+                    .padding(.horizontal, 7).padding(.vertical, 2)
-+                    .background(Capsule().fill(rag.color.opacity(0.15)))
-+                Spacer()
-+                VStack(alignment: .trailing, spacing: 1) {
++                HStack(spacing: 8) {
++                    Text(rag.label)
++                        .font(.system(size: 11, weight: .semibold))
++                        .foregroundStyle(rag.color)
++                        .padding(.horizontal, 7).padding(.vertical, 2)
++                        .background(Capsule().fill(rag.color.opacity(0.15)))
++                        .lineLimit(1).fixedSize()
++                    Spacer(minLength: 0)
 +                    if limit > 0 {
-+                        Text("\(Int((toLimit * 100).rounded()))% of compaction")
++                        Text("\(Int((toLimit * 100).rounded()))% of the way to auto compaction")
 +                            .font(.system(size: 11, weight: .medium)).foregroundStyle(rag.color)
++                            .lineLimit(1).minimumScaleFactor(0.8)
 +                    }
 +                }
 +            }
@@ -18293,7 +18298,7 @@ index 0000000..ec6925d
 +            // Turn numbers reach five digits and times "12:45 PM": one line
 +            // each, scaled down a little if need be.
 +            Text(head ? "Turn" : "\(t!.n)").frame(width: 38, alignment: .trailing)
-+            Text(head ? "Time" : t!.date.formatted(date: .omitted, time: .shortened)).frame(width: 52, alignment: .leading)
++            Text(head ? "Time" : t!.date.formatted(date: .omitted, time: .shortened)).minimumScaleFactor(0.7).frame(width: 40, alignment: .leading)
 +            Text(head ? "Model" : DockUsage.modelName(t!.model)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
 +            Text(head ? "Cost" : money(t!.cost)).frame(width: 44, alignment: .trailing)
 +            Text(head ? "Input" : tokens(t!.context)).foregroundStyle(contextColor).frame(width: 40, alignment: .trailing)
