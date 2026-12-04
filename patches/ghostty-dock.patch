@@ -2311,10 +2311,10 @@ index 0000000..8d28cfe
 +}
 diff --git a/macos/Sources/Features/Dock/DockAgentsView.swift b/macos/Sources/Features/Dock/DockAgentsView.swift
 new file mode 100644
-index 0000000..a0d0e4c
+index 0000000..02bda7e
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockAgentsView.swift
-@@ -0,0 +1,781 @@
+@@ -0,0 +1,788 @@
 +import AppKit
 +import SwiftUI
 +
@@ -2634,12 +2634,18 @@ index 0000000..a0d0e4c
 +    private var tiles: some View {
 +        let v = sessions.velocity
 +        let agents = model.agents
-+        let live = agents.filter { $0.live(now: model.now) }.count
++        // Background runs (claude -p with no tab) count too: they are today's,
++        // so they belong in today's and all-time figures alike.
++        let runs = model.background.flatMap(\.runs)
++        let live = agents.filter { $0.live(now: model.now) }.count + runs.map(\.live).reduce(0, +)
 +        let waiting = sessions.rows.filter { $0.status == .waiting }
++        let dollars = agents.map(\.dollars).reduce(0, +) + runs.map(\.dollars).reduce(0, +)
++        let liveDollars = agents.filter { $0.live(now: model.now) }.map(\.dollars).reduce(0, +)
++            + runs.filter { $0.live > 0 }.map(\.dollars).reduce(0, +)
 +        let agentSub = model.scope == .live
-+            ? (live == 0 ? "None at work" : DockCost.format(agents.map(\.dollars).reduce(0, +)) + " so far")
-+            : "\(agents.count) \(model.scope == .today ? "today" : "in all") · "
-+                + DockCost.format(agents.map(\.dollars).reduce(0, +))
++            ? (live == 0 ? "None at work" : DockCost.format(liveDollars) + " so far")
++            : "\(agents.count + runs.map(\.agents).reduce(0, +)) \(model.scope == .today ? "today" : "in all") · "
++                + DockCost.format(dollars)
 +        return HStack(spacing: 12) {
 +            DockAgentTile(symbol: "flame.fill", title: "Spending now", tint: DockPalette.peach,
 +                          value: DockCost.format(v.nowPerHour) + "/hr",
@@ -2652,7 +2658,8 @@ index 0000000..a0d0e4c
 +                          help: "Spent since midnight by the sessions open in the Dock, agents included")
 +            DockAgentTile(symbol: "person.2.fill", title: "Agents running", tint: DockPalette.green,
 +                          value: "\(live)", detail: agentSub,
-+                          help: "Subagents of the open sessions working right now")
++                          help: "Subagents working right now, in the open sessions and in background runs; "
++                              + "the cost includes the background runs")
 +            DockAgentTile(symbol: "questionmark.bubble.fill", title: "Needs you",
 +                          tint: waiting.isEmpty ? DockPalette.grey : DockPalette.peach,
 +                          value: "\(waiting.count)",
@@ -17722,10 +17729,10 @@ index 0000000..97f27ea
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..024e093
+index 0000000..8303f95
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1346 @@
+@@ -0,0 +1,1390 @@
 +import Charts
 +import SwiftUI
 +
@@ -17878,7 +17885,7 @@ index 0000000..024e093
 +        case "System tools": return DockPalette.teal
 +        case "MCP tools": return DockPalette.mauve
 +        case "Messages": return DockPalette.blue
-+        case "System prompt", "System prompt and tools": return DockPalette.grey
++        case "System prompt", "System prompt and tools", "Other": return DockPalette.grey
 +        default: return DockPalette.peach
 +        }
 +    }
@@ -18072,13 +18079,24 @@ index 0000000..024e093
 +        return (DockPalette.green, "Healthy")
 +    }
 +
++    /// Parts under 5% of the context (two or more of them) folded into one
++    /// "Other", so the legend lists what matters: a 1k system prompt and 4k
++    /// of tools beside 99k of tool results was noise.
++    static func grouped(_ parts: [DockUsage.Burst.Part]) -> [DockUsage.Burst.Part] {
++        let total = parts.map(\.tokens).reduce(0, +)
++        let small = parts.filter { Double($0.tokens) < Double(total) * 0.05 }
++        guard small.count >= 2 else { return parts }
++        return parts.filter { Double($0.tokens) >= Double(total) * 0.05 }
++            + [.init(name: "Other", tokens: small.map(\.tokens).reduce(0, +))]
++    }
++
 +    private func contextCard(context: Int, window: Int, limit: Int, burst: DockUsage.Burst?,
 +                             estimate: [DockUsage.Burst.Part]?, guess: Bool) -> some View {
 +        let pct = window > 0 ? Double(context) / Double(window) : 0
 +        let expensive = Int(Double(window) * DockUsage.expensiveShare)
 +        let wasteful = Int(Double(window) * DockUsage.wastefulShare)
 +        let level = UsageColor.level(context, window: window)
-+        let parts = (burst?.parts ?? estimate ?? []).filter { $0.tokens > 0 }.sorted { $0.tokens > $1.tokens }
++        let parts = Self.grouped((burst?.parts ?? estimate ?? []).filter { $0.tokens > 0 }.sorted { $0.tokens > $1.tokens })
 +        let rag = Self.contextRAG(context: context, window: window, limit: limit)
 +        let toLimit = limit > 0 ? Double(context) / Double(limit) : pct
 +        return UsageCard(title: "Context", trailing: "\(tokens(window)) window") {  // the size and % are in the headline
@@ -18327,14 +18345,47 @@ index 0000000..024e093
 +private struct FlowRow: View {
 +    let items: [(String, Color)]
 +
++    // Inline and wrapping, each key as wide as its words: the two-column grid
++    // left a gap down the middle and a lone item on a row of its own.
 +    var body: some View {
-+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), alignment: .leading)], alignment: .leading, spacing: 4) {
++        DockFlow(spacing: 12, lineSpacing: 4) {
 +            ForEach(items.indices, id: \.self) { i in
 +                HStack(spacing: 5) {
 +                    RoundedRectangle(cornerRadius: 2).fill(items[i].1).frame(width: 9, height: 9)
 +                    Text(items[i].0).font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
++                        .lineLimit(1).fixedSize()
 +                }
 +            }
++        }
++    }
++}
++
++/// Lays its views out left to right, wrapping to a new line when full.
++private struct DockFlow: Layout {
++    var spacing: CGFloat
++    var lineSpacing: CGFloat
++
++    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
++        let width = proposal.width ?? .infinity
++        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
++        for v in subviews {
++            let s = v.sizeThatFits(.unspecified)
++            if x > 0, x + s.width > width { y += line + lineSpacing; x = 0; line = 0 }
++            x += s.width + spacing
++            line = max(line, s.height)
++            widest = max(widest, x - spacing)
++        }
++        return CGSize(width: proposal.width ?? widest, height: y + line)
++    }
++
++    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
++        var x = bounds.minX, y = bounds.minY, line: CGFloat = 0
++        for v in subviews {
++            let s = v.sizeThatFits(.unspecified)
++            if x > bounds.minX, x + s.width > bounds.maxX { y += line + lineSpacing; x = bounds.minX; line = 0 }
++            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
++            x += s.width + spacing
++            line = max(line, s.height)
 +        }
 +    }
 +}
