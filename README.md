@@ -327,36 +327,47 @@ reports each session's status.
   ![Find Agents: 647 ready-made agents to search, tick and install](docs/agent-find.png)
 
   New to agents? See [Agents: getting started](#agents-getting-started).
-- **Usage (⌘⇧I, or Settings → Sidebar)**: a pane at the right of each Claude
-  session, on until you hide it (× asks first; ⌘⇧I brings it back; shell
-  tabs hide it, and ⌘⇧I on one shows it there too), which » folds to a slim
-  strip of cost, context and $/hour. Three pages.
-  *This Session*: what it has spent and its $/hour, its context against the
-  window with where it gets expensive (40%), wasteful (70%) and compacts,
-  charts of context and cost per turn (hover for a turn), what stands out
-  (when to /compact, growth per turn, a pause that cost a cache rewrite,
-  cache hit, costly turns), its turns newest first (20, More for the rest)
-  coloured as in the old panel (context: green, yellow over 30%, red over
-  50%, purple over 70%; cache under 95% red, under 90% purple; a row turns
-  yellow or red when it wrote 1.5× or 2× the session's average, or when the
-  context was sent again in full; a compaction row is blue), then today across every
-  session: spend and where the day will end at a typical pace, what pauses
-  cost, a typical day by hour, the 5-hour block and its burn rate, each
-  session's spend, and the costliest turns with why they cost. More, All and
-  Fewer under the turns are buttons; drag the pane's edge by its grip to widen it.
-  *Long Term*: spend by day over 7, 30 or 60 days against the same span
-  before, the peak, this week and month, a pie by model with its total,
-  projects over 30 or 7 days with their total, and this Mac's memory.
-  *This Session* ends with the plan and Claude Burst's state (its route,
-  today's requests and its recent alerts).
-  *Scripts*: every command a Claude session is running, by session, with how
-  long it has run and its CPU and memory (everything it started counted, and
-  its busiest process named), and Stop, which ends it and all it started
-  (asks first). Read from Claude Code's transcripts
-  (the first 60-day read takes a minute or so, then only what is new);
-  Claude Burst adds the context breakdown and compaction limit when it runs
-  here. With the old text panel installed it asks once, at launch, whether to
-  swap to this pane.
+- **Usage pane (⌘⇧I, or Settings → Sidebar)**: a side panel at the right of
+  each Claude session, on until you hide it (× asks first; ⌘⇧I brings it
+  back; shell tabs hide it, and ⌘⇧I on one shows it there too). » folds it
+  to a slim strip of cost, context and $/hour; drag its edge by the grip to
+  widen it. Three tabs:
+  - *This Session*: what it has spent (agents too), its $/hour and turns.
+    **Context** shows the size once, large, with the share of the window in
+    brackets (`97k (10%)`), coloured like a traffic light with a label:
+    green **Healthy**, amber **Getting full** (70% of the way to compaction)
+    or **Expensive** (40% of the window), red **Compacting soon** (90%) or
+    **Wasteful** (70% of the window); "55% of compaction" beside it. Under
+    it, the context by part against the window, with where it gets
+    expensive, wasteful and compacts. Then **Turns**, newest first (20, then
+    More, All and Fewer), coloured as in the old panel (context: green,
+    yellow over 30%, red over 50%, purple over 70%; cache under 95% red,
+    under 90% purple; a row turns yellow or red when it wrote 1.5× or 2× the
+    session's average, or when the context was sent again in full; a
+    compaction row is blue). Then charts of context and cost per turn (hover
+    for a turn), what stands out (when to /compact, growth per turn, a pause
+    that cost a cache rewrite, cache hit, costly turns), today across every
+    session (spend and where the day will end, what pauses cost, a typical
+    day by hour, the 5-hour block and its burn rate, each session's spend,
+    the costliest turns and why), and the plan and Claude Burst: its route,
+    today's requests and recent alerts, failures in red. Without Burst it
+    links to setting it up.
+  - *Long Term*: spend by day over 7, 30 or 60 days against the span
+    before, the peak, this week and month, a pie by model, projects over 30
+    or 7 days, and this Mac's memory.
+  - *Scripts*: every command a Claude session is running, with a count on
+    the tab (green while any run). This tab's session comes first, then the
+    others by their newest command; each session's commands are grouped,
+    newest first. Each shows how long it has run, its CPU and memory
+    (everything it started counted), its busiest process, and a **Stop**
+    button that ends it and all it started (asks first).
+
+  Read from Claude Code's transcripts (the first 60-day read takes a minute
+  or so, then only what is new). Claude Burst makes the context breakdown
+  and compaction point exact when it runs here. The pane replaces the
+  [Claude Code Cost Sidebar](https://github.com/andrewbakercloudscale/claude-code-cost-sidebar):
+  with that text panel installed, Ghostty Dock asks once, at launch,
+  whether to swap.
 - **Daily Recap (⌘⇧Y or the 📅 button)**: what the day's sessions did. Tiles
   for spend, how long Claude worked, prompts, sessions, files changed and
   commits, then one card per repo (sessions in its subfolders and worktrees
@@ -599,25 +610,13 @@ back as a new conversation in its folder, with its flags, reading its
 handover. Old conversations stay resumable (`claude --resume <id>`); a
 session that wrote no handover is resumed as usual.
 
-## Pairs well with: Claude Code Cost Sidebar
+## The Usage pane and the Cost Sidebar
 
-<img src="https://raw.githubusercontent.com/andrewbakercloudscale/claude-code-cost-sidebar/main/docs/sidebar-top.png" width="300" align="right" alt="Claude Code Cost Sidebar">
-
-[**Claude Code Cost Sidebar**](https://github.com/andrewbakercloudscale/claude-code-cost-sidebar)
-is a free companion: a live usage panel that Claude Code draws beside each
-session, so every Ghostty Dock tab shows what that session is costing as it
-runs.
-
-- This session's cost, $/hour, model and turns
-- Context use by part, and how many turns until auto-compact
-- A cost per turn, so an expensive turn stands out
-- Today, the last 30 days and spend by project
-
-One-line install (Claude Code sets it up and tells you what it changed):
-
-    claude "$(curl -fsSL https://raw.githubusercontent.com/andrewbakercloudscale/claude-code-cost-sidebar/main/SETUP_PROMPT.md)"
-
-<br clear="right">
+The Usage pane (see [Sidebar](#sidebar)) is built in and does what the
+[Claude Code Cost Sidebar](https://github.com/andrewbakercloudscale/claude-code-cost-sidebar)
+did, inside Ghostty Dock: cost, $/hour, context by part, cost per turn,
+today, the long term and the plan. The Cost Sidebar is still the one to use
+in other terminals.
 
 ## Pairs well with: Claude Burst
 
