@@ -15928,7 +15928,7 @@ index 0000000..0a5e412
 +}
 diff --git a/macos/Sources/Features/Dock/DockUpdates.swift b/macos/Sources/Features/Dock/DockUpdates.swift
 new file mode 100644
-index 0000000..6b823a0
+index 0000000..10e9f43
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUpdates.swift
 @@ -0,0 +1,457 @@
@@ -16280,7 +16280,7 @@ index 0000000..6b823a0
 +        let alert = NSAlert()
 +        alert.messageText = latest.map { "Update Ghostty Dock to \($0)?" } ?? "Update Ghostty Dock?"
 +        alert.informativeText = versionNotes + """
-+            \(Self.fromRelease ? "Downloads the latest release from GitHub" : "Pulls the latest version from GitHub and builds it") (a minute or two). \
++            \(Self.fromRelease ? (sourceName == "GitHub" ? "Downloads the latest release from GitHub" : "Installs the latest release from \(sourceName)") : "Pulls the latest version from GitHub and builds it") (a minute or two). \
 +            Ghostty Dock then restarts once your sessions are quiet, and reopens each one as a tab.
 +            """
 +        alert.addButton(withTitle: "Update")
