@@ -17583,10 +17583,10 @@ index 0000000..97f27ea
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..3db16b0
+index 0000000..64d7e81
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1313 @@
+@@ -0,0 +1,1330 @@
 +import Charts
 +import SwiftUI
 +
@@ -17942,12 +17942,13 @@ index 0000000..3db16b0
 +        let parts = (burst?.parts ?? estimate ?? []).filter { $0.tokens > 0 }.sorted { $0.tokens > $1.tokens }
 +        let rag = Self.contextRAG(context: context, window: window, limit: limit)
 +        let toLimit = limit > 0 ? Double(context) / Double(limit) : pct
-+        return UsageCard(title: "Context", trailing: "\(tokens(context)) of \(tokens(window)) · \(Int((pct * 100).rounded()))%") {
++        return UsageCard(title: "Context", trailing: "\(tokens(window)) window") {  // the size and % are in the headline
 +            // The figure that matters, big and in its RAG colour.
 +            HStack(alignment: .firstTextBaseline, spacing: 8) {
-+                Text(tokens(context))
-+                    .font(.system(size: 26, weight: .bold).monospacedDigit())
++                (Text(tokens(context)).font(.system(size: 26, weight: .bold).monospacedDigit())
++                 + Text(" (\(Int((pct * 100).rounded()))%)").font(.system(size: 15, weight: .semibold).monospacedDigit()))
 +                    .foregroundStyle(rag.color)
++                    .help("\(tokens(context)) of the \(tokens(window)) window")
 +                Text(rag.label)
 +                    .font(.system(size: 11, weight: .semibold))
 +                    .foregroundStyle(rag.color)
@@ -17959,8 +17960,6 @@ index 0000000..3db16b0
 +                        Text("\(Int((toLimit * 100).rounded()))% of compaction")
 +                            .font(.system(size: 11, weight: .medium)).foregroundStyle(rag.color)
 +                    }
-+                    Text("\(Int((pct * 100).rounded()))% of window")
-+                        .font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
 +                }
 +            }
 +            GeometryReader { g in
@@ -18804,6 +18803,7 @@ index 0000000..3db16b0
 +                }
 +                if let url = model.burstURL {
 +                    Button("Open Burst's dashboard") { NSWorkspace.shared.open(url) }.font(.system(size: 11))
++                        .buttonStyle(.bordered).controlSize(.small)
 +                }
 +            } else {
 +                labelled("Proxy", "Claude Burst is not running here", DockPalette.grey)
@@ -18833,10 +18833,14 @@ index 0000000..3db16b0
 +
 +    var body: some View {
 +        let list = model.scripts
-+        let groups = Dictionary(grouping: list, by: \.owner)
++        // Each session's commands together, newest first; this tab's session
++        // on top, then the others by their newest command.
++        let groups = Dictionary(grouping: list, by: \.owner).mapValues { $0.sorted { $0.seconds < $1.seconds } }
++        let newest = groups.mapValues { $0.first?.seconds ?? .max }
 +        let owners = groups.keys.sorted { a, b in
 +            let ra = a == row?.pid, rb = b == row?.pid
 +            if ra != rb { return ra }
++            if newest[a] != newest[b] { return newest[a]! < newest[b]! }
 +            return name(a) < name(b)
 +        }
 +        UsageCard(title: "Scripts", trailing: list.isEmpty ? "" :
@@ -18852,6 +18856,12 @@ index 0000000..3db16b0
 +        ForEach(owners, id: \.self) { owner in
 +            let procs = groups[owner] ?? []
 +            let r = sessions.rows.first { $0.pid == owner }
++            let first = owner == owners.first
++            if first || (owners.first == row?.pid && owner == owners.dropFirst().first) {
++                Text(owner == row?.pid ? "This session" : (owners.first == row?.pid ? "Other sessions" : "Sessions, newest command first"))
++                    .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(DockPalette.grey)
++                    .textCase(.uppercase).padding(.top, first ? 0 : 4)
++            }
 +            UsageCard(title: name(owner),
 +                      trailing: "\(procs.count) · \(cpu(procs.reduce(0) { $0 + $1.cpu })) · \(bytes(procs.reduce(0) { $0 + $1.rss }))") {
 +                if let r, r.scripting {
@@ -18875,24 +18885,31 @@ index 0000000..3db16b0
 +                .font(.system(size: 11, design: .monospaced))
 +                .lineLimit(2).truncationMode(.tail)
 +                .help(p.command)
-+            HStack(spacing: 10) {
-+                Text(p.seconds < 60 ? "\(p.seconds)s" : DockUsage.pause(Double(p.seconds)))
-+                    .foregroundStyle(DockPalette.grey)
-+                    .help("Running for")
-+                Text(cpu(p.cpu)).foregroundStyle(p.cpu >= 80 ? UsageColor.red : p.cpu >= 25 ? UsageColor.yellow : DockPalette.text)
-+                    .help("CPU, percent of one core")
-+                Text(bytes(p.rss)).help("Memory")
-+                if p.pids.count > 1 {
-+                    Text("\(p.pids.count) processes").foregroundStyle(DockPalette.grey)
++            HStack(alignment: .center, spacing: 8) {
++                VStack(alignment: .leading, spacing: 2) {
++                    // One line of figures that never wraps mid-word.
++                    (Text(p.seconds < 60 ? "\(p.seconds)s" : DockUsage.pause(Double(p.seconds)))
++                        .foregroundColor(DockPalette.grey)
++                     + Text("  ·  ").foregroundColor(DockPalette.grey)
++                     + Text(cpu(p.cpu)).foregroundColor(p.cpu >= 80 ? UsageColor.red : p.cpu >= 25 ? UsageColor.yellow : DockPalette.text)
++                     + Text("  ·  ").foregroundColor(DockPalette.grey)
++                     + Text(bytes(p.rss))
++                     + Text(p.pids.count > 1 ? "  ·  \(p.pids.count) processes" : "").foregroundColor(DockPalette.grey))
++                        .lineLimit(1).minimumScaleFactor(0.8)
++                        .help("Running for · CPU, percent of one core · memory")
++                    if let b = p.busiest {
++                        Text("Busiest: \(b)").foregroundStyle(DockPalette.grey)
++                            .lineLimit(1).truncationMode(.middle)
++                            .help("Its busiest process")
++                    }
 +                }
-+                if let b = p.busiest {
-+                    Text(b).foregroundStyle(DockPalette.grey).lineLimit(1).help("Its busiest process")
++                Spacer(minLength: 4)
++                Button(role: .destructive) { model.stop(p, in: session) } label: {
++                    Label("Stop", systemImage: "stop.fill").font(.system(size: 11, weight: .semibold))
 +                }
-+                Spacer()
-+                Button("Stop") { model.stop(p, in: session) }
-+                    .buttonStyle(.borderless)
-+                    .foregroundStyle(UsageColor.red)
-+                    .help("End it and everything it started")
++                .buttonStyle(.bordered).controlSize(.small)
++                .tint(UsageColor.red)
++                .help("End it and everything it started")
 +            }
 +            .font(.system(size: 11).monospacedDigit())
 +        }
