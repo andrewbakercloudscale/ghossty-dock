@@ -356,7 +356,9 @@ reports each session's status.
     before, the peak, this week and month, a pie by model, projects over 30
     or 7 days, and this Mac's memory.
   - *Scripts*: every command a Claude session is running, with a count on
-    the tab (green while any run). This tab's session comes first, then the
+    the tab (green while any run). A summary tile on top gives the totals
+    across every session: commands running, sessions, CPU and memory. Then
+    this tab's session comes first, then the
     others by their newest command; each session's commands are grouped,
     newest first. Each shows how long it has run, its CPU and memory
     (everything it started counted), its busiest process, and a **Stop**
