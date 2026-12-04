@@ -6168,10 +6168,10 @@ index 0000000..b35bf4a
 +}
 diff --git a/macos/Sources/Features/Dock/DockImages.swift b/macos/Sources/Features/Dock/DockImages.swift
 new file mode 100644
-index 0000000..e1adacd
+index 0000000..e914442
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockImages.swift
-@@ -0,0 +1,561 @@
+@@ -0,0 +1,606 @@
 +import AppKit
 +import SwiftUI
 +
@@ -6391,6 +6391,32 @@ index 0000000..e1adacd
 +    }
 +}
 +
++/// Keys for whatever the pointer is over in the sidebar (the image strip):
++/// the handler says whether it used the key, and only then is it kept from
++/// the terminal.
++enum DockHoverKeys {
++    enum Key { case escape, older, newer }
++    static var handler: ((Key) -> Bool)? {
++        didSet { if handler != nil, monitor == nil { install() } }
++    }
++    private static var monitor: Any?
++
++    private static func install() {
++        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
++            let mods = e.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
++            guard mods.isEmpty, let handler else { return e }
++            let key: Key
++            switch e.keyCode {
++            case 53: key = .escape
++            case 124, 125: key = .older  // right, down: images run newest first
++            case 123, 126: key = .newer  // left, up
++            default: return e
++            }
++            return handler(key) ? nil : e
++        }
++    }
++}
++
 +/// A strip of the selected session's pasted images at the foot of the
 +/// sidebar: the terminal shows only "[Image #N]". Click one to open it.
 +struct DockImageStrip: View {
@@ -6438,6 +6464,25 @@ index 0000000..e1adacd
 +                }
 +            }
 +            .onChange(of: sid) { _ in back = 0 }
++            // With the pointer over the strip, Esc folds it and the arrow
++            // keys step through the images; elsewhere the keys go to the
++            // terminal as always (Esc there stops Claude Code).
++            .onHover { inside in
++                DockHoverKeys.handler = inside ? { key in
++                    let last = max(0, newest.count - DockImages.keep)
++                    switch key {
++                    case .escape:
++                        guard open else { return false }
++                        withAnimation(.easeOut(duration: 0.15)) { open = false }
++                    case .older, .newer:
++                        guard open else { return false }
++                        let next = min(max(0, min(back, last) + (key == .older ? 1 : -1)), last)
++                        if next != back { withAnimation(.easeOut(duration: 0.12)) { back = next } }
++                    }
++                    return true
++                } : nil
++            }
++            .onDisappear { DockHoverKeys.handler = nil }
 +            // Read now and every few seconds while this session is selected.
 +            .task(id: sid) {
 +                while !Task.isCancelled {
