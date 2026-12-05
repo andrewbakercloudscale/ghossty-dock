@@ -246,16 +246,25 @@ function load_bypass_opt() {
     rc="${rc//[\"\' ]/}"
     # Lowercase without tr: bash 3.2 has no ${opt,,}.
     case "$opt" in [Ff][Aa][Ll][Ss][Ee] | 0 | [Nn][Oo] | [Oo][Ff][Ff]) BYPASS_OPT=off ;; *) BYPASS_OPT="$opt" ;; esac
-    case "$rc" in [Ff][Aa][Ll][Ss][Ee] | 0 | [Nn][Oo] | [Oo][Ff][Ff]) REMOTE_OPT=off ;; *) REMOTE_OPT=on ;; esac
+    case "$rc" in
+        [Ff][Aa][Ll][Ss][Ee] | 0 | [Nn][Oo] | [Oo][Ff][Ff]) REMOTE_OPT=off ;;
+        [Rr][Ee][Pp][Oo]) REMOTE_OPT=repo ;;
+        *) REMOTE_OPT=on ;;
+    esac
 }
 
-# Flags with --remote-control <folder name> added, as new sessions start,
-# unless CLAUDE_PANEL_REMOTE_CONTROL is off or the flags already have Remote
-# Control: a session started without it otherwise never got it back.
+# Flags with --remote-control <folder name> added when the folder wants it:
+# CLAUDE_PANEL_REMOTE_CONTROL true (always), or repo and the folder is "on"
+# in remote-repos.tsv (Ghostty Dock's DockRemote keeps it). A session started
+# without it otherwise never got it back.
 function with_remote() {
     local cwd="$1" flags="$2"
     [ -n "${REMOTE_OPT+x}" ] || load_bypass_opt
-    case "$REMOTE_OPT" in off) echo "$flags"; return ;; esac
+    case "$REMOTE_OPT" in
+        off) echo "$flags"; return ;;
+        repo) awk -F'\t' -v d="$cwd" '$1 == "on" && $2 == d { f = 1 } END { exit !f }' \
+                "$STATE_DIR/remote-repos.tsv" 2>/dev/null || { echo "$flags"; return; } ;;
+    esac
     local name="${cwd##*/}"
     if [ -z "$name" ] || [[ " $flags" =~ \ --(remote-control|rc)(\ |=|$) ]]; then
         echo "$flags"

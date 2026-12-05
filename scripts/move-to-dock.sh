@@ -182,13 +182,18 @@ function with_bypass() {
     fi
 }
 
-# Flags with --remote-control <folder name> added, unless
-# CLAUDE_PANEL_REMOTE_CONTROL is off or the flags already have Remote Control.
+# Flags with --remote-control <folder name> added when the folder wants it:
+# CLAUDE_PANEL_REMOTE_CONTROL true (always), or repo and the folder is "on" in
+# remote-repos.tsv.
 function with_remote() {
     local cwd="$1" flags="$2" opt
     opt=$(grep -E '^CLAUDE_PANEL_REMOTE_CONTROL=' "$HOME/.config/claude-panel/options" 2>/dev/null | tail -1)
     opt=$(printf '%s' "${opt#*=}" | tr -d "\"' " | tr '[:upper:]' '[:lower:]')
-    case "$opt" in false|0|no|off) echo "$flags"; return ;; esac
+    case "$opt" in
+        false|0|no|off) echo "$flags"; return ;;
+        repo) awk -F'\t' -v d="$cwd" '$1 == "on" && $2 == d { f = 1 } END { exit !f }' \
+                "$HOME/.local/state/ghostty-dock/remote-repos.tsv" 2>/dev/null || { echo "$flags"; return; } ;;
+    esac
     local name="${cwd##*/}"
     if [ -z "$name" ] || grep -qE -- '(^| )--(remote-control|rc)( |=|$)' <<<"$flags"; then
         echo "$flags"
