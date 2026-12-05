@@ -236,14 +236,32 @@ PY
 # The option with_bypass goes by, read once: it was five processes per
 # session per save. Called before a loop, as with_bypass runs in $(...).
 function load_bypass_opt() {
-    local opt=""
+    local opt="" rc=""
     [ -f "$HOME/.config/claude-panel/options" ] &&
         while IFS= read -r line || [ -n "$line" ]; do
             [[ "$line" == CLAUDE_PANEL_BYPASS_PERMISSIONS=* ]] && opt="${line#*=}"
+            [[ "$line" == CLAUDE_PANEL_REMOTE_CONTROL=* ]] && rc="${line#*=}"
         done <"$HOME/.config/claude-panel/options"
     opt="${opt//[\"\' ]/}"
+    rc="${rc//[\"\' ]/}"
     # Lowercase without tr: bash 3.2 has no ${opt,,}.
     case "$opt" in [Ff][Aa][Ll][Ss][Ee] | 0 | [Nn][Oo] | [Oo][Ff][Ff]) BYPASS_OPT=off ;; *) BYPASS_OPT="$opt" ;; esac
+    case "$rc" in [Ff][Aa][Ll][Ss][Ee] | 0 | [Nn][Oo] | [Oo][Ff][Ff]) REMOTE_OPT=off ;; *) REMOTE_OPT=on ;; esac
+}
+
+# Flags with --remote-control <folder name> added, as new sessions start,
+# unless CLAUDE_PANEL_REMOTE_CONTROL is off or the flags already have Remote
+# Control: a session started without it otherwise never got it back.
+function with_remote() {
+    local cwd="$1" flags="$2"
+    [ -n "${REMOTE_OPT+x}" ] || load_bypass_opt
+    case "$REMOTE_OPT" in off) echo "$flags"; return ;; esac
+    local name="${cwd##*/}"
+    if [ -z "$name" ] || [[ " $flags" =~ \ --(remote-control|rc)(\ |=|$) ]]; then
+        echo "$flags"
+    else
+        echo "$flags${flags:+ }--remote-control $(printf '%q' "$name")"
+    fi
 }
 
 function with_bypass() {
@@ -291,7 +309,7 @@ function describe() {
         [ -d "$cwd" ] && mkdir -p "$DESCRIBED" && printf '%s\n%s\t%s' "$args" "$cwd" "$flags" >"$cache"
     fi
     [ -d "$cwd" ] || return 0
-    printf '%s\t%s\t%s\n' "$cwd" "$sid" "$(with_bypass "$flags")"
+    printf '%s\t%s\t%s\n' "$cwd" "$sid" "$(with_remote "$cwd" "$(with_bypass "$flags")")"
 }
 
 # True when the transcript's last turn is over: its last entry is the

@@ -182,6 +182,21 @@ function with_bypass() {
     fi
 }
 
+# Flags with --remote-control <folder name> added, unless
+# CLAUDE_PANEL_REMOTE_CONTROL is off or the flags already have Remote Control.
+function with_remote() {
+    local cwd="$1" flags="$2" opt
+    opt=$(grep -E '^CLAUDE_PANEL_REMOTE_CONTROL=' "$HOME/.config/claude-panel/options" 2>/dev/null | tail -1)
+    opt=$(printf '%s' "${opt#*=}" | tr -d "\"' " | tr '[:upper:]' '[:lower:]')
+    case "$opt" in false|0|no|off) echo "$flags"; return ;; esac
+    local name="${cwd##*/}"
+    if [ -z "$name" ] || grep -qE -- '(^| )--(remote-control|rc)( |=|$)' <<<"$flags"; then
+        echo "$flags"
+    else
+        echo "$flags${flags:+ }--remote-control $(printf '%q' "$name")"
+    fi
+}
+
 # Prints "<session id>\t<cwd>\t<flags>" for a claude pid.
 function session_of() {
     local cpid="$1"
@@ -198,7 +213,7 @@ function session_of() {
     fi
     local quoted
     quoted=$(claude_flags "$cpid") && flags="$quoted"
-    printf '%s\t%s\t%s\n' "$sid" "$cwd" "$(with_bypass "$flags")"
+    printf '%s\t%s\t%s\n' "$sid" "$cwd" "$(with_remote "$cwd" "$(with_bypass "$flags")")"
 }
 
 # Moves one session; returns 1 while it is still busy.
