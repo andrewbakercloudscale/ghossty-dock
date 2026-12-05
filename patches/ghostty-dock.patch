@@ -3988,10 +3988,10 @@ index 0000000..ad0b448
 +}
 diff --git a/macos/Sources/Features/Dock/DockBypass.swift b/macos/Sources/Features/Dock/DockBypass.swift
 new file mode 100644
-index 0000000..9b7cee6
+index 0000000..0700003
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockBypass.swift
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,189 @@
 +import Foundation
 +
 +/// Every session starts with --dangerously-skip-permissions, as
@@ -4016,34 +4016,101 @@ index 0000000..9b7cee6
 +    static var enabled: Bool { DockOptions.bool(key) }
 +}
 +
-+/// Every session starts with Remote Control, named after its folder
-+/// (--remote-control <repo>), unless CLAUDE_PANEL_REMOTE_CONTROL is off in
-+/// the options file. ghostty-claude-launcher starts new sessions with it only
-+/// when the line says true, so the app writes it when it is missing: the Cost
-+/// Sidebar's uninstall deleted the file and new sessions quietly lost it.
++/// Remote Control for new sessions, one of three ways, kept in the options
++/// file's CLAUDE_PANEL_REMOTE_CONTROL so the launcher and the restart
++/// scripts follow it too:
++/// - always (true): every session starts with --remote-control <repo>. The
++///   launcher adds it for sessions started from Finder; any session that
++///   still comes up without it gets /remote-control typed in (DockRemoteReconnect).
++/// - repo: each repo remembers. A repo where Remote Control was turned on
++///   (by a flag or /remote-control) has it in every new session there, until
++///   it is set off from a session's right-click menu.
++/// - off (false): sessions are left as they were started.
++/// Missing, the app writes always: the Cost Sidebar's uninstall deleted the
++/// file once and new sessions quietly lost Remote Control.
 +enum DockRemote {
++    enum Mode: String, CaseIterable, Identifiable {
++        case always, repo, off
++        var id: String { rawValue }
++        var label: String {
++            switch self {
++            case .always: return "Always on"
++            case .repo: return "Remembered per repo"
++            case .off: return "Off"
++            }
++        }
++    }
++
 +    private static let key = "CLAUDE_PANEL_REMOTE_CONTROL"
 +
-+    static func set(_ on: Bool) {
-+        DockOptions.set(key, on, about: "start sessions with --remote-control <repo>")
-+    }
-+
-+    static var enabled: Bool { DockOptions.bool(key) }
-+
-+    /// Writes the default (on) when the file has no line for it.
-+    static func writeDefault() {
-+        if !DockOptions.has(key) { set(true) }
-+    }
-+
-+    /// The flags with --remote-control <folder name> added, unless they
-+    /// already have Remote Control or the option is off.
-+    static func flags(_ flags: String, folder: String) -> String {
-+        guard enabled else { return flags }
-+        let words = flags.split(separator: " ")
-+        if words.contains(where: { $0 == "--remote-control" || $0 == "--rc"
-+            || $0.hasPrefix("--remote-control=") || $0.hasPrefix("--rc=") }) {
-+            return flags
++    static var mode: Mode {
++        switch DockOptions.value(key)?.lowercased() {
++        case "repo": return .repo
++        case "false", "0", "no", "off": return .off
++        default: return .always
 +        }
++    }
++
++    static func setMode(_ m: Mode) {
++        DockOptions.set(key, value: m == .always ? "true" : m == .off ? "false" : "repo",
++                        about: "Remote Control for new sessions: true (always), repo (remembered per repo) or false")
++    }
++
++    /// Writes the default (always) when the file has no line for it.
++    static func writeDefault() {
++        if DockOptions.value(key) == nil { setMode(.always) }
++    }
++
++    // MARK: Per repo
++
++    /// "<on|off>\t<folder>" lines; restart-dock.sh and move-to-dock.sh read it too.
++    private static let reposURL = FileManager.default.homeDirectoryForCurrentUser
++        .appendingPathComponent(".local/state/ghostty-dock/remote-repos.tsv")
++
++    static func remembered(_ folder: String) -> Bool? {
++        repos()[folder]
++    }
++
++    static func remember(_ folder: String, _ on: Bool) {
++        guard !folder.isEmpty else { return }
++        var all = repos()
++        guard all[folder] != on else { return }
++        all[folder] = on
++        let text = all.sorted { $0.key < $1.key }.map { "\($0.value ? "on" : "off")\t\($0.key)" }.joined(separator: "\n") + "\n"
++        try? FileManager.default.createDirectory(at: reposURL.deletingLastPathComponent(), withIntermediateDirectories: true)
++        try? text.write(to: reposURL, atomically: true, encoding: .utf8)
++        DockLog.sessions.notice("remote control \(on ? "on" : "off", privacy: .public) for \(folder, privacy: .public)")
++    }
++
++    private static func repos() -> [String: Bool] {
++        let text = (try? String(contentsOf: reposURL, encoding: .utf8)) ?? ""
++        var out: [String: Bool] = [:]
++        for line in text.split(separator: "\n") {
++            let f = line.split(separator: "\t", maxSplits: 1).map(String.init)
++            if f.count == 2 { out[f[1]] = f[0] == "on" }
++        }
++        return out
++    }
++
++    /// Whether a new session in the folder should have Remote Control.
++    static func wants(_ folder: String) -> Bool {
++        switch mode {
++        case .always: return true
++        case .off: return false
++        case .repo: return remembered(folder) ?? false
++        }
++    }
++
++    /// Whether these flags already ask for Remote Control.
++    static func has(_ flags: String) -> Bool {
++        flags.split(separator: " ").contains { $0 == "--remote-control" || $0 == "--rc"
++            || $0.hasPrefix("--remote-control=") || $0.hasPrefix("--rc=") }
++    }
++
++    /// The flags with --remote-control <folder name> added, when the folder
++    /// wants it and they don't already have it.
++    static func flags(_ flags: String, folder: String) -> String {
++        guard wants(folder), !has(flags) else { return flags }
 +        let name = URL(fileURLWithPath: folder).lastPathComponent
 +        guard !name.isEmpty, name != "/" else { return flags }
 +        let rc = "--remote-control " + DockHold.quote(name)
@@ -4085,18 +4152,24 @@ index 0000000..9b7cee6
 +        return !["false", "0", "no", "off"].contains(v)
 +    }
 +
-+    /// Whether the file has a line for the key.
-+    static func has(_ key: String) -> Bool {
-+        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return false }
-+        return text.split(separator: "\n").contains { $0.hasPrefix(key + "=") }
++    /// The key's last value, unquoted, or nil without a line for it.
++    static func value(_ key: String) -> String? {
++        guard let text = try? String(contentsOfFile: path, encoding: .utf8),
++              let line = text.split(separator: "\n").last(where: { $0.hasPrefix(key + "=") })
++        else { return nil }
++        return String(line.dropFirst(key.count + 1).filter { !"\"' ".contains($0) })
++    }
++
++    static func set(_ key: String, _ on: Bool, about: String) {
++        set(key, value: "\(on)", about: about)
 +    }
 +
 +    /// Writes the choice, replacing any line the key had.
-+    static func set(_ key: String, _ on: Bool, about: String) {
++    static func set(_ key: String, value: String, about: String) {
 +        let old = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
 +        var lines = old.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
 +        if lines.last == "" { lines.removeLast() }
-+        let line = "\(key)=\(on)"
++        let line = "\(key)=\(value)"
 +        if let i = lines.firstIndex(where: { $0.hasPrefix(key + "=") }) {
 +            lines[i] = line
 +            lines.removeAll { $0.hasPrefix(key + "=") && $0 != line }
@@ -9360,10 +9433,10 @@ index 0000000..e2527bf
 +}
 diff --git a/macos/Sources/Features/Dock/DockRemoteReconnect.swift b/macos/Sources/Features/Dock/DockRemoteReconnect.swift
 new file mode 100644
-index 0000000..08c4e59
+index 0000000..49ae48c
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockRemoteReconnect.swift
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,274 @@
 +import AppKit
 +import OSLog
 +
@@ -9379,6 +9452,11 @@ index 0000000..08c4e59
 +/// stops for a session after 6 tries in a row. A /remote-control in the
 +/// transcript (yours or this) counts as handled. Logged to
 +/// ~/.local/state/ghostty-dock/rc-reconnect.log.
++///
++/// It also gives Remote Control to sessions that should have it
++/// (DockRemote.wants) but came up without it, from Finder or a shell: once,
++/// the same way, when idle at an empty prompt. And it teaches DockRemote
++/// which repos have Remote Control on.
 +final class DockRemoteReconnect {
 +    static let shared = DockRemoteReconnect()
 +    static let enabledKey = "dock.rcReconnect"
@@ -9396,6 +9474,10 @@ index 0000000..08c4e59
 +    private var drops: [String: Drop] = [:]
 +    /// Tries so far for a session; reset by a quiet hour.
 +    private var tries: [String: (count: Int, last: Date)] = [:]
++    /// Sessions known to have Remote Control (a flag or /remote-control),
++    /// and those it was typed into to give it.
++    private var hasRemote: Set<String> = []
++    private var given: Set<String> = []
 +    private var timer: Timer?
 +    private let queue = DispatchQueue(label: "dock.rc-reconnect", qos: .utility)
 +    private static let waits: [TimeInterval] = [60, 300, 900, 1800]
@@ -9419,27 +9501,63 @@ index 0000000..08c4e59
 +        return !needsYou.contains { w.contains($0) }
 +    }
 +
++    private typealias Scan = (offset: UInt64, drop: (why: String, at: Date)?, handled: Bool, ran: Bool)
++
++    private struct Live {
++        let sid: String
++        let url: URL?
++        let folder: String
++        let pid: Int32?
++    }
++
 +    private func tick() {
 +        let model = DockSessions.shared
-+        guard Self.enabled else { drops.removeAll(); return }
-+        let live = model.rows.compactMap { row -> (String, URL)? in
-+            guard let sid = row.sessionId, let url = model.transcriptURL(sid) else { return nil }
-+            return (sid, url)
++        var live: [Live] = []
++        for row in model.rows {
++            guard let sid = row.sessionId else { continue }
++            live.append(Live(sid: sid, url: model.transcriptURL(sid), folder: row.project ?? row.detail, pid: row.pid))
 +        }
 +        let known = offsets
++        let unknown = hasRemote
 +        queue.async { [weak self] in
-+            var found: [String: (offset: UInt64, drop: (why: String, at: Date)?, handled: Bool)] = [:]
-+            for (sid, url) in live {
-+                found[sid] = Self.scan(url, from: known[sid])
++            var found: [String: Scan] = [:]
++            // Started with --remote-control: "" when the arguments can't be read.
++            var flagged: [String: Bool] = [:]
++            for s in live {
++                if let url = s.url {
++                    found[s.sid] = Self.scan(url, from: known[s.sid])
++                } else {
++                    found[s.sid] = (offset: 0, drop: nil, handled: false, ran: false)
++                }
++                if !unknown.contains(s.sid), let pid = s.pid {
++                    let args = DockScripts.args(pid)
++                    if !args.isEmpty { flagged[s.sid] = DockRemote.has(args) }
++                }
 +            }
-+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.apply(found) } }
++            var folders: [String: String] = [:]
++            for s in live { folders[s.sid] = s.folder }
++            DispatchQueue.main.async {
++                MainActor.assumeIsolated { self?.apply(found, flagged: flagged, folders: folders) }
++            }
 +        }
 +    }
 +
-+    @MainActor private func apply(_ found: [String: (offset: UInt64, drop: (why: String, at: Date)?, handled: Bool)]) {
++    @MainActor private func apply(_ found: [String: Scan], flagged: [String: Bool], folders: [String: String]) {
 +        let now = Date()
 +        for (sid, f) in found {
++            let folder = folders[sid] ?? ""
++            // A /remote-control typed now turns the repo on; a flag only
++            // teaches a repo not yet known, so a repo set off stays off.
++            if f.ran {
++                hasRemote.insert(sid)
++                if sid != lastGiven { DockRemote.remember(folder, true) }
++            }
++            if flagged[sid] == true {
++                hasRemote.insert(sid)
++                if DockRemote.remembered(folder) == nil { DockRemote.remember(folder, true) }
++            }
 +            offsets[sid] = f.offset
++            guard Self.enabled else { drops[sid] = nil; continue }
 +            if f.handled { drops[sid] = nil }
 +            if let d = f.drop {
 +                guard Self.fixable(d.why) else {
@@ -9463,26 +9581,55 @@ index 0000000..08c4e59
 +        offsets = offsets.filter { found[$0.key] != nil }
 +        drops = drops.filter { found[$0.key] != nil }
 +        tries = tries.filter { found[$0.key] != nil }
++        hasRemote = hasRemote.filter { found[$0] != nil }
++        given = given.filter { found[$0] != nil }
 +        for (sid, drop) in drops where now >= drop.next { reconnect(sid, drop) }
++        // Sessions that should have Remote Control and don't, once each. Only
++        // when the arguments were read: typing /remote-control into a session
++        // that has it already would ask to disconnect.
++        for (sid, flag) in flagged where flag == false && !hasRemote.contains(sid) && !given.contains(sid)
++            && DockRemote.wants(folders[sid] ?? "") {
++            give(sid)
++        }
++    }
++
++    /// The session it last typed /remote-control into to give it Remote
++    /// Control: that command is not the user turning the repo on.
++    private var lastGiven: String?
++
++    @MainActor private func give(_ sid: String) {
++        guard typeRemoteControl(sid) else { return }
++        given.insert(sid)
++        hasRemote.insert(sid)
++        lastGiven = sid
++        log(sid, "ran /remote-control: started without Remote Control (\(DockRemote.mode.label))")
 +    }
 +
 +    /// Types /remote-control into the session if it is at an empty prompt
-+    /// and you aren't typing in it; else it waits for the next look.
-+    @MainActor private func reconnect(_ sid: String, _ drop: Drop) {
++    /// and you aren't typing in it.
++    @MainActor private func typeRemoteControl(_ sid: String) -> Bool {
 +        let model = DockSessions.shared
 +        guard let row = model.rows.first(where: { $0.sessionId == sid }), model.canCompact(row),
 +              let controller = row.controller,
 +              let surface = controller.focusedSurface ?? controller.surfaceTree.first,
 +              let model2 = surface.surfaceModel
-+        else { return }
++        else { return false }
 +        let screen = surface.cachedVisibleContents.get()
-+        guard !DockSessions.working(screen), Self.emptyPrompt(screen) else { return }
++        guard !DockSessions.working(screen), Self.emptyPrompt(screen) else { return false }
 +        // In the window you are using: only once you have stopped typing.
 +        if NSApp.isActive, controller.window?.isKeyWindow == true, row.selected,
-+           DockScreenGate.idleSeconds() < 30 { return }
++           DockScreenGate.idleSeconds() < 30 { return false }
 +        model2.sendText("/remote-control")
 +        model2.sendKeyEvent(Ghostty.Input.KeyEvent(key: .enter, action: .press, mods: []))
 +        model2.sendKeyEvent(Ghostty.Input.KeyEvent(key: .enter, action: .release, mods: []))
++        return true
++    }
++
++    /// Types /remote-control into the session if it is at an empty prompt
++    /// and you aren't typing in it; else it waits for the next look.
++    @MainActor private func reconnect(_ sid: String, _ drop: Drop) {
++        guard typeRemoteControl(sid) else { return }
++        lastGiven = sid
 +        drops[sid] = nil
 +        let t = tries[sid] ?? (0, .distantPast)
 +        tries[sid] = (t.count + 1, Date())
@@ -9501,27 +9648,27 @@ index 0000000..08c4e59
 +    /// /remote-control came after that drop. A transcript seen for the
 +    /// first time is read from its last 512 KB, and only a drop in the last
 +    /// 15 minutes counts, so old news isn't acted on.
-+    private static func scan(_ url: URL, from start: UInt64?)
-+        -> (offset: UInt64, drop: (why: String, at: Date)?, handled: Bool)
-+    {
-+        guard let h = try? FileHandle(forReadingFrom: url) else { return (start ?? 0, nil, false) }
++    private static func scan(_ url: URL, from start: UInt64?) -> Scan {
++        guard let h = try? FileHandle(forReadingFrom: url) else { return (start ?? 0, nil, false, false) }
 +        defer { try? h.close() }
 +        let size = (try? h.seekToEnd()) ?? 0
 +        var from = start ?? (size > 512 * 1024 ? size - 512 * 1024 : 0)
 +        if from > size { from = 0 }
-+        guard size > from else { return (size, nil, false) }
++        guard size > from else { return (size, nil, false, false) }
 +        try? h.seek(toOffset: from)
 +        let data = (try? h.read(upToCount: Int(min(size - from, 16 * 1024 * 1024)))) ?? Data()
-+        guard let cut = data.lastIndex(of: UInt8(ascii: "\n")) else { return (from, nil, false) }
++        guard let cut = data.lastIndex(of: UInt8(ascii: "\n")) else { return (from, nil, false, false) }
 +        let end = from + UInt64(cut - data.startIndex + 1)
 +        var drop: (why: String, at: Date)?
 +        var handled = false
++        var ran = false
 +        let marker = Data("Remote Control disconnected".utf8)
 +        let command = Data("<command-name>/remote-control</command-name>".utf8)
 +        for line in data[data.startIndex..<cut].split(separator: UInt8(ascii: "\n")) {
 +            if line.range(of: command) != nil, line.range(of: Data("\"type\":\"user\"".utf8)) != nil {
 +                drop = nil
 +                handled = true
++                ran = true
 +                continue
 +            }
 +            guard line.range(of: marker) != nil,
@@ -9537,7 +9684,7 @@ index 0000000..08c4e59
 +            drop = (why, at)
 +            handled = false
 +        }
-+        return (end, drop, handled)
++        return (end, drop, handled, ran)
 +    }
 +
 +    private static let iso: ISO8601DateFormatter = {
@@ -9775,7 +9922,7 @@ index 0000000..1ed1409
 +}
 diff --git a/macos/Sources/Features/Dock/DockScripts.swift b/macos/Sources/Features/Dock/DockScripts.swift
 new file mode 100644
-index 0000000..1069abf
+index 0000000..d620468
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockScripts.swift
 @@ -0,0 +1,174 @@
@@ -9830,7 +9977,7 @@ index 0000000..1069abf
 +    }
 +
 +    /// The process's arguments, joined by spaces.
-+    private static func args(_ pid: Int32) -> String {
++    static func args(_ pid: Int32) -> String {
 +        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
 +        var size = 0
 +        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return "" }
@@ -12634,10 +12781,10 @@ index 0000000..863fa77
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 0000000..fe8806f
+index 0000000..d837a89
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,606 @@
+@@ -0,0 +1,612 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -12790,7 +12937,7 @@ index 0000000..fe8806f
 +    @AppStorage(DockRemoteReconnect.enabledKey) private var rcReconnect = true
 +    @State private var skipPermissions = DockBypass.enabled
 +    @State private var keepAwake = DockAwake.enabled
-+    @State private var remoteControl = DockRemote.enabled
++    @State private var remoteMode = DockRemote.mode
 +    @AppStorage(DockSettings.holdSessionsKey) private var holdSessions = true
 +    @AppStorage(DockSettings.optimiseMemoryKey) private var optimiseMemory = DockSettings.smallMac
 +    @AppStorage(DockSettings.colourStrengthKey) private var colourStrength = DockSettings.ColourStrength.subtle
@@ -13050,10 +13197,16 @@ index 0000000..fe8806f
 +                    .onAppear { skipPermissions = DockBypass.enabled }
 +                Text("New, restarted, moved and reopened sessions start with --dangerously-skip-permissions, unless they were given a --permission-mode. A running session changes when it is next restarted. Saved in ~/.config/claude-panel/options, which your launcher reads too.")
 +                    .font(.callout)
-+                Toggle("Start every session with Remote Control", isOn: Binding(
-+                    get: { remoteControl }, set: { remoteControl = $0; DockRemote.set($0) }))
-+                    .onAppear { remoteControl = DockRemote.enabled }
-+                Text("New, restarted, moved and reopened sessions start with --remote-control <repo>, so each one is on your phone, unless it already has Remote Control. A running session without it gets it when it is next restarted. Saved in ~/.config/claude-panel/options, which your launcher reads too.")
++                Picker("Remote Control for new sessions", selection: Binding(
++                    get: { remoteMode }, set: { remoteMode = $0; DockRemote.setMode($0) })) {
++                    ForEach(DockRemote.Mode.allCases) { Text($0.label).tag($0) }
++                }
++                .onAppear { remoteMode = DockRemote.mode }
++                Text(remoteMode == .always
++                     ? "Every session gets Remote Control, named after its repo: new ones, including those started from Finder, and restarted, moved and reopened ones. A session that still comes up without it has /remote-control typed in once it is idle at an empty prompt."
++                     : remoteMode == .repo
++                     ? "Each repo remembers. Once Remote Control is on in a repo (started with it, or /remote-control typed), every new session there gets it too. Right-click a session to set its repo on or off."
++                     : "Sessions are left as they were started: a restored session keeps Remote Control if it had it.")
 +                    .font(.callout)
 +                Toggle("Keep the Mac awake while sessions run", isOn: Binding(
 +                    get: { keepAwake }, set: { keepAwake = $0; DockAwake.set($0) }))
@@ -13442,10 +13595,10 @@ index 0000000..1fb8226
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..7bc4801
+index 0000000..4d7c249
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,1846 @@
+@@ -0,0 +1,1853 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -14451,6 +14604,13 @@ index 0000000..7bc4801
 +                .disabled(row.sessionId == nil)
 +            Button { model.newWorktreeSession(row) } label: { Self.item("New Session in a Worktree…", "arrow.triangle.branch", .systemPurple) }.disabled(folder.isEmpty)
 +            Button { model.childTerminal(row) } label: { Self.item("Child Terminal Here…", "terminal", .systemTeal) }
++            if DockRemote.mode == .repo, !folder.isEmpty {
++                let on = DockRemote.remembered(folder) ?? false
++                Button { DockRemote.remember(folder, !on) } label: {
++                    Self.item(on ? "Remote Control in This Repo ✓" : "Remote Control in This Repo",
++                              "iphone.radiowaves.left.and.right", .systemBlue)
++                }
++            }
 +            if row.parent != nil {
 +                Button { model.standAlone(row) } label: { Self.item("Stand on Its Own", "arrow.up.left", .systemTeal) }
 +            }
