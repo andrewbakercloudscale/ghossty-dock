@@ -1665,7 +1665,7 @@ index 0000000..bf8c901
 +}
 diff --git a/macos/Sources/Features/Dock/DockAgentFindView.swift b/macos/Sources/Features/Dock/DockAgentFindView.swift
 new file mode 100644
-index 0000000..5d0017a
+index 0000000..746c20d
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockAgentFindView.swift
 @@ -0,0 +1,436 @@
@@ -2049,7 +2049,7 @@ index 0000000..5d0017a
 +            error = "ghostty-dock-open is not installed: run install.sh again."
 +            return
 +        }
-+        _ = DockProcess.launch("/bin/bash", [opener, "--command", DockAwake.command("claude \(DockBypass.flags("--agent \(a.slug)"))"), folder],
++        _ = DockProcess.launch("/bin/bash", [opener, "--command", DockAwake.command("claude \(DockRemote.flags(DockBypass.flags("--agent \(a.slug)"), folder: folder))"), folder],
 +                               log: DockLog.sessions)
 +    }
 +
@@ -3988,10 +3988,10 @@ index 0000000..ad0b448
 +}
 diff --git a/macos/Sources/Features/Dock/DockBypass.swift b/macos/Sources/Features/Dock/DockBypass.swift
 new file mode 100644
-index 0000000..a5887f7
+index 0000000..9b7cee6
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockBypass.swift
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,116 @@
 +import Foundation
 +
 +/// Every session starts with --dangerously-skip-permissions, as
@@ -4014,6 +4014,41 @@ index 0000000..a5887f7
 +    }
 +
 +    static var enabled: Bool { DockOptions.bool(key) }
++}
++
++/// Every session starts with Remote Control, named after its folder
++/// (--remote-control <repo>), unless CLAUDE_PANEL_REMOTE_CONTROL is off in
++/// the options file. ghostty-claude-launcher starts new sessions with it only
++/// when the line says true, so the app writes it when it is missing: the Cost
++/// Sidebar's uninstall deleted the file and new sessions quietly lost it.
++enum DockRemote {
++    private static let key = "CLAUDE_PANEL_REMOTE_CONTROL"
++
++    static func set(_ on: Bool) {
++        DockOptions.set(key, on, about: "start sessions with --remote-control <repo>")
++    }
++
++    static var enabled: Bool { DockOptions.bool(key) }
++
++    /// Writes the default (on) when the file has no line for it.
++    static func writeDefault() {
++        if !DockOptions.has(key) { set(true) }
++    }
++
++    /// The flags with --remote-control <folder name> added, unless they
++    /// already have Remote Control or the option is off.
++    static func flags(_ flags: String, folder: String) -> String {
++        guard enabled else { return flags }
++        let words = flags.split(separator: " ")
++        if words.contains(where: { $0 == "--remote-control" || $0 == "--rc"
++            || $0.hasPrefix("--remote-control=") || $0.hasPrefix("--rc=") }) {
++            return flags
++        }
++        let name = URL(fileURLWithPath: folder).lastPathComponent
++        guard !name.isEmpty, name != "/" else { return flags }
++        let rc = "--remote-control " + DockHold.quote(name)
++        return flags.isEmpty ? rc : flags + " " + rc
++    }
 +}
 +
 +/// Every session runs under caffeinate -i, so the Mac does not sleep while
@@ -4048,6 +4083,12 @@ index 0000000..a5887f7
 +        else { return true }
 +        let v = line.dropFirst(key.count + 1).filter { !"\"' ".contains($0) }.lowercased()
 +        return !["false", "0", "no", "off"].contains(v)
++    }
++
++    /// Whether the file has a line for the key.
++    static func has(_ key: String) -> Bool {
++        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return false }
++        return text.split(separator: "\n").contains { $0.hasPrefix(key + "=") }
 +    }
 +
 +    /// Writes the choice, replacing any line the key had.
@@ -10153,10 +10194,10 @@ index 0000000..2667587
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..511d05e
+index 0000000..863fa77
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2433 @@
+@@ -0,0 +1,2434 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -10607,6 +10648,7 @@ index 0000000..511d05e
 +        moveTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refreshMovable() }
 +        refreshMovable()
 +        DockHousekeeping.run()
++        DockRemote.writeDefault()
 +        startSessionRestore()
 +        watchSessions()
 +        MainActor.assumeIsolated {
@@ -11806,7 +11848,7 @@ index 0000000..511d05e
 +                  let holder = holders(r).first else { continue }
 +            let folder = r.project ?? r.detail
 +            let flags = savedFlags(sid)
-+            let command = "cd \(DockHold.quote(folder)) && " + DockAwake.command("claude --resume \(sid) \(DockBypass.flags(flags))")
++            let command = "cd \(DockHold.quote(folder)) && " + DockAwake.command("claude --resume \(sid) \(DockRemote.flags(DockBypass.flags(flags), folder: folder))")
 +            DockLog.sessions.notice("park \(r.name, privacy: .public) (\(sid, privacy: .public)): idle \(Self.parkMinutes) min")
 +            parkedTabs[r.id] = (sid, r.name, folder)
 +            busyAt[sid] = now
@@ -12114,7 +12156,7 @@ index 0000000..511d05e
 +        guard !name.isEmpty else { NSSound.beep(); return }
 +        let opener = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/ghostty-dock-open").path
 +        guard FileManager.default.isExecutableFile(atPath: opener) else { NSSound.beep(); return }
-+        DockProcess.launch("/bin/bash", [opener, "--command", DockAwake.command("claude \(DockBypass.flags("--worktree \(name)"))"), root],
++        DockProcess.launch("/bin/bash", [opener, "--command", DockAwake.command("claude \(DockRemote.flags(DockBypass.flags("--worktree \(name)"), folder: root))"), root],
 +                           log: DockLog.sessions)
 +    }
 +
@@ -12282,7 +12324,7 @@ index 0000000..511d05e
 +        DockLog.sessions.notice("reopen \(c.name, privacy: .public) (\(c.sessionId, privacy: .public))")
 +        DockHistory.shared.remove(c.sessionId)
 +        return DockProcess.launch("/bin/bash", [opener, "--command",
-+                                                DockAwake.command("claude --resume \(c.sessionId) \(DockBypass.flags(c.flags))"), c.folder],
++                                                DockAwake.command("claude --resume \(c.sessionId) \(DockRemote.flags(DockBypass.flags(c.flags), folder: c.folder))"), c.folder],
 +                                  log: DockLog.sessions)
 +    }
 +
@@ -12592,10 +12634,10 @@ index 0000000..511d05e
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 0000000..1f5fea1
+index 0000000..fe8806f
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,600 @@
+@@ -0,0 +1,606 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -12748,6 +12790,7 @@ index 0000000..1f5fea1
 +    @AppStorage(DockRemoteReconnect.enabledKey) private var rcReconnect = true
 +    @State private var skipPermissions = DockBypass.enabled
 +    @State private var keepAwake = DockAwake.enabled
++    @State private var remoteControl = DockRemote.enabled
 +    @AppStorage(DockSettings.holdSessionsKey) private var holdSessions = true
 +    @AppStorage(DockSettings.optimiseMemoryKey) private var optimiseMemory = DockSettings.smallMac
 +    @AppStorage(DockSettings.colourStrengthKey) private var colourStrength = DockSettings.ColourStrength.subtle
@@ -13006,6 +13049,11 @@ index 0000000..1f5fea1
 +                    get: { skipPermissions }, set: { skipPermissions = $0; DockBypass.set($0) }))
 +                    .onAppear { skipPermissions = DockBypass.enabled }
 +                Text("New, restarted, moved and reopened sessions start with --dangerously-skip-permissions, unless they were given a --permission-mode. A running session changes when it is next restarted. Saved in ~/.config/claude-panel/options, which your launcher reads too.")
++                    .font(.callout)
++                Toggle("Start every session with Remote Control", isOn: Binding(
++                    get: { remoteControl }, set: { remoteControl = $0; DockRemote.set($0) }))
++                    .onAppear { remoteControl = DockRemote.enabled }
++                Text("New, restarted, moved and reopened sessions start with --remote-control <repo>, so each one is on your phone, unless it already has Remote Control. A running session without it gets it when it is next restarted. Saved in ~/.config/claude-panel/options, which your launcher reads too.")
 +                    .font(.callout)
 +                Toggle("Keep the Mac awake while sessions run", isOn: Binding(
 +                    get: { keepAwake }, set: { keepAwake = $0; DockAwake.set($0) }))
