@@ -91,6 +91,10 @@ function fetch_blueprint() {
     git clone -q --depth 1 --branch "$BLUEPRINT_VERSION" \
         https://gitlab.gnome.org/GNOME/blueprint-compiler.git "$VENDOR/blueprint/src" ||
         die "could not fetch blueprint-compiler $BLUEPRINT_VERSION"
+    # Meson stamps the version when it installs; run from source it says
+    # "uninstalled", which Ghostty's version check refuses.
+    sed -i "s/^VERSION = \"uninstalled\"/VERSION = \"${BLUEPRINT_VERSION#v}\"/" \
+        "$VENDOR/blueprint/src/blueprintcompiler/main.py" || exit 1
     mkdir -p "$VENDOR/bin" || exit 1
     rm -f "$bin"
     printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$VENDOR/blueprint/bin/python3" \
