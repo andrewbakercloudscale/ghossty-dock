@@ -56,6 +56,9 @@ function main() {
         echo "== waiting for another build (vendor/.build.lock)"
         flock -w "${DOCK_LOCK_WAIT:-3600}" 9 || { echo "$SCRIPT_NAME: gave up waiting for the build lock" >&2; exit 1; }
     fi
+    # Ubuntu 24.04 has no gtk4-layer-shell (only GTK 3's): build Ghostty's own.
+    local sys_args=()
+    pkg-config --exists gtk4-layer-shell-0 2>/dev/null || sys_args+=(-fno-sys=gtk4-layer-shell)
     # Ghostty reads its version from git, which a worktree's branch confuses.
     local version
     version="$(sed -nE 's/^GHOSTTY_TAG="v(.*)"/\1/p' "$ROOT/scripts/build-terminal.sh")-dock+$(git -C "$tree" rev-parse --short HEAD 2>/dev/null || echo 0)"
@@ -66,6 +69,7 @@ function main() {
             PATH="$VENDOR/bin:$VENDOR/zig:$PATH" "$VENDOR/zig/zig" build "${args[@]}" \
                 -Doptimize="$optimize" \
                 -Dversion-string="$version" \
+                "${sys_args[@]}" \
                 --cache-dir "$VENDOR/.zig-cache" \
                 --global-cache-dir "$VENDOR/.zig-global-cache" \
                 -p "$tree/zig-out"
