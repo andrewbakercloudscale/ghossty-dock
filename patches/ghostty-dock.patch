@@ -7818,10 +7818,10 @@ index 0000000..bc033d2
 +}
 diff --git a/macos/Sources/Features/Dock/DockOrdering.swift b/macos/Sources/Features/Dock/DockOrdering.swift
 new file mode 100644
-index 0000000..b8722d9
+index 0000000..7c55a32
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockOrdering.swift
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,248 @@
 +import Foundation
 +
 +/// What a tab is doing. Raw values are the urgency order: needs you first.
@@ -7964,8 +7964,12 @@ index 0000000..b8722d9
 +    }
 +
 +    /// Pinned rows first, then by the chosen order. `manual` is the keys in
-+    /// the order you dragged them; rows not in it go after, in tab order.
-+    static func sorted<T>(_ items: [T], order: Order, manual: [String] = [], facts: (T) -> Facts) -> [T] {
++    /// the order you dragged them; rows not in it (new sessions) go after, in
++    /// tab order, or with `newOnTop` before, newest first. Before any drag
++    /// the order is the tabs'.
++    static func sorted<T>(_ items: [T], order: Order, manual: [String] = [], newOnTop: Bool = false,
++                          facts: (T) -> Facts) -> [T] {
++        let newOnTop = newOnTop && !manual.isEmpty
 +        let manualIndex = Dictionary(manual.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
 +        // Finished and idle are one group, most recently stopped first.
 +        func group(_ s: DockStatus) -> Int {
@@ -7991,8 +7995,10 @@ index 0000000..b8722d9
 +            case .manual:
 +                switch (manualIndex[a.key], manualIndex[b.key]) {
 +                case let (i?, j?) where i != j: return i < j
-+                case (_?, nil): return true
-+                case (nil, _?): return false
++                case (_?, nil): return !newOnTop
++                case (nil, _?): return newOnTop
++                case (nil, nil) where newOnTop && a.place != b.place:
++                    return b.place.lexicographicallyPrecedes(a.place)
 +                default: break
 +                }
 +            case .tabs:
@@ -10341,10 +10347,10 @@ index 0000000..2667587
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..863fa77
+index 0000000..d13a50e
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2434 @@
+@@ -0,0 +1,2435 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -11837,7 +11843,8 @@ index 0000000..863fa77
 +                built[i].name += " (\(n + 1))"
 +            }
 +        }
-+        built = DockOrdering.sorted(built, order: DockSettings.order, manual: DockSettings.manualOrder) { r in
++        built = DockOrdering.sorted(built, order: DockSettings.order, manual: DockSettings.manualOrder,
++                                    newOnTop: DockSettings.newOnTop) { r in
 +            let p = place(r)
 +            return DockOrdering.Facts(key: r.key, name: r.name, status: r.status, since: r.since,
 +                                      place: [p.0, p.1], pinned: r.pinned)
@@ -12781,10 +12788,10 @@ index 0000000..863fa77
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 0000000..d837a89
+index 0000000..2443f74
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,612 @@
+@@ -0,0 +1,624 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -12833,6 +12840,7 @@ index 0000000..d837a89
 +    static let themeKey = "dock.theme"
 +    static let groupingKey = "dock.grouping"
 +    static let manualOrderKey = "dock.manualOrder"
++    static let newOnTopKey = "dock.newOnTop"
 +    static let rowMetaKey = "dock.rowMeta"
 +    static let collapsedKey = "dock.collapsed"
 +    static let showCostKey = "dock.showCost"
@@ -12867,6 +12875,7 @@ index 0000000..d837a89
 +        UserDefaults.standard.register(defaults: [
 +            showSidebarKey: true,
 +            orderKey: Order.alphabetical.rawValue,
++            newOnTopKey: true,
 +            showTabBarKey: false,
 +            jumpHotKeyKey: true,
 +            dockBadgeKey: true,
@@ -12902,6 +12911,7 @@ index 0000000..d837a89
 +        Grouping(rawValue: UserDefaults.standard.string(forKey: groupingKey) ?? "") ?? .none
 +    }
 +    static var manualOrder: [String] { UserDefaults.standard.stringArray(forKey: manualOrderKey) ?? [] }
++    static var newOnTop: Bool { UserDefaults.standard.bool(forKey: newOnTopKey) }
 +    static var showCost: Bool { UserDefaults.standard.bool(forKey: showCostKey) }
 +    static var notifyWaiting: Bool { UserDefaults.standard.bool(forKey: notifyWaitingKey) }
 +    static var raiseWaiting: Bool { UserDefaults.standard.object(forKey: raiseWaitingKey) as? Bool ?? true }
@@ -12929,6 +12939,7 @@ index 0000000..d837a89
 +struct DockSettingsView: View {
 +    @AppStorage(DockSettings.showSidebarKey) private var showSidebar = true
 +    @AppStorage(DockSettings.orderKey) private var order = DockSettings.Order.alphabetical
++    @AppStorage(DockSettings.newOnTopKey) private var newOnTop = true
 +    @AppStorage(DockSettings.showTabBarKey) private var showTabBar = false
 +    @AppStorage(DockSettings.jumpHotKeyKey) private var jumpHotKey = true
 +    @AppStorage(DockSettings.dockBadgeKey) private var dockBadge = true
@@ -12995,6 +13006,14 @@ index 0000000..d837a89
 +                Toggle("Show the sessions sidebar", isOn: $showSidebar)
 +                Picker("Sort", selection: $order) {
 +                    ForEach(DockSettings.Order.allCases, id: \.self) { Text($0.label).tag($0) }
++                }
++                if order == .manual {
++                    Picker("New sessions go", selection: $newOnTop) {
++                        Text("At the top").tag(true)
++                        Text("At the bottom").tag(false)
++                    }
++                    Text("Where a session you haven't placed yet appears: at the top, newest first, under any pinned ones, or after the rest. Drag it to give it a place.")
++                        .font(.callout)
 +                }
 +                Picker("Groups", selection: $grouping) {
 +                    ForEach(DockSettings.Grouping.allCases, id: \.self) { Text($0.label).tag($0) }

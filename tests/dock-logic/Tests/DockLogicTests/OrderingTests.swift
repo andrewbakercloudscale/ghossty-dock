@@ -12,8 +12,8 @@ final class OrderingTests: XCTestCase {
         R(key: "d", name: "beta", status: .unread, since: 200, place: [0, 2]),
     ]
 
-    func keys(_ order: DockOrdering.Order, _ rows: [R], manual: [String] = []) -> [String] {
-        DockOrdering.sorted(rows, order: order, manual: manual) {
+    func keys(_ order: DockOrdering.Order, _ rows: [R], manual: [String] = [], newOnTop: Bool = false) -> [String] {
+        DockOrdering.sorted(rows, order: order, manual: manual, newOnTop: newOnTop) {
             DockOrdering.Facts(key: $0.key, name: $0.name, status: $0.status,
                                since: $0.since.map(Date.init(timeIntervalSince1970:)), place: $0.place, pinned: $0.pinned)
         }.map(\.key)
@@ -33,6 +33,20 @@ final class OrderingTests: XCTestCase {
 
     func testManualOrderThenUnknownInTabOrder() {
         XCTAssertEqual(keys(.manual, rows, manual: ["c", "a"]), ["c", "a", "b", "d"])
+    }
+
+    func testNewSessionsOnTopNewestFirst() {
+        XCTAssertEqual(keys(.manual, rows, manual: ["c", "a"], newOnTop: true), ["d", "b", "c", "a"])
+        var r = rows
+        r[3].pinned = true
+        XCTAssertEqual(keys(.manual, r, manual: ["c", "a"], newOnTop: true), ["d", "b", "c", "a"])
+        r[3].pinned = false
+        r[2].pinned = true
+        XCTAssertEqual(keys(.manual, r, manual: ["c", "a"], newOnTop: true), ["c", "d", "b", "a"])
+    }
+
+    func testNewOnTopBeforeAnyDragIsTabOrder() {
+        XCTAssertEqual(keys(.manual, rows, newOnTop: true), ["a", "b", "d", "c"])
     }
 
     func testMoveStartsFromWhatIsShown() {
