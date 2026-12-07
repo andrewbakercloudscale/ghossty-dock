@@ -106,7 +106,9 @@ function find_lineage() {
         fi
         pid="$ppid"
     done
+    # No terminal: macOS ps prints "??", Linux ps "?".
     [ "$tty" = "??" ] && tty=""
+    [ "$tty" = "?" ] && tty=""
     local result="${claude:--} ${ghostty:--} ${tty:--}"
     if [ -n "$claude" ] && mkdir -p "$STATE_DIR/lineage" 2>/dev/null; then
         echo "$started $result" >"$STATE_DIR/lineage/$claude" 2>/dev/null
@@ -156,9 +158,18 @@ function session_key() {
     # A stock Ghostty started from inside a Ghostty Dock tab inherits that
     # tab's ids; trusting them would overwrite the tab's row.
     local exe
-    exe=$(ps -o comm= -p "$ghostty_pid" 2>/dev/null)
-    if [ -n "$exe" ] && [[ "$exe" != *"Ghostty Dock.app"* ]]; then
-        unset GHOSTTY_DOCK_SURFACE DOCK_TAB_ID
+    if [ "$(uname -s)" = Darwin ]; then
+        exe=$(ps -o comm= -p "$ghostty_pid" 2>/dev/null)
+        if [ -n "$exe" ] && [[ "$exe" != *"Ghostty Dock.app"* ]]; then
+            unset GHOSTTY_DOCK_SURFACE DOCK_TAB_ID
+        fi
+    else
+        # Linux: the binary is still called ghostty; Ghostty Dock's lies
+        # under a "ghostty-dock" folder (the clone or the install).
+        exe=$(readlink "/proc/$ghostty_pid/exe" 2>/dev/null)
+        if [ -n "$exe" ] && [[ "$exe" != */ghostty-dock/* ]]; then
+            unset GHOSTTY_DOCK_SURFACE DOCK_TAB_ID
+        fi
     fi
     if [ -n "${GHOSTTY_DOCK_SURFACE:-}" ]; then
         echo "srf-${GHOSTTY_DOCK_SURFACE//[^A-Za-z0-9-]/}"
