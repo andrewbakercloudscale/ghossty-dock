@@ -3225,10 +3225,10 @@ index 0000000..3725d37
 +}
 diff --git a/macos/Sources/Features/Dock/DockBrowser.swift b/macos/Sources/Features/Dock/DockBrowser.swift
 new file mode 100644
-index 0000000..640c1e3
+index 0000000..990b40f
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockBrowser.swift
-@@ -0,0 +1,519 @@
+@@ -0,0 +1,565 @@
 +import AppKit
 +import SwiftUI
 +
@@ -3655,22 +3655,17 @@ index 0000000..640c1e3
 +        }
 +        .frame(maxHeight: .infinity)
 +        .contentShape(Rectangle())
-+        .onHover { inside in
-+            hovering = inside
-+            if inside { NSCursor.resizeLeftRight.push() } else if start == nil { NSCursor.pop() }
-+        }
++        .dockResizeCursor(.resizeLeftRight, dragging: start != nil) { hovering = $0 }
 +        .gesture(
 +            DragGesture(minimumDistance: 1, coordinateSpace: .global)
 +                .onChanged { drag in
 +                    let from = start ?? width
 +                    start = from
-+                    NSCursor.resizeLeftRight.set()
 +                    onDrag(min(max(from - drag.translation.width, 320), 2000))
 +                }
 +                .onEnded { _ in
 +                    start = nil
 +                    onEnd()
-+                    if !hovering { NSCursor.pop() }
 +                }
 +        )
 +        .help("Drag to resize")
@@ -3746,6 +3741,57 @@ index 0000000..640c1e3
 +                page.frame = NSRect(x: page === front ? 0 : pageWidth, y: 0, width: pageWidth, height: bounds.height)
 +            }
 +        }
++    }
++}
++
++/// Shows `cursor` over a resize handle and puts the pointer back after.
++/// Plain push/pop on hover leaked: the handle moves under the pointer as you
++/// drag, so hover flickers and pushes pile up, and the exit that would pop
++/// them never comes, leaving the resize arrow stuck after you let go. This
++/// pushes at most once, keeps the arrow for the whole drag, pops on release,
++/// and pushes again on the next move if the pointer is still over it.
++private struct DockResizeCursor: ViewModifier {
++    let cursor: NSCursor
++    let dragging: Bool
++    let onHover: (Bool) -> Void
++    @State private var inside = false
++    @State private var pushed = false
++
++    func body(content: Content) -> some View {
++        content
++            .onContinuousHover { phase in
++                switch phase {
++                case .active:
++                    if !inside { inside = true; onHover(true) }
++                    show()
++                case .ended:
++                    if inside { inside = false; onHover(false) }
++                    if !dragging { hide() }
++                }
++            }
++            .onChange(of: dragging) { now in
++                if now { show() } else { hide() }
++            }
++            .onDisappear { hide() }
++    }
++
++    private func show() {
++        if !pushed { cursor.push(); pushed = true } else { cursor.set() }
++    }
++
++    private func hide() {
++        guard pushed else { return }
++        NSCursor.pop()
++        pushed = false
++        // Whatever is under the pointer sets its own cursor on the next move;
++        // until then, the plain arrow rather than a stale one.
++        NSCursor.arrow.set()
++    }
++}
++
++extension View {
++    func dockResizeCursor(_ cursor: NSCursor, dragging: Bool, onHover: @escaping (Bool) -> Void = { _ in }) -> some View {
++        modifier(DockResizeCursor(cursor: cursor, dragging: dragging, onHover: onHover))
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockBrowserTabs.swift b/macos/Sources/Features/Dock/DockBrowserTabs.swift
@@ -5665,7 +5711,7 @@ index 0000000..276d13e
 +}
 diff --git a/macos/Sources/Features/Dock/DockHistory.swift b/macos/Sources/Features/Dock/DockHistory.swift
 new file mode 100644
-index 0000000..2bd8b28
+index 0000000..7ae4633
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockHistory.swift
 @@ -0,0 +1,476 @@
@@ -6021,7 +6067,7 @@ index 0000000..2bd8b28
 +    /// Drag to make the list taller or shorter.
 +    private var resizeBar: some View {
 +        Color.clear.frame(height: 5).contentShape(Rectangle())
-+            .onHover { inside in if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() } }
++            .dockResizeCursor(.resizeUpDown, dragging: dragStart != nil)
 +            .gesture(DragGesture(coordinateSpace: .global)
 +                .onChanged { g in
 +                    let start = dragStart ?? height
@@ -13614,10 +13660,10 @@ index 0000000..1fb8226
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..4d7c249
+index 0000000..11b2d47
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,1853 @@
+@@ -0,0 +1,1851 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -13869,9 +13915,7 @@ index 0000000..4d7c249
 +        Color.clear
 +            .frame(width: 6)
 +            .contentShape(Rectangle())
-+            .onHover { inside in
-+                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
-+            }
++            .dockResizeCursor(.resizeLeftRight, dragging: dragStart != nil)
 +            .gesture(
 +                DragGesture(minimumDistance: 1, coordinateSpace: .global)
 +                    .onChanged { drag in
