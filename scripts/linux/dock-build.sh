@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+
+# Builds one Ghostty tree (vendor/ghostty, or a worktree of it) for Linux.
+# Builds run one at a time: they take vendor/.build.lock, share one Zig cache
+# (vendor/.zig-cache, vendor/.zig-global-cache) and install into the tree's
+# own zig-out, so parallel worktrees never fight over RAM, disk or outputs.
+#
+#   scripts/linux/dock-build.sh <tree> [zig build args...]
+#   scripts/linux/dock-build.sh vendor/ghostty
+#   scripts/linux/dock-build.sh ../wt/api test -Dtest-filter=dock
+#
+# DOCK_OPTIMIZE=Debug builds faster for a quick check (default ReleaseFast).
+
+set -u
+SCRIPT_NAME=$(basename "$0")
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+VENDOR="$ROOT/vendor"
+
+function usage() {
+    cat <<EOM
+
+Builds a Ghostty Dock tree with the shared build lock and Zig cache.
+
+usage: ${SCRIPT_NAME} <tree> [zig build step and args...]
+
+environment:
+    DOCK_OPTIMIZE    Debug, ReleaseSafe or ReleaseFast (default)
+    DOCK_LOCK_WAIT   seconds to wait for the lock (default 3600)
+
+EOM
+    exit 1
+}
+
+function main() {
+    [ $# -ge 1 ] || usage
+    case "$1" in -h | --help) usage ;; esac
+    local tree
+    tree=$(cd "$1" 2>/dev/null && pwd) || { echo "$SCRIPT_NAME: no tree at $1" >&2; exit 1; }
+    shift
+    [ -f "$tree/build.zig" ] || { echo "$SCRIPT_NAME: $tree is not a Ghostty tree" >&2; exit 1; }
+    [ -x "$VENDOR/zig/zig" ] || { echo "$SCRIPT_NAME: run scripts/linux/setup.sh first" >&2; exit 1; }
+    command -v flock >/dev/null || { echo "$SCRIPT_NAME: flock is missing (util-linux)" >&2; exit 1; }
+
+    local args=("$@") optimize="${DOCK_OPTIMIZE:-ReleaseFast}"
+    local step_given=false a
+    for a in "${args[@]}"; do
+        case "$a" in -*) ;; *) step_given=true ;; esac
+    done
+    # Tests build in Debug unless asked otherwise; the app in ReleaseFast.
+    if ! $step_given; then
+        args=(install "${args[@]}")
+    fi
+
+    exec 9>"$VENDOR/.build.lock" || exit 1
+    if ! flock -n 9; then
+        echo "== waiting for another build (vendor/.build.lock)"
+        flock -w "${DOCK_LOCK_WAIT:-3600}" 9 || { echo "$SCRIPT_NAME: gave up waiting for the build lock" >&2; exit 1; }
+    fi
+    echo "== build $tree ${args[*]} ($optimize)"
+    local start=$SECONDS rc
+    (
+        cd "$tree" &&
+            PATH="$VENDOR/bin:$VENDOR/zig:$PATH" "$VENDOR/zig/zig" build "${args[@]}" \
+                -Doptimize="$optimize" \
+                --cache-dir "$VENDOR/.zig-cache" \
+                --global-cache-dir "$VENDOR/.zig-global-cache" \
+                -p "$tree/zig-out"
+    )
+    rc=$?
+    if [ $rc -eq 0 ]; then echo "== build ok in $((SECONDS - start))s"; else echo "== build FAILED ($rc) after $((SECONDS - start))s" >&2; fi
+    exit $rc
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi
