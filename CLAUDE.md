@@ -53,8 +53,13 @@ Zig + zig-gobject + Blueprint), applied on top of the Mac patch.
   each registered in `src/apprt/gtk/build/gresource.zig`.
 - Add features through the extension registry (`src/apprt/gtk/dock/registry.zig`
   and `class/dock_registry.zig`): row parts, row context-menu items, header
-  buttons, settings pages. Feature packages add a file and one registration
-  line; they rarely edit shared lines in window.zig or the sidebar.
+  buttons, settings pages. Feature packages add `class/dock_<name>.zig` with
+  `register(r)` and uncomment their one line in `class/dock_extensions.zig`;
+  they rarely edit shared lines in window.zig or the sidebar. Map, API and
+  examples: `docs/linux-architecture.md`.
+- GUI tests read the sidebar through `GHOSTTY_DOCK_DEBUG_SURFACES=<file>`
+  (real surface ids) and `GHOSTTY_DOCK_DEBUG_DUMP=<file>` (rows as JSON);
+  see `tests/linux/core-test.sh`.
 - Behaviour reference: the matching `macos/Sources/Features/Dock/Dock*.swift`
   in the vendor tree. Port the behaviour, not the AppKit structure.
 - App id `consulting.cloudscale.ghosttydock`, so it never merges with stock
