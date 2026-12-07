@@ -93,8 +93,8 @@ function fetch_blueprint() {
         die "could not fetch blueprint-compiler $BLUEPRINT_VERSION"
     # Meson stamps the version when it installs; run from source it says
     # "uninstalled", which Ghostty's version check refuses.
-    sed -i "s/^VERSION = \"uninstalled\"/VERSION = \"${BLUEPRINT_VERSION#v}\"/" \
-        "$VENDOR/blueprint/src/blueprintcompiler/main.py" || exit 1
+    sed -i "s/^    version = \"uninstalled\"/    version = \"${BLUEPRINT_VERSION#v}\"/" \
+        "$VENDOR/blueprint/src/blueprint-compiler.py" || exit 1
     mkdir -p "$VENDOR/bin" || exit 1
     rm -f "$bin"
     printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$VENDOR/blueprint/bin/python3" \
