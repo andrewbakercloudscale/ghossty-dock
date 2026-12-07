@@ -18000,10 +18000,10 @@ index 0000000..97f27ea
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..8303f95
+index 0000000..6035f00
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1390 @@
+@@ -0,0 +1,1393 @@
 +import Charts
 +import SwiftUI
 +
@@ -18272,6 +18272,7 @@ index 0000000..8303f95
 +        VStack(alignment: .leading, spacing: 1) {
 +            Text(value).font(.system(size: 15, weight: .semibold).monospacedDigit()).foregroundStyle(color)
 +            Text(label).font(.system(size: 10)).foregroundStyle(DockPalette.grey)
++                .lineLimit(1).minimumScaleFactor(0.85)
 +        }
 +        .frame(maxWidth: .infinity, alignment: .leading)
 +    }
@@ -18324,9 +18325,11 @@ index 0000000..8303f95
 +        let start = row.started ?? turns.first?.date
 +        let hours = start.map { max(Date().timeIntervalSince($0) / 3600, 1.0 / 60) }
 +        return UsageCard(title: row.name, trailing: turns.last.map { DockUsage.modelName($0.model) } ?? "") {
-+            HStack {
-+                UsageStat(label: "spent, agents too", value: money(cost), color: DockPalette.green)
-+                UsageStat(label: "an hour since it began", value: hours.map { money(cost / $0) } ?? "—")
++            HStack(alignment: .top) {
++                UsageStat(label: "spent", value: money(cost), color: DockPalette.green)
++                    .help("What this session has cost so far, its agents included.")
++                UsageStat(label: "per hour", value: hours.map { money(cost / $0) } ?? "—")
++                    .help("What it has cost, spread over the hours since it began.")
 +                UsageStat(label: "turns", value: "\(turns.last?.n ?? 0)")
 +            }
 +            if let start {
@@ -19317,15 +19320,15 @@ index 0000000..8303f95
 +                    .font(.system(size: 11)).foregroundStyle(DockPalette.grey)
 +            } else {
 +                let total = list.reduce(0) { $0 + $1.cpu }
-+                HStack {
-+                    UsageStat(label: list.count == 1 ? "command running" : "commands running",
++                HStack(alignment: .top) {
++                    UsageStat(label: list.count == 1 ? "command" : "commands",
 +                              value: "\(list.count)", color: DockPalette.green)
 +                    UsageStat(label: owners.count == 1 ? "session" : "sessions", value: "\(owners.count)")
-+                    UsageStat(label: "CPU, of one core", value: String(format: "%.0f%%", total),
++                    UsageStat(label: "CPU", value: String(format: "%.0f%%", total),
 +                              color: total >= 80 ? UsageColor.red : total >= 25 ? UsageColor.yellow : DockPalette.text)
 +                    UsageStat(label: "memory", value: bytes(list.reduce(0) { $0 + $1.rss }))
 +                }
-+                Text("A command counts everything it started.")
++                Text("Running now. CPU is of one core; a command counts everything it started.")
 +                    .font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
 +            }
 +        }
