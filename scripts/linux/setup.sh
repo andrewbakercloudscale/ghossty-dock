@@ -87,11 +87,14 @@ function fetch_blueprint() {
     python3 -c 'import gi' 2>/dev/null || die "python3-gi is missing (apt install python3-gi)"
     rm -rf "$VENDOR/blueprint"
     python3 -m venv --system-site-packages "$VENDOR/blueprint" || die "python3 -m venv failed (apt install python3-venv)"
-    "$VENDOR/blueprint/bin/pip" install -q \
-        "git+https://gitlab.gnome.org/GNOME/blueprint-compiler.git@$BLUEPRINT_VERSION" ||
-        die "pip could not install blueprint-compiler $BLUEPRINT_VERSION"
+    # Its tags are no pip project (no pyproject.toml): it runs from its source.
+    git clone -q --depth 1 --branch "$BLUEPRINT_VERSION" \
+        https://gitlab.gnome.org/GNOME/blueprint-compiler.git "$VENDOR/blueprint/src" ||
+        die "could not fetch blueprint-compiler $BLUEPRINT_VERSION"
     mkdir -p "$VENDOR/bin" || exit 1
-    ln -sf "$VENDOR/blueprint/bin/blueprint-compiler" "$bin" || exit 1
+    rm -f "$bin"
+    printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$VENDOR/blueprint/bin/python3" \
+        "$VENDOR/blueprint/src/blueprint-compiler.py" >"$bin" && chmod +x "$bin" || exit 1
     "$bin" --version >/dev/null || die "blueprint-compiler does not run"
 }
 
