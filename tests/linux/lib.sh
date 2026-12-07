@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Shared helpers for tests/linux/*.sh. Source it:  source "$(dirname "$0")/lib.sh"
+#
+#   dock_headless <cmd...>   run cmd under Xvfb + a private D-Bus session, with
+#                            HOME, XDG dirs and GHOSTTY_DOCK_STATE in a temp dir
+#   dock_launch <ghostty>    start the app (inside dock_headless); sets DOCK_PID
+#   dock_wait_window [secs]  wait for its X window; prints the window id
+#   dock_shot <name>         screenshot to $DOCK_SHOTS/<name>.png
+#   dock_fake_session <surface> <status> [name] [cwd]  write a srf-*.json
+#   ok / fail / finish       TAP-ish reporting; finish exits non-zero on failure
+
+DOCK_ROOT=${DOCK_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
+DOCK_BIN=${DOCK_BIN:-$DOCK_ROOT/vendor/ghostty/zig-out/bin/ghostty}
+DOCK_SHOTS=${DOCK_SHOTS:-$DOCK_ROOT/build/screenshots}
+DOCK_FAILS=0
+DOCK_PASSES=0
+
+function ok() { DOCK_PASSES=$((DOCK_PASSES + 1)); echo "ok    $*"; }
+function fail() { DOCK_FAILS=$((DOCK_FAILS + 1)); echo "FAIL  $*"; }
+function finish() {
+    echo "== $DOCK_PASSES passed, $DOCK_FAILS failed"
+    [ "$DOCK_FAILS" -eq 0 ]
+}
+
+# A private world: nothing touches the real ~/.local/state or ~/.config.
+function dock_sandbox() {
+    DOCK_TMP=$(mktemp -d)
+    export DOCK_REAL_HOME="$HOME"
+    export HOME="$DOCK_TMP/home"
+    export XDG_CONFIG_HOME="$HOME/.config" XDG_STATE_HOME="$HOME/.local/state"
+    export XDG_DATA_HOME="$HOME/.local/share" XDG_CACHE_HOME="$HOME/.cache"
+    export GHOSTTY_DOCK_STATE="$HOME/.local/state/ghostty-dock"
+    mkdir -p "$GHOSTTY_DOCK_STATE/sessions" "$XDG_CONFIG_HOME/ghostty"
+    # Quiet, fast, deterministic terminals.
+    printf 'confirm-close-surface = false\nwindow-width = 160\nwindow-height = 45\n' >"$XDG_CONFIG_HOME/ghostty/config"
+    trap 'dock_cleanup' EXIT
+}
+
+function dock_cleanup() {
+    [ -n "${DOCK_PID:-}" ] && kill "$DOCK_PID" 2>/dev/null
+    [ -n "${DOCK_TMP:-}" ] && rm -rf "$DOCK_TMP"
+}
+
+# Re-runs the calling script under Xvfb and a D-Bus session unless already there.
+function dock_headless() {
+    if [ -z "${DOCK_IN_XVFB:-}" ]; then
+        export DOCK_IN_XVFB=1
+        exec xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- "$@"
+    fi
+}
+
+function dock_launch() {
+    local bin=${1:-$DOCK_BIN}
+    shift
+    export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1
+    "$bin" --gtk-single-instance=false "$@" >"$DOCK_TMP/app.log" 2>&1 &
+    DOCK_PID=$!
+}
+
+function dock_wait_window() {
+    local secs=${1:-20} i wid
+    for ((i = 0; i < secs * 4; i++)); do
+        wid=$(xdotool search --pid "$DOCK_PID" --onlyvisible 2>/dev/null | head -1)
+        [ -n "$wid" ] && { echo "$wid"; return 0; }
+        sleep 0.25
+    done
+    return 1
+}
+
+function dock_shot() {
+    mkdir -p "$DOCK_SHOTS" && import -window root "$DOCK_SHOTS/$1.png"
+}
+
+# The hook's file format (bin/ghostty-dock-hook record_state).
+function dock_fake_session() {
+    local surface=$1 status=$2 name=${3:-proj} cwd=${4:-/tmp/$3} now
+    now=$(date +%s)
+    jq -nc --arg k "srf-$surface" --arg st "$status" --arg n "$name" --arg cwd "$cwd" --argjson now "$now" \
+        '{key:$k,status:$st,since:$now,updated:$now,created:$now,session_id:("sid-"+$n),project:$cwd,cwd:$cwd,
+          name:$n,claude_pid:null,ghostty_pid:null,tty:null,event:"Stop",tool:null,
+          prompt:(if $st=="waiting" then "Allow Bash: npm test" else null end),
+          ask:(if $st=="waiting" then {kind:"permission"} else null end)}' \
+        >"$GHOSTTY_DOCK_STATE/sessions/srf-$surface.json.tmp" &&
+        mv "$GHOSTTY_DOCK_STATE/sessions/srf-$surface.json.tmp" "$GHOSTTY_DOCK_STATE/sessions/srf-$surface.json"
+}
