@@ -68,6 +68,32 @@ final class ScriptsTests: XCTestCase {
         XCTAssertEqual(s[0].rss, (2768 + 50000 + 10000 + 1000) * 1024)
     }
 
+    func testScriptsRunByScriptsAreChildren() {
+        let ps = """
+          100     1   5.0 200000 10:00 claude --resume x
+          200   100   0.0   2768 02:13 \(shell)
+          300   200   1.0   5000 02:10 bash deploy.sh
+          310   300   2.0   6000 02:00 /usr/bin/python3 -u tools/build.py --fast
+          320   310  30.0   9000 01:30 node scripts/bundle.js
+          330   320  40.0   1000 01:00 esbuild x
+          340   300   0.0   1000 00:30 python3 -c print(1)
+          350   300   0.0   1000 00:30 grep x
+        """
+        let s = DockScripts.scripts(DockScripts.parse(ps: ps))
+        XCTAssertEqual(s.count, 1)
+        let root = s[0]
+        XCTAssertEqual(Set(root.pids), [200, 300, 310, 320, 330, 340, 350], "stopping it stops every child")
+        XCTAssertEqual(root.children.map(\.id), [310], "bash deploy.sh is the command itself; python -c is not a script")
+        let build = root.children[0]
+        XCTAssertEqual(build.command, "python3 -u tools/build.py --fast")
+        XCTAssertEqual(Set(build.pids), [310, 320, 330])
+        XCTAssertEqual(build.children.map(\.id), [320])
+        XCTAssertEqual(build.children[0].pids, [320, 330])
+        XCTAssertEqual(root.scriptCount, 2)
+        XCTAssertEqual(root.cpu, 73, accuracy: 0.01)
+        XCTAssertEqual(root.busiest, "esbuild")
+    }
+
     func testRealPS() throws {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/ps")

@@ -3225,10 +3225,10 @@ index 0000000..3725d37
 +}
 diff --git a/macos/Sources/Features/Dock/DockBrowser.swift b/macos/Sources/Features/Dock/DockBrowser.swift
 new file mode 100644
-index 0000000..990b40f
+index 0000000..7382c2c
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockBrowser.swift
-@@ -0,0 +1,565 @@
+@@ -0,0 +1,634 @@
 +import AppKit
 +import SwiftUI
 +
@@ -3792,6 +3792,75 @@ index 0000000..990b40f
 +extension View {
 +    func dockResizeCursor(_ cursor: NSCursor, dragging: Bool, onHover: @escaping (Bool) -> Void = { _ in }) -> some View {
 +        modifier(DockResizeCursor(cursor: cursor, dragging: dragging, onHover: onHover))
++    }
++}
++
++/// What clicking a web link in the terminal does: asks, with a menu at the
++/// pointer (open here, open in the browser, copy), or does one of them.
++enum DockLinkMenu {
++    static let key = "dock.linkClick"
++
++    enum Choice: String, CaseIterable {
++        case ask, dock, browser
++        var label: String {
++            switch self {
++            case .ask: return "Ask, with a menu"
++            case .dock: return "Open in Ghostty Dock"
++            case .browser: return "Open in your browser"
++            }
++        }
++    }
++
++    static var choice: Choice { Choice(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .ask }
++
++    /// True when it dealt with `url`: a web link, and the choice is to ask
++    /// or to use the browser. Opening in the dock is left to the caller.
++    @MainActor static func handle(_ url: URL, from view: Ghostty.SurfaceView?) -> Bool {
++        guard ["http", "https"].contains(url.scheme?.lowercased()), let view else { return false }
++        switch choice {
++        case .dock: return false
++        case .browser:
++            NSWorkspace.shared.open(url)
++            return true
++        case .ask:
++            // After the click is done: the menu runs its own loop, which must
++            // not be inside the terminal's action callback.
++            DispatchQueue.main.async { show(url, in: view) }
++            return true
++        }
++    }
++
++    @MainActor private static func show(_ url: URL, in view: Ghostty.SurfaceView) {
++        let menu = NSMenu()
++        let title = NSMenuItem(title: url.absoluteString.count > 60 ? String(url.absoluteString.prefix(57)) + "…" : url.absoluteString,
++                               action: nil, keyEquivalent: "")
++        title.isEnabled = false
++        menu.addItem(title)
++        menu.addItem(.separator())
++        let browser = NSWorkspace.shared.urlForApplication(toOpen: url)
++            .map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? "Browser"
++        menu.addItem(Item("Open in Ghostty Dock", "sidebar.right") {
++            if !DockBrowser.open(url, from: view) { NSWorkspace.shared.open(url) }
++        })
++        menu.addItem(Item("Open in \(browser)", "safari") { NSWorkspace.shared.open(url) })
++        menu.addItem(Item("Copy Link", "doc.on.doc") {
++            NSPasteboard.general.clearContents()
++            NSPasteboard.general.setString(url.absoluteString, forType: .string)
++        })
++        let at = view.window.map { view.convert($0.mouseLocationOutsideOfEventStream, from: nil) } ?? .zero
++        menu.popUp(positioning: nil, at: at, in: view)
++    }
++
++    private final class Item: NSMenuItem {
++        let run: () -> Void
++        init(_ title: String, _ icon: String, _ run: @escaping () -> Void) {
++            self.run = run
++            super.init(title: title, action: #selector(go), keyEquivalent: "")
++            target = self
++            image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
++        }
++        required init(coder: NSCoder) { fatalError() }
++        @objc private func go() { run() }
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockBrowserTabs.swift b/macos/Sources/Features/Dock/DockBrowserTabs.swift
@@ -9974,10 +10043,10 @@ index 0000000..1ed1409
 +}
 diff --git a/macos/Sources/Features/Dock/DockScripts.swift b/macos/Sources/Features/Dock/DockScripts.swift
 new file mode 100644
-index 0000000..d620468
+index 0000000..410a052
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockScripts.swift
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,232 @@
 +import Darwin
 +import Foundation
 +
@@ -10080,6 +10149,12 @@ index 0000000..d620468
 +        let seconds: Int
 +        /// Its busiest process, when that is not the shell: what is doing the work.
 +        let busiest: String?
++        /// Scripts it ran, each with what they started. Its own figures and
++        /// pids include theirs, so stopping it stops them too.
++        var children: [Proc] = []
++
++        /// It and every script under it, at any depth.
++        var scriptCount: Int { children.reduce(0) { $0 + 1 + $1.scriptCount } }
 +    }
 +
 +    /// `ps -axww -o pid=,ppid=,%cpu=,rss=,etime=,args=` in the C locale.
@@ -10104,24 +10179,76 @@ index 0000000..d620468
 +    }
 +
 +    /// Every command Claude sessions are running: a Claude shell whose
-+    /// parent is not one too, with its whole tree.
++    /// parent is not one too, with its whole tree, and the scripts it ran
++    /// as its children.
 +    static func scripts(_ all: [PS]) -> [Proc] {
 +        let byPid = Dictionary(all.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
 +        let kids = Dictionary(grouping: all, by: \.ppid)
 +        return all.compactMap { p -> Proc? in
 +            guard isClaudeShell(p.args), !(byPid[p.ppid].map { isClaudeShell($0.args) } ?? false) else { return nil }
-+            var tree: [PS] = [], stack = [p]
-+            while let next = stack.popLast(), tree.count < 500 {
-+                tree.append(next)
-+                stack += kids[next.pid] ?? []
-+            }
-+            let busiest = tree.dropFirst().max { $0.cpu < $1.cpu }
-+            return Proc(id: p.pid, owner: p.ppid, command: command(of: p.args), pids: tree.map(\.pid),
-+                        cpu: tree.reduce(0) { $0 + $1.cpu }, rss: tree.reduce(0) { $0 + $1.rss },
-+                        seconds: p.seconds,
-+                        busiest: busiest.flatMap { $0.cpu >= 1 ? program($0.args) : nil })
++            var budget = 500
++            return node(p, owner: p.ppid, command: command(of: p.args), kids: kids, budget: &budget)
 +        }
 +        .sorted { $0.seconds > $1.seconds }
++    }
++
++    /// `p` with everything under it. A script found below it becomes a
++    /// child, with its own tree, unless it is just what `p`'s command says
++    /// to run (`bash deploy.sh` under a shell told to `bash deploy.sh`).
++    private static func node(_ p: PS, owner: Int32, command: String, kids: [Int32: [PS]], budget: inout Int) -> Proc {
++        var tree: [PS] = [], children: [Proc] = []
++        var stack = [p]
++        while let next = stack.popLast(), budget > 0 {
++            budget -= 1
++            tree.append(next)
++            for k in kids[next.pid] ?? [] {
++                if let arg = scriptArg(k.args), !(next.pid == p.pid && has(command, arg)) {
++                    children.append(node(k, owner: owner, command: label(k.args), kids: kids, budget: &budget))
++                } else {
++                    stack.append(k)
++                }
++            }
++        }
++        let busiest = tree.dropFirst().max { $0.cpu < $1.cpu }
++        let childCPU = children.reduce(0) { $0 + $1.cpu }, childRSS = children.reduce(0) { $0 + $1.rss }
++        let busiestChild = children.max { $0.cpu < $1.cpu }
++        let ownBusy = busiest.flatMap { $0.cpu >= 1 ? program($0.args) : nil }
++        return Proc(id: p.pid, owner: owner, command: command,
++                    pids: tree.map(\.pid) + children.flatMap(\.pids),
++                    cpu: tree.reduce(0) { $0 + $1.cpu } + childCPU,
++                    rss: tree.reduce(0) { $0 + $1.rss } + childRSS,
++                    seconds: p.seconds,
++                    busiest: (busiestChild.map { $0.cpu > (busiest?.cpu ?? 0) } ?? false) ? busiestChild?.busiest : ownBusy,
++                    children: children.sorted { $0.seconds > $1.seconds })
++    }
++
++    private static let interpreters: Set<String> = [
++        "bash", "sh", "zsh", "dash", "fish", "node", "ruby", "perl", "deno", "bun", "tsx", "ts-node", "osascript", "php",
++    ]
++
++    /// The script a process runs, when it is an interpreter given a script
++    /// file (`bash deploy.sh`, `python3 tools/x.py`), or a Claude shell's
++    /// command; nil for anything else.
++    static func scriptArg(_ args: String) -> String? {
++        if isClaudeShell(args) { return command(of: args) }
++        let words = args.split(separator: " ").map(String.init)
++        guard let first = words.first else { return nil }
++        let prog = (first as NSString).lastPathComponent
++        guard interpreters.contains(prog) || prog.hasPrefix("python") else { return nil }
++        for w in words.dropFirst() {
++            if w == "-c" || w == "-e" || w == "-m" { return nil }
++            if w.hasPrefix("-") { continue }
++            return (w as NSString).lastPathComponent
++        }
++        return nil
++    }
++
++    /// How a child script is shown: its arguments, the interpreter's path cut
++    /// to its name, or a Claude shell's command.
++    static func label(_ args: String) -> String {
++        if isClaudeShell(args) { return command(of: args) }
++        guard let space = args.firstIndex(of: " ") else { return program(args) }
++        return program(args) + args[space...]
 +    }
 +
 +    /// What Claude asked to run: the text of `eval '...'` in its shell's
@@ -12834,10 +12961,10 @@ index 0000000..d13a50e
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 0000000..2443f74
+index 0000000..00e52b7
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,624 @@
+@@ -0,0 +1,666 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -12986,6 +13113,7 @@ index 0000000..2443f74
 +    @AppStorage(DockSettings.showSidebarKey) private var showSidebar = true
 +    @AppStorage(DockSettings.orderKey) private var order = DockSettings.Order.alphabetical
 +    @AppStorage(DockSettings.newOnTopKey) private var newOnTop = true
++    @AppStorage(DockLinkMenu.key) private var linkClick = DockLinkMenu.Choice.ask
 +    @AppStorage(DockSettings.showTabBarKey) private var showTabBar = false
 +    @AppStorage(DockSettings.jumpHotKeyKey) private var jumpHotKey = true
 +    @AppStorage(DockSettings.dockBadgeKey) private var dockBadge = true
@@ -13026,19 +13154,53 @@ index 0000000..2443f74
 +    @State private var loginError: String?
 +    @AppStorage(DockSettingsWindow.tabKey) private var tab = "sidebar"
 +
-+    /// One short page per tab; one taller than the screen scrolls.
++    private static let tabs: [(id: String, title: String, icon: String)] = [
++        ("sidebar", "Sidebar", "sidebar.left"),
++        ("theme", "Theme", "paintpalette"),
++        ("notifications", "Alerts", "bell.badge"),
++        ("bell", "Bell", "bell"),
++        ("shortcuts", "Shortcuts", "keyboard"),
++        ("app", "App", "gearshape"),
++        ("about", "About", "info.circle"),
++    ]
++
++    /// One short page per tab; one taller than the screen scrolls. The tabs
++    /// are a toolbar of icons, as in System Settings: the stock tab view's
++    /// segmented bar ran into the window's edges at this width.
 +    var body: some View {
-+        TabView(selection: $tab) {
-+            page { sidebar }.tabItem { Label("Sidebar", systemImage: "sidebar.left") }.tag("sidebar")
-+            page { themePage }.tabItem { Label("Theme", systemImage: "paintpalette") }.tag("theme")
-+            page { notifications }.tabItem { Label("Notifications", systemImage: "bell.badge") }.tag("notifications")
-+            page { bell }.tabItem { Label("Bell", systemImage: "bell") }.tag("bell")
-+            page { shortcuts }.tabItem { Label("Shortcuts", systemImage: "keyboard") }.tag("shortcuts")
-+            page { app }.tabItem { Label("App", systemImage: "gearshape") }.tag("app")
-+            DockAboutView(width: 500).frame(height: 640)
-+                .tabItem { Label("About", systemImage: "info.circle") }.tag("about")
++        VStack(spacing: 0) {
++            HStack(spacing: 2) {
++                ForEach(Self.tabs, id: \.id) { t in
++                    let on = tab == t.id
++                    Button { tab = t.id } label: {
++                        VStack(spacing: 3) {
++                            Image(systemName: t.icon).font(.system(size: 17)).frame(height: 20)
++                            Text(t.title).font(.system(size: 11))
++                        }
++                        .foregroundStyle(on ? Color.accentColor : Color.secondary)
++                        .frame(width: 62, height: 48)
++                        .background(RoundedRectangle(cornerRadius: 7)
++                            .fill(on ? Color.accentColor.opacity(0.14) : Color.clear))
++                        .contentShape(Rectangle())
++                    }
++                    .buttonStyle(.plain)
++                }
++            }
++            .padding(.horizontal, 12).padding(.vertical, 8)
++            .frame(maxWidth: .infinity)
++            Divider()
++            Group {
++                switch tab {
++                case "theme": page { themePage }
++                case "notifications": page { notifications }
++                case "bell": page { bell }
++                case "shortcuts": page { shortcuts }
++                case "app": page { app }
++                case "about": DockAboutView(width: 500).frame(height: 640)
++                default: page { sidebar }
++                }
++            }
 +        }
-+        .padding(.top, 8)
 +        .frame(width: 500)
 +        .fixedSize(horizontal: false, vertical: true)
 +    }
@@ -13246,6 +13408,13 @@ index 0000000..2443f74
 +    }
 +
 +    @ViewBuilder private var app: some View {
++            Section {
++                Picker("Clicking a web link", selection: $linkClick) {
++                    ForEach(DockLinkMenu.Choice.allCases, id: \.self) { Text($0.label).tag($0) }
++                }
++                Text("Ask shows a menu: open it in Ghostty Dock, open it in your browser, or copy it.")
++                    .font(.callout)
++            }
 +            Section {
 +                Toggle("Reopen Claude sessions when Ghostty Dock starts", isOn: $restoreSessions)
 +                Text("After a quit or crash, every session that was open comes back as a tab with claude --resume.")
@@ -17561,10 +17730,10 @@ index 0000000..0dd286d
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageModel.swift b/macos/Sources/Features/Dock/DockUsageModel.swift
 new file mode 100644
-index 0000000..97f27ea
+index 0000000..db91afc
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageModel.swift
-@@ -0,0 +1,433 @@
+@@ -0,0 +1,434 @@
 +import AppKit
 +import Combine
 +import Darwin
@@ -17917,7 +18086,8 @@ index 0000000..97f27ea
 +            let alert = NSAlert()
 +            alert.messageText = "Stop this command of \(session)?"
 +            alert.informativeText = String(p.command.prefix(300))
-+                + "\n\nIt and the \(p.pids.count - 1) processes it started are asked to end, and made to after 3 seconds. Claude sees the command fail."
++                + "\n\nIt" + (p.children.isEmpty ? "" : ", the \(p.scriptCount) scripts it ran,")
++                + " and the \(p.pids.count - 1) processes it started are asked to end, and made to after 3 seconds. Claude sees the command fail."
 +            alert.addButton(withTitle: "Stop")
 +            alert.addButton(withTitle: "Cancel")
 +            alert.showsSuppressionButton = true
@@ -18000,10 +18170,10 @@ index 0000000..97f27ea
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..6035f00
+index 0000000..71f3442
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1393 @@
+@@ -0,0 +1,1442 @@
 +import Charts
 +import SwiftUI
 +
@@ -19294,6 +19464,34 @@ index 0000000..6035f00
 +
 +// MARK: Scripts
 +
++/// Soft pastel backgrounds for a script's child scripts, one per depth.
++enum DockScriptTint {
++    static func color(_ depth: Int) -> Color {
++        let hues: [Color] = [
++            Color(red: 0.55, green: 0.70, blue: 1.00),  // blue
++            Color(red: 0.75, green: 0.60, blue: 1.00),  // lavender
++            Color(red: 0.45, green: 0.85, blue: 0.65),  // mint
++            Color(red: 1.00, green: 0.70, blue: 0.50),  // peach
++        ]
++        return hues[depth % hues.count].opacity(0.16)
++    }
++}
++
++/// A vertical dotted line, joining a command to the scripts it ran.
++struct DockDottedLine: View {
++    var body: some View {
++        GeometryReader { g in
++            Path { p in
++                p.move(to: CGPoint(x: g.size.width / 2, y: 0))
++                p.addLine(to: CGPoint(x: g.size.width / 2, y: g.size.height))
++                p.move(to: CGPoint(x: g.size.width / 2, y: 14))
++                p.addLine(to: CGPoint(x: g.size.width, y: 14))
++            }
++            .stroke(DockPalette.grey.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
++        }
++    }
++}
++
 +/// What every Claude session is running, with its CPU and memory, and Stop.
 +private struct DockUsageScriptsTab: View {
 +    let row: DockSessions.Row?
@@ -19324,11 +19522,12 @@ index 0000000..6035f00
 +                    UsageStat(label: list.count == 1 ? "command" : "commands",
 +                              value: "\(list.count)", color: DockPalette.green)
 +                    UsageStat(label: owners.count == 1 ? "session" : "sessions", value: "\(owners.count)")
-+                    UsageStat(label: "CPU", value: String(format: "%.0f%%", total),
++                    UsageStat(label: String(format: "of one core, %.0f%% of the Mac", total / Double(Self.cores)),
++                              value: String(format: "%.0f%%", total),
 +                              color: total >= 80 ? UsageColor.red : total >= 25 ? UsageColor.yellow : DockPalette.text)
 +                    UsageStat(label: "memory", value: bytes(list.reduce(0) { $0 + $1.rss }))
 +                }
-+                Text("Running now. CPU is of one core; a command counts everything it started.")
++                Text("CPU is a share of one core: 100% is one core flat out, and this Mac has \(Self.cores), so \(Self.cores * 100)% is all of it. A command counts everything it started.")
 +                    .font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
 +            }
 +        }
@@ -19359,7 +19558,23 @@ index 0000000..6035f00
 +        sessions.rows.first { $0.pid == owner }?.name ?? "Claude outside the dock (pid \(owner))"
 +    }
 +
-+    private func line(_ p: DockScripts.Proc, session: String) -> some View {
++    /// A command, then each script it ran in its own panel below it,
++    /// indented on a dotted line, tinted by depth.
++    private func line(_ p: DockScripts.Proc, session: String, depth: Int = 0) -> AnyView {
++        AnyView(VStack(alignment: .leading, spacing: 6) {
++            figures(p, session: session)
++            ForEach(p.children) { c in
++                HStack(alignment: .top, spacing: 6) {
++                    DockDottedLine().frame(width: 8)
++                    line(c, session: session, depth: depth + 1)
++                        .padding(8)
++                        .background(RoundedRectangle(cornerRadius: 7).fill(DockScriptTint.color(depth)))
++                }
++            }
++        })
++    }
++
++    private func figures(_ p: DockScripts.Proc, session: String) -> some View {
 +        VStack(alignment: .leading, spacing: 3) {
 +            Text(p.command)
 +                .font(.system(size: 11, design: .monospaced))
@@ -19376,7 +19591,7 @@ index 0000000..6035f00
 +                     + Text(bytes(p.rss))
 +                     + Text(p.pids.count > 1 ? "  ·  \(p.pids.count) processes" : "").foregroundColor(DockPalette.grey))
 +                        .lineLimit(1).minimumScaleFactor(0.8)
-+                        .help("Running for · CPU, percent of one core · memory")
++                        .help("Running for · CPU, a share of one core (this Mac has \(Self.cores)) · memory")
 +                    if let b = p.busiest {
 +                        Text("Busiest: \(b)").foregroundStyle(DockPalette.grey)
 +                            .lineLimit(1).truncationMode(.middle)
@@ -19389,13 +19604,17 @@ index 0000000..6035f00
 +                }
 +                .buttonStyle(.bordered).controlSize(.small)
 +                .tint(UsageColor.red)
-+                .help("End it and everything it started")
++                .help(p.children.isEmpty ? "End it and everything it started"
++                      : "End it, the scripts it ran, and everything they started")
 +            }
 +            .font(.system(size: 11).monospacedDigit())
 +        }
 +    }
 +
-+    private func cpu(_ v: Double) -> String { String(format: "%.0f%% CPU", v) }
++    /// CPU as a share of one core, which is how ps and Activity Monitor
++    /// count it: a busy command on several cores goes past 100%.
++    private func cpu(_ v: Double) -> String { String(format: "%.0f%% of a core", v) }
++    static let cores = max(ProcessInfo.processInfo.activeProcessorCount, 1)
 +}
 diff --git a/macos/Sources/Features/Dock/DockViewer.swift b/macos/Sources/Features/Dock/DockViewer.swift
 new file mode 100644
@@ -20637,7 +20856,7 @@ index e19d671..ea8d897 100644
      }
  
 diff --git a/macos/Sources/Ghostty/Ghostty.App.swift b/macos/Sources/Ghostty/Ghostty.App.swift
-index 2f0644b..12cd654 100644
+index 2f0644b..f114256 100644
 --- a/macos/Sources/Ghostty/Ghostty.App.swift
 +++ b/macos/Sources/Ghostty/Ghostty.App.swift
 @@ -334,6 +334,13 @@ extension Ghostty {
@@ -20686,7 +20905,7 @@ index 2f0644b..12cd654 100644
          ) -> Bool {
              let action = Ghostty.Action.OpenURL(c: v)
  
-@@ -718,6 +731,15 @@ extension Ghostty {
+@@ -718,6 +731,16 @@ extension Ghostty {
                  url = URL(filePath: expandedPath)
              }
  
@@ -20694,7 +20913,8 @@ index 2f0644b..12cd654 100644
 +            if let target, target.tag == GHOSTTY_TARGET_SURFACE, let surface = target.target.surface,
 +               MainActor.assumeIsolated({
 +                   let view = surfaceView(from: surface)
-+                   return DockBrowser.open(url, from: view) || DockViewer.open(url, from: view)
++                   return DockLinkMenu.handle(url, from: view)
++                       || DockBrowser.open(url, from: view) || DockViewer.open(url, from: view)
 +               }) {
 +                return true
 +            }
