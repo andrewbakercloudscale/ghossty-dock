@@ -5,7 +5,8 @@
 #   vendor/blueprint           blueprint-compiler >= 0.16 in a venv (apt has 0.12)
 #   vendor/bin                 blueprint-compiler on PATH for the build
 #   vendor/ghostty             Ghostty v1.3.1 with patches/ghostty-dock.patch,
-#                              committed as "base" (tag dock-base), then
+#                              committed as "base" (branch dock-base; a tag on
+#                              HEAD would make Ghostty's build call it a release), then
 #                              patches/ghostty-dock-gtk.patch on top (branch main)
 #
 # Safe to run again: each step is skipped when already done.
@@ -108,8 +109,8 @@ function fetch_ghostty() {
         rm -rf "$SRC"
     fi
     if [ -d "$SRC/.git" ]; then
-        git -C "$SRC" rev-parse -q --verify refs/tags/dock-base >/dev/null ||
-            die "vendor/ghostty has no dock-base tag: run with --reset"
+        git -C "$SRC" rev-parse -q --verify refs/heads/dock-base >/dev/null ||
+            die "vendor/ghostty has no dock-base branch: run with --reset"
         return
     fi
     source "$ROOT/scripts/update-config.sh" && dock_update_config
@@ -122,13 +123,13 @@ function fetch_ghostty() {
     git -C "$SRC" add -A &&
         git -C "$SRC" -c user.name="Ghostty Dock" -c user.email=dock@localhost \
             commit -q -m "base: Ghostty $GHOSTTY_TAG + patches/ghostty-dock.patch" &&
-        git -C "$SRC" tag dock-base || exit 1
-    echo "== vendor/ghostty: base committed (tag dock-base)"
+        git -C "$SRC" branch dock-base || exit 1
+    echo "== vendor/ghostty: base committed (branch dock-base)"
 }
 
 function apply_gtk() {
     [ -f "$GTK_PATCH" ] || { echo "== no patches/ghostty-dock-gtk.patch yet: vendor/ghostty is the base"; return; }
-    if git -C "$SRC" rev-parse -q --verify refs/tags/dock-gtk-applied >/dev/null; then
+    if git -C "$SRC" rev-parse -q --verify refs/heads/dock-gtk-applied >/dev/null; then
         return
     fi
     if [ "$(git -C "$SRC" rev-parse HEAD)" != "$(git -C "$SRC" rev-parse dock-base)" ]; then
@@ -139,7 +140,7 @@ function apply_gtk() {
     git -C "$SRC" add -A &&
         git -C "$SRC" -c user.name="Ghostty Dock" -c user.email=dock@localhost \
             commit -q -m "gtk: patches/ghostty-dock-gtk.patch" &&
-        git -C "$SRC" tag dock-gtk-applied || exit 1
+        git -C "$SRC" branch dock-gtk-applied || exit 1
     echo "== vendor/ghostty: GTK patch applied"
 }
 
