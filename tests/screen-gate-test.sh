@@ -51,6 +51,38 @@ function run_gate() {
     echo "$took $out"
 }
 
+# Linux: the idle time comes from GNOME's IdleMonitor over gdbus, else
+# xprintidle. Stand-ins for both on PATH; no GHOSTTY_DOCK_TEST_IDLE.
+function linux_idle_checks() {
+    local fake="$TMP/fakebin" t0
+    mkdir -p "$fake"
+    printf '#!/bin/sh\ncat "%s/mutter" 2>/dev/null || exit 1\n' "$TMP" >"$fake/gdbus"
+    printf '#!/bin/sh\ncat "%s/xidle" 2>/dev/null || exit 1\n' "$TMP" >"$fake/xprintidle"
+    chmod +x "$fake/gdbus" "$fake/xprintidle"
+    function gate_idle() {
+        t0=$SECONDS
+        PATH="$fake:$PATH" GHOSTTY_DOCK_STATE="$TMP/state" GHOSTTY_DOCK_SCREEN_QUIET=10 \
+            "$GATE" <<<"$(hook_json mcp__claude-in-chrome__navigate '{"url":"http://x.test/i"}' "$1")" >/dev/null
+        echo $((SECONDS - t0))
+    }
+    echo '(uint64 30000,)' >"$TMP/mutter"
+    local took
+    took=$(gate_idle l1)
+    check "Linux: Mutter's idle time lets it go after the panel's 3s" "$((took >= 3 && took < 6))" "1"
+    rm -f "$TMP/mutter"
+    echo 30000 >"$TMP/xidle"
+    took=$(gate_idle l2)
+    check "Linux: xprintidle stands in without GNOME" "$((took >= 3 && took < 6))" "1"
+    echo 1000 >"$TMP/xidle"
+    gate_idle l3 >/dev/null &
+    local pid=$!
+    /bin/sleep 5
+    check "Linux: still waiting while xprintidle says typing" "$(kill -0 $pid 2>/dev/null && echo waiting)" "waiting"
+    echo 30000 >"$TMP/xidle"
+    wait $pid
+    check "Linux: goes once the pause comes" "$?" "0"
+}
+
 function main() {
     [ $# -eq 0 ] || usage
     TMP=$(mktemp -d)
@@ -66,10 +98,10 @@ function main() {
     # Playwright opens its browser on its first call, whatever it is.
     r=$(run_gate 30 "$(hook_json mcp__claude-in-chrome__computer '{"action":"screenshot"}' s7)")
     check "a Chrome screenshot waits like any action" \
-        "$(case "${r%% *}" in 3 | 4) echo ok ;; *) echo "${r%% *}s" ;; esac)" "ok"
+        "$(case "${r%% *}" in (3 | 4) echo ok ;; (*) echo "${r%% *}s" ;; esac)" "ok"
     r=$(run_gate 30 "$(hook_json mcp__playwright__browser_snapshot '{}' s8)")
     check "a Playwright snapshot waits like any action" \
-        "$(case "${r%% *}" in 3 | 4) echo ok ;; *) echo "${r%% *}s" ;; esac)" "ok"
+        "$(case "${r%% *}" in (3 | 4) echo ok ;; (*) echo "${r%% *}s" ;; esac)" "ok"
 
     touch "$TMP/state/screen-gate-off"
     r=$(run_gate 0 "$(hook_json mcp__claude-in-chrome__navigate '{"url":"https://example.com"}')")
@@ -78,7 +110,7 @@ function main() {
 
     r=$(run_gate 30 "$(hook_json mcp__claude-in-chrome__navigate '{"url":"https://example.com"}')")
     check "already quiet: shows the panel briefly (3s), then goes" \
-        "$(case "${r%% *}" in 3 | 4) echo ok ;; *) echo "${r%% *}s" ;; esac)" "ok"
+        "$(case "${r%% *}" in (3 | 4) echo ok ;; (*) echo "${r%% *}s" ;; esac)" "ok"
 
     r=$(run_gate 0 "$(hook_json mcp__claude-in-chrome__computer '{"action":"left_click"}')")
     check "same session straight after has the lease" "$r" "0 "
@@ -157,6 +189,8 @@ function main() {
         "$GATE" --open http://x.test/b
     check "--open outside Claude Code opens at once" "$((SECONDS - t0 < 2)):$(cat "$TMP/opened" 2>/dev/null)" \
         "1:http://x.test/b"
+
+    [ "$(uname -s)" = Linux ] && linux_idle_checks
 
     echo "passed: $PASSED, failed: $FAILED"
     [ "$FAILED" -eq 0 ]

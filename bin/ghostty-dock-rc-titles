@@ -20,11 +20,15 @@ GHOSTTY_DOCK_RC_KEEP_ENDED=1 to keep ended entries.
   ghostty-dock-rc-titles [--dry-run]
 
 Overrides for tests: GHOSTTY_DOCK_API (base URL), GHOSTTY_DOCK_TOKEN.
+
+The login is Claude Code's: the macOS Keychain item "Claude Code-credentials",
+or on Linux ~/.claude/.credentials.json (where Claude Code keeps it there).
 """
 import calendar
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -53,15 +57,32 @@ def log(msg):
         pass
 
 
+LINUX = sys.platform.startswith("linux")
+CREDENTIALS = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude"), ".credentials.json")
+LOGIN_STORE = CREDENTIALS if LINUX else "the Keychain"
+
+
+def credentials():
+    """Claude Code's stored login as JSON text, or None."""
+    if LINUX:
+        try:
+            with open(CREDENTIALS) as f:
+                return f.read()
+        except OSError:
+            return None
+    r = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
+                       capture_output=True, text=True, timeout=20)
+    return r.stdout if r.returncode == 0 else None
+
+
 def token():
     if os.environ.get("GHOSTTY_DOCK_TOKEN"):
         return os.environ["GHOSTTY_DOCK_TOKEN"]
-    r = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
-                       capture_output=True, text=True, timeout=20)
-    if r.returncode != 0:
+    text = credentials()
+    if text is None:
         return None
     try:
-        oauth = json.loads(r.stdout)["claudeAiOauth"]
+        oauth = json.loads(text)["claudeAiOauth"]
     except (ValueError, KeyError, TypeError):
         return None
     if oauth.get("expiresAt") and oauth["expiresAt"] / 1000 < time.time():
@@ -95,8 +116,11 @@ def alive(pid):
         return True
 
 
+GIT = "/usr/bin/git" if os.path.exists("/usr/bin/git") else (shutil.which("git") or "git")
+
+
 def repo_name(cwd):
-    r = subprocess.run(["/usr/bin/git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+    r = subprocess.run([GIT, "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"],
                        capture_output=True, text=True, timeout=10)
     common = r.stdout.strip() if r.returncode == 0 else ""
     # The main repo's name for a worktree, else the folder's.
@@ -247,7 +271,7 @@ def main():
     tok = token()
     if not tok:
         save_seen(seen)
-        log("no usable Claude login in the Keychain; titles left alone")
+        log(f"no usable Claude login in {LOGIN_STORE}; titles left alone")
         return 1
     for cid in due:
         if DRY:

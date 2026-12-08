@@ -9,6 +9,9 @@
 # Google refuses sign-in from an embedded browser. Every page goes to the
 # system browser when Settings has "Open links from sessions in the browser
 # beside the tab" off, or with GHOSTTY_DOCK_BROWSE=external.
+#
+# On Linux the setting is "openLinksBeside" in
+# ~/.config/ghostty-dock/settings.json and the system browser is xdg-open's.
 
 GHOSTTY_DOCK="${GHOSTTY_DOCK_BIN:-$HOME/.local/bin}/ghostty-dock"
 
@@ -20,7 +23,31 @@ function usage() {
 [ $# -gt 0 ] || usage
 status=0
 mode=${GHOSTTY_DOCK_BROWSE:-}
-if [ -z "$mode" ] && [ "$(defaults read consulting.cloudscale.ghosttydock openLinksBeside 2>/dev/null)" = 0 ]; then
+if [ "$(uname -s)" = Linux ]; then
+    # The setting is in settings.json; the system browser is xdg-open's,
+    # which must not come back here through $BROWSER.
+    unset BROWSER
+    function open() { xdg-open "$@" >/dev/null 2>&1; }
+    # Without the ghostty-dock CLI's answer: the app's own app.dock-browse
+    # action over D-Bus, when the app has it.
+    function dock_browse_action() {
+        local id path s="${1//\\/\\\\}"
+        s=${s//\'/\\\'}
+        command -v gdbus >/dev/null 2>&1 || return 1
+        for id in "${GHOSTTY_DOCK_APP_ID:-consulting.cloudscale.ghosttydock}" consulting.cloudscale.ghosttydock-debug; do
+            path="/${id//./\/}" && path="${path//-/_}"
+            timeout 5 gdbus call --session --dest "$id" --object-path "$path" \
+                --method org.gtk.Actions.Describe dock-browse >/dev/null 2>&1 || continue
+            timeout 5 gdbus call --session --dest "$id" --object-path "$path" \
+                --method org.gtk.Actions.Activate dock-browse "[<'$s'>]" "{}" >/dev/null 2>&1 && return 0
+        done
+        return 1
+    }
+    settings="${XDG_CONFIG_HOME:-$HOME/.config}/ghostty-dock/settings.json"
+    if [ -z "$mode" ] && [ "$(jq -r '.openLinksBeside' "$settings" 2>/dev/null)" = false ]; then
+        mode=external
+    fi
+elif [ -z "$mode" ] && [ "$(defaults read consulting.cloudscale.ghosttydock openLinksBeside 2>/dev/null)" = 0 ]; then
     mode=external
 fi
 for url in "$@"; do
@@ -28,7 +55,8 @@ for url in "$@"; do
     *://*/oauth/* | *://*/oauth2/* | *://*/login/device*) ;;
     http://* | https://*)
         [ "$mode" = external ] && { open "$url" || status=1; continue; }
-        "$GHOSTTY_DOCK" url "$url" >/dev/null 2>&1 && continue ;;
+        "$GHOSTTY_DOCK" url "$url" >/dev/null 2>&1 && continue
+        [ "$(type -t dock_browse_action)" = function ] && dock_browse_action "$url" && continue ;;
     esac
     open "$url" || status=1
 done
