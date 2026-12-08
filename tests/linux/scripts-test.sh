@@ -64,8 +64,13 @@ WID=$(dock_wait_window 30) && ok "its window shows" || fail "its window shows"
 # Running: a second folder, with a command, opens in the same app.
 timeout 60 "$HOME/.local/bin/ghostty-dock-open" --command "caffeinate -i sleep 321" "$HOME/beta" 8>&-
 if wait_terminals 2; then ok "a second folder opens in the running app"; else fail "a second folder opens in the running app"; fi
-check_pids=$(pgrep -f "^$APP_BIN" | wc -l)
-[ "$check_pids" -eq 1 ] && ok "still one app" || fail "still one app ($check_pids)"
+# Apps, not their children (a terminal's process starts as a fork of the app).
+check_pids=0
+for p in $(pgrep -f "^$APP_BIN"); do
+    pp=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+    pgrep -f "^$APP_BIN" | grep -qx "$pp" || check_pids=$((check_pids + 1))
+done
+[ "$check_pids" -eq 1 ] && ok "still one app" || { fail "still one app ($check_pids)"; pgrep -af "^$APP_BIN" | sed 's/^/      /'; }
 for ((i = 0; i < 50; i++)); do pgrep -f 'sleep 321' >/dev/null && break; sleep 0.2; done
 if pgrep -f 'sleep 321' >/dev/null; then ok "the command runs"; else fail "the command runs"; fi
 if pgrep -f 'caffeinate' >/dev/null; then fail "no caffeinate on Linux"; else ok "no caffeinate on Linux"; fi
