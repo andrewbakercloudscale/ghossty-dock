@@ -75,6 +75,8 @@ function main() {
                 -p "$tree/zig-out"
     )
     rc=$?
+    # Ghostty Dock's own version (1.0.<commits>) beside an installed build.
+    if [ $rc -eq 0 ] && ! $step_given; then "$ROOT/scripts/linux/stamp-version.sh" "$tree" || true; fi
     if [ $rc -eq 0 ]; then echo "== build ok in $((SECONDS - start))s"; else echo "== build FAILED ($rc) after $((SECONDS - start))s" >&2; fi
     exit $rc
 }

@@ -16,6 +16,10 @@ reachable from Ghostty's own test root through `src/apprt/gtk.zig`):
 | `dock/order.zig` | Port of DockOrdering.swift and the row rules of DockSessions.swift: sort orders, manual moves, grouping, folder names, `cleanTitle`, duplicate-name numbering, counters, the counter filter, `Seen` (finished vs looked-at, Mark as Unread), `bestOf` (most urgent session of a tab's surfaces), `ago`. Golden tests from OrderingTests.swift. |
 | `dock/settings.zig` | `settings.json` with every Mac key (`dock.*`) and its Mac default; unknown keys kept; atomic 0600 writes. |
 | `dock/registry.zig` | The registry's pure parts: slots, menu sections, `Ordered(T)`, status `transitions`. |
+| `dock/theme.zig` | The 43 themes in three groups, theme files, the sidebar colours and CSS for a theme, the config's `theme` (light/dark), `theme.conf`, Claude Code's light/dark. |
+| `dock/options.zig` | `~/.config/claude-panel/options` (permissions skipped, keep awake, Remote Control mode). |
+| `dock/updates.zig` | The build stamp (`version.env`), `update.sh --check` output, the update log, the daily check. |
+| `dock/autostart.zig`, `dock/shortcuts.zig` | The XDG autostart entry (open at login); what Settings → Shortcuts calls each window action. |
 
 GTK classes (`class/`):
 
@@ -27,6 +31,9 @@ GTK classes (`class/`):
 | `dock_row.zig` + `ui/1.5/dock-row.blp` | The row widget: status icon and colour, name, status text, waiting prompt, and the slots registry parts go in. Right-click opens the row menu. |
 | `dock_registry.zig` | The extension registry (below). |
 | `dock_extensions.zig` | The one registration file: one line per feature package. |
+| `dock_settings.zig` | The Settings window (`Adw.PreferencesWindow`, one page per registered settings page: Sidebar 10, Theme 20, Notifications 30, Shortcuts 40, App 50, About 90), the ⚙ header button, `app.dock-settings "<page>"`, `app.dock-setting "<name>\t<value>"` (sets a setting through its widget), `app.dock-jump` (the GNOME ⌃⌥J), Ctrl+, (Ghostty's `open_config`, redirected in `application.zig`), hiding Ghostty's tab bar while the sidebar shows (`window.zig` asks `hidesTabBar`). |
+| `dock_theme.zig` | Settings → Theme; `apply` writes `<state>/theme.conf` and reloads the config; `loadConfig` (used by `application.zig` in place of `Config.load`) reads `theme.conf` last; the sidebar's theme stylesheet. |
+| `dock_about.zig` | Settings → About, the version from `<prefix>/share/ghostty-dock/version.env` (`scripts/linux/stamp-version.sh`, run by `dock-build.sh`), the update check (`update.sh --check` 5 s after launch, then daily), the update banner (a footer section moved to the top of the sidebar). |
 | `dock_core.zig` | The core's own registrations: row ✕, header +, Mark as Read / Unread, Close Tab, `win.dock-next-waiting` (Ctrl+Alt+J). Read it as the worked example. |
 | `css/dock.css` | Status colours (Catppuccin: waiting peach, running green, finished blue, idle mauve, shell teal), counters, `dock-hb-<colour>` header-button classes. |
 
@@ -205,6 +212,8 @@ r.settingsPage(.{
 | `GHOSTTY_DOCK_DEBUG_SURFACES=<file>` | After each refresh, writes one line per terminal: `window<TAB>tab<TAB>surface-uuid<TAB>selected`. |
 | `GHOSTTY_DOCK_DEBUG_DUMP=<file>` | After each refresh (50 ms debounce), writes the sidebars as shown: `{"windows":[{"title","visible","filter","counts","selected_position","shown","rows":[{"name","key","status","text","prompt","title","selected","shown","tab","surfaces"}]}]}`. |
 | `GHOSTTY_DOCK_STATE=<dir>` | State dir in place of `~/.local/state/ghostty-dock`. |
+| `GHOSTTY_DOCK_DEBUG_SETTINGS=<file>` | The Settings window (open, page, pages), whether Ghostty's tab bar is hidden, the theme (selected, config, sidebar, base colour) and the update check (version, state, latest, banner) as JSON. |
+| `GHOSTTY_DOCK_UPDATE_SCRIPT=<file>`, `GHOSTTY_DOCK_UPDATE_DELAY=<s>` | Runs that script in place of `update.sh` for the update check; the first check's delay (default 5). |
 
 `tests/linux/core-test.sh` shows the pattern: launch with `lib.sh`, read real
 surface ids from the surfaces file, write `srf-<id>.json` with
