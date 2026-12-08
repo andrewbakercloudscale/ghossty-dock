@@ -15,6 +15,12 @@ Zig + zig-gobject + Blueprint), applied on top of the Mac patch.
 - Never build on the shared `/Users/...` mount from inside the VM: Zig's
   cache and `flock` need the VM's own disk.
 
+- The VM has hung several times under load. Wrap every VM command in a
+  time limit (`timeout 900 orb -m gdock ...`, and `timeout` around app runs
+  inside it), never run gdb/valgrind on the GUI app, and always kill the
+  apps and Xvfb a test started. `tests/linux/lib.sh` runs one headless app
+  at a time (vendor/.gui.lock).
+
 ## vendor/ghostty (not committed to this repo)
 
 - `scripts/linux/setup.sh` makes it: Ghostty v1.3.1, the Mac patch committed

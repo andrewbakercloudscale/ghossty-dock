@@ -45,6 +45,12 @@ function dock_cleanup() {
 function dock_headless() {
     if [ -z "${DOCK_IN_XVFB:-}" ]; then
         export DOCK_IN_XVFB=1
+        # One headless app at a time across every agent and worktree: several
+        # llvmpipe apps at once starved the VM until it stopped answering.
+        local lock
+        lock="$(cd "$DOCK_ROOT/vendor" 2>/dev/null && pwd -P)/.gui.lock"
+        exec 8>"$lock" && flock -w "${DOCK_LOCK_WAIT:-1800}" 8 ||
+            { echo "gave up waiting for $lock" >&2; exit 1; }
         exec xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- "$@"
     fi
 }
