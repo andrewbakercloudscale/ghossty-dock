@@ -37,6 +37,8 @@ function dock_sandbox() {
 }
 
 function dock_cleanup() {
+    # Background helpers a test started inherit the GUI lock: end them with it.
+    local j; for j in $(jobs -p); do kill "$j" 2>/dev/null; done
     [ -n "${DOCK_PID:-}" ] && kill "$DOCK_PID" 2>/dev/null
     [ -n "${DOCK_TMP:-}" ] && rm -rf "$DOCK_TMP"
 }
