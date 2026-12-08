@@ -21,7 +21,7 @@ GTK classes (`class/`):
 
 | File | What it does |
 | --- | --- |
-| `dock_state.zig` | App-wide singleton `DockState.get()`: paths, settings, session store, seen, the sessions-dir `Gio.FileMonitor` (80 ms debounce), the 1 s tick (relative times; reload every 2 s as a safety net; registry ticks), saving settings/seen (debounced), the CSS, window-action accelerators, the debug files. |
+| `dock_state.zig` | App-wide singleton `DockState.get()`: paths, settings, session store, seen, the sessions-dir `Gio.FileMonitor` (80 ms debounce), the 1 s tick (relative times; reload every 2 s as a safety net; registry ticks), saving settings/seen (debounced), the CSS, window-action accelerators, the debug files. `DockState.shutdown()` (from `Application.deinit`) stops the monitor, its handler and the timers, writes pending saves and frees it. |
 | `dock_sidebar.zig` + `ui/1.5/dock-sidebar.blp` | One per window, left of the tabs in a `Gtk.Paned` (`window.blp`: `dock_paned`, `dock_sidebar`). Header ("N Sessions", header buttons), counters (click to filter, click again for all; a header button's hint replaces them while pointed at), the `Gtk.ListView`, the footer. Width saved as `dock.sidebarWidth`, 240 to 520. |
 | `dock_item.zig` | `DockItem`, one per tab page (weak ref to the `Adw.TabPage`), holding a `Row` (name, key, status, since, status text, prompt, session, surfaces, selected, pinned, tag) and its rank. Signal `changed`. |
 | `dock_row.zig` + `ui/1.5/dock-row.blp` | The row widget: status icon and colour, name, status text, waiting prompt, and the slots registry parts go in. Right-click opens the row menu. |
@@ -33,8 +33,18 @@ GTK classes (`class/`):
 Elsewhere: `class/surface.zig` gives every surface a UUID (`getDockId()`) and
 puts `GHOSTTY_DOCK_SURFACE` and `BROWSER` (unless the user has one) in the
 shell's environment; `App.zig` sets the app id
-`consulting.cloudscale.ghosttydock`; `src/Surface.zig` opens links with
-Ctrl+click on Linux (Cmd on the Mac).
+`consulting.cloudscale.ghosttydock` (`-debug` in Debug builds), and
+`src/build/GhosttyResources.zig` installs the desktop file, D-Bus service,
+systemd unit and metainfo under that id, named "Ghostty Dock", so they never
+replace stock Ghostty's `com.mitchellh.ghostty` ones (the Dolphin / Nautilus
+actions are not installed; the icons keep Ghostty's name);
+`src/Surface.zig` opens links with Ctrl+click on Linux (Cmd on the Mac).
+
+`class/window.zig`, closing the last tab: `releaseFocusFromLastPage` drops
+the window's focus first when it is inside that page (GTK 4.14 leaks a ref
+on the page's bin otherwise, so the Tab and Surface outlive the app and
+`App.deinit` crashes), and the empty window closes on idle, after
+AdwTabView's detach has finished. `tests/linux/stress-test.sh` guards it.
 
 ## Tab to surface to session
 
@@ -191,6 +201,8 @@ r.settingsPage(.{
 `tests/linux/core-test.sh` shows the pattern: launch with `lib.sh`, read real
 surface ids from the surfaces file, write `srf-<id>.json` with
 `dock_fake_session`, check the dump with `jq`, take screenshots.
+`tests/linux/stress-test.sh` opens and closes tabs fast while session files
+churn, then closes the last tab and checks the app quits cleanly.
 
 ## Feature packages: what each adds
 
