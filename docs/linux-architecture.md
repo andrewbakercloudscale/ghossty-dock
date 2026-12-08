@@ -16,6 +16,9 @@ reachable from Ghostty's own test root through `src/apprt/gtk.zig`):
 | `dock/order.zig` | Port of DockOrdering.swift and the row rules of DockSessions.swift: sort orders, manual moves, grouping, folder names, `cleanTitle`, duplicate-name numbering, counters, the counter filter, `Seen` (finished vs looked-at, Mark as Unread), `bestOf` (most urgent session of a tab's surfaces), `ago`. Golden tests from OrderingTests.swift. |
 | `dock/settings.zig` | `settings.json` with every Mac key (`dock.*`) and its Mac default; unknown keys kept; atomic 0600 writes. |
 | `dock/registry.zig` | The registry's pure parts: slots, menu sections, `Ordered(T)`, status `transitions`. |
+| `dock/rows.zig` | (rows) Answer buttons and the keys they type (Return allows, Escape denies, down arrows + Return picks a choice; only for the same `since`), step-in widths, ring looks, the header title, undocked sessions, the resume argv. |
+| `dock/resume.zig` | Port of Sources/DockCore/Resume.swift: claude's flags with `--resume <id>` (shared API with `restore`), `/proc/<pid>/cmdline` split. |
+| `dock/prompts.zig` | (rows) View Prompts: the prompts you typed, from a transcript (DockPrompts.swift). |
 
 GTK classes (`class/`):
 
@@ -28,6 +31,7 @@ GTK classes (`class/`):
 | `dock_registry.zig` | The extension registry (below). |
 | `dock_extensions.zig` | The one registration file: one line per feature package. |
 | `dock_core.zig` | The core's own registrations: row ✕, header +, Mark as Read / Unread, Close Tab, `win.dock-next-waiting` (Ctrl+Alt+J). Read it as the worked example. |
+| `dock_rows.zig` | (rows) Allow/Deny and choices under a waiting row, ↻ Restart, Undock, the Undocked footer with Dock, the rings and stepping in, double-click on the sidebar's edge, "16" when narrow, View Prompts. App actions `app.dock-answer`, `app.dock-restart-session`, `app.dock-undock-session` (surface id), `app.dock-dock-session` (session id or claude pid); `scripts/move-to-dock.sh` on Linux calls them over D-Bus (`gapplication action`). |
 | `css/dock.css` | Status colours (Catppuccin: waiting peach, running green, finished blue, idle mauve, shell teal), counters, `dock-hb-<colour>` header-button classes. |
 
 Elsewhere: `class/surface.zig` gives every surface a UUID (`getDockId()`) and
@@ -73,8 +77,9 @@ While a refresh changes the models the selection's moves are ignored
 TabView back to the previous tab, and a tab just opened lost the selection
 and the keyboard focus.
 
-Rows line up: the status icon sits in a fixed 18 px box. Only a running row
-steps in (20 px, README "Busy rows step in").
+Rows line up: the status icon sits in a fixed 18 px box. A running row
+steps in 20 px (28 when selected), the selected row 14 px otherwise (README
+"Busy rows step in"; the 14/28 and the rings come with the `rows` package).
 
 Known limit: each window's sidebar lists that window's tabs only (the Mac
 lists every window).
@@ -205,6 +210,7 @@ r.settingsPage(.{
 | `GHOSTTY_DOCK_DEBUG_SURFACES=<file>` | After each refresh, writes one line per terminal: `window<TAB>tab<TAB>surface-uuid<TAB>selected`. |
 | `GHOSTTY_DOCK_DEBUG_DUMP=<file>` | After each refresh (50 ms debounce), writes the sidebars as shown: `{"windows":[{"title","visible","filter","counts","selected_position","shown","rows":[{"name","key","status","text","prompt","title","selected","shown","tab","surfaces"}]}]}`. |
 | `GHOSTTY_DOCK_STATE=<dir>` | State dir in place of `~/.local/state/ghostty-dock`. |
+| `GHOSTTY_DOCK_DEBUG_ROWS=<file>` | (rows) Every second: `title`, `edge` (the sidebar's edge x, y, width), `row` (name, X-window x y w h, CSS classes), `button` (kind, label, x y w h, sensitive) and `undocked` lines, tab-separated, for clicking real buttons with xdotool (`tests/linux/rows-test.sh`). |
 
 `tests/linux/core-test.sh` shows the pattern: launch with `lib.sh`, read real
 surface ids from the surfaces file, write `srf-<id>.json` with

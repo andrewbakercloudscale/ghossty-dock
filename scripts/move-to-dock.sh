@@ -632,7 +632,329 @@ function dock_all() {
     fi
 }
 
+# --- Linux ------------------------------------------------------------------
+# On Linux the app does the moving itself (class/dock_rows.zig), asked over
+# D-Bus through its GTK application actions, so a session never leaves the
+# dock through a fallback. Sessions are found from the hook's files
+# (<state>/sessions/*.json: session_id, claude_pid, ghostty_pid, cwd): a
+# ghostty_pid whose /proc/<pid>/exe lies under a "ghostty-dock" folder is
+# Ghostty Dock; any other terminal's session is "undocked".
+#
+#   --restart <id>  app.dock-restart-session <surface>
+#   --undock <id>   app.dock-undock-session <surface> (a stock `ghostty` of
+#                   its own when one is installed, else a Ghostty Dock window)
+#   --pid <pid>     app.dock-dock-session <id> for each session of that
+#                   terminal (a stock Ghostty's pid, or a claude's)
+#   (none)          the same for every undocked session
+#   --shells <pid>  once its tabs' programs finish, app.dock-open a shell tab
+#                   per tab folder, then end that stock Ghostty
+# Without --now a busy session (transcript written in the last 60 s) is
+# waited for. GHOSTTY_DOCK_APP_ID picks the app (default: the release id,
+# else the Debug build's); GHOSTTY_DOCK_STATE the state folder.
+function linux_setup() {
+    STATE_DIR="${GHOSTTY_DOCK_STATE:-$HOME/.local/state/ghostty-dock}"
+    LOG="$STATE_DIR/move-to-dock.log"
+    LOCK_DIR="$STATE_DIR/moving"
+    SESSIONS_DIR="$STATE_DIR/sessions"
+}
+
+function linux_quiet_for() {
+    local file="$1"
+    [ -f "$file" ] || { echo 999999; return; }
+    echo $(($(date +%s) - $(stat -c %Y "$file")))
+}
+
+function is_dock_pid() {
+    local exe
+    exe=$(readlink "/proc/$1/exe" 2>/dev/null) || return 1
+    [[ "$exe" == */ghostty-dock/* ]]
+}
+
+# Stock Ghostty processes (not Ghostty Dock, whose binary is also "ghostty").
+function stock_pids() {
+    local p
+    for p in $(pgrep -x ghostty); do
+        is_dock_pid "$p" || echo "$p"
+    done
+}
+
+# One line per live claude session in the hook's files, fields split by US
+# (not a tab: read collapses empty tab-separated fields):
+# <session id> <claude pid> <ghostty pid> <cwd> <name> <file>.
+US=$'\x1f'
+function hook_sessions() {
+    local f line sid cpid
+    for f in "$SESSIONS_DIR"/*.json; do
+        [ -f "$f" ] || continue
+        line=$(jq -r 'select(.status != "ended") | [.session_id // "", (.claude_pid // "" | tostring),
+                (.ghostty_pid // "" | tostring), (.cwd // .project // ""), (.name // "")]
+                | map(gsub("[\u001f\n]"; " ")) | join("\u001f")' "$f" 2>/dev/null)
+        [ -n "$line" ] || continue
+        IFS=$US read -r sid cpid _ <<<"$line"
+        [ -n "$sid" ] && [ -n "$cpid" ] && kill -0 "$cpid" 2>/dev/null || continue
+        printf '%s%s%s\n' "$line" "$US" "${f##*/}"
+    done
+}
+
+# Sessions in Ghostty Dock: their ghostty_pid is the app.
+function docked_sessions() {
+    local sid cpid gpid cwd name file
+    while IFS=$US read -r sid cpid gpid cwd name file; do
+        [ -n "$gpid" ] && is_dock_pid "$gpid" && printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$sid" "$cpid" "$gpid" "$cwd" "$name" "$file"
+    done < <(hook_sessions)
+}
+
+# Sessions in any other terminal.
+function undocked_sessions() {
+    local sid cpid gpid cwd name file
+    while IFS=$US read -r sid cpid gpid cwd name file; do
+        [ -n "$gpid" ] && is_dock_pid "$gpid" && continue
+        printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$sid" "$cpid" "$gpid" "$cwd" "$name" "$file"
+    done < <(hook_sessions)
+}
+
+function linux_busy() {
+    [ "$(linux_quiet_for "$(transcript_for "$1" "$2")")" -lt "$QUIET_SECS" ]
+}
+
+function app_id() {
+    local id
+    for id in ${GHOSTTY_DOCK_APP_ID:-} consulting.cloudscale.ghosttydock consulting.cloudscale.ghosttydock-debug; do
+        gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+            --method org.freedesktop.DBus.NameHasOwner "$id" 2>/dev/null | grep -q true && { echo "$id"; return 0; }
+    done
+    return 1
+}
+
+# A GVariant string literal: single-quoted, \ and ' escaped.
+function gvariant_string() {
+    local s="${1//\\/\\\\}"
+    s="${s//\'/\\\'}"
+    printf "'%s'" "$s"
+}
+
+function app_action() {
+    local id
+    id=$(app_id) || { log "Ghostty Dock is not running on this session bus"; return 1; }
+    gapplication action "$id" "$1" "$(gvariant_string "$2")"
+}
+
+# Waits until session <sid> in <cwd> has been quiet a minute (unless --now).
+function wait_quiet() {
+    local cwd="$1" sid="$2" what="$3" started
+    started=$(date +%s)
+    while ! $NOW && linux_busy "$cwd" "$sid"; do
+        log "$(basename "$cwd"): busy, ${what}ing once quiet"
+        $DRY && return 0
+        [ $(($(date +%s) - started)) -gt "$GIVE_UP_SECS" ] && { log "$(basename "$cwd"): gave up"; return 1; }
+        sleep 20
+    done
+}
+
+# restart|undock <session id>: the app stops claude and resumes it.
+function linux_move_docked() {
+    local mode="$1" want="$2" sid cpid gpid cwd name file
+    while IFS=$US read -r sid cpid gpid cwd name file; do
+        [ "$sid" = "$want" ] || continue
+        if [[ "$file" != srf-* ]]; then
+            log "$sid: not in a Ghostty Dock tab"
+            return 1
+        fi
+        wait_quiet "$cwd" "$sid" "$mode" || return 1
+        log "$(basename "$cwd"): ${mode}ing"
+        $DRY && return 0
+        local surface="${file#srf-}"
+        app_action "dock-$mode-session" "${surface%.json}"
+        return
+    done < <(docked_sessions)
+    log "$want: not running in Ghostty Dock"
+    return 1
+}
+
+# Docks the undocked sessions (of terminal or claude pid <only>, or all);
+# returns 1 while some are still busy.
+function linux_dock() {
+    local only="$1" sid cpid gpid cwd name file left=0 found=0
+    while IFS=$US read -r sid cpid gpid cwd name file; do
+        [ -z "$only" ] || [ "$gpid" = "$only" ] || [ "$cpid" = "$only" ] || continue
+        found=1
+        if ! $NOW && linux_busy "$cwd" "$sid"; then
+            log "$(basename "$cwd"): busy, waiting"
+            left=1
+            continue
+        fi
+        log "$(basename "$cwd"): docking ($sid)"
+        $DRY || app_action dock-dock-session "$sid"
+    done < <(undocked_sessions)
+    [ "$found" = 1 ] || log "${only:-every terminal}: no Claude Code session to dock"
+    [ "$left" = 0 ]
+}
+
+function linux_list() {
+    local sid cpid gpid cwd name file b moving
+    while IFS=$US read -r sid cpid gpid cwd name file; do
+        b=0
+        linux_busy "$cwd" "$sid" && b=1
+        moving=0
+        { job_running all || job_running "g${gpid:-$cpid}"; } && moving=1
+        printf 'window\t%s\t%s\t%s\t%s\t%s\n' "${gpid:-$cpid}" "$b" "$moving" "${name:-$(basename "$cwd")}" "$cwd"
+    done < <(undocked_sessions)
+    local f job
+    for f in "$LOCK_DIR"/u*.pid "$LOCK_DIR"/r*.pid; do
+        [ -f "$f" ] || continue
+        job=$(basename "$f" .pid)
+        job_running "$job" || continue
+        case "$job" in u*) printf 'undocking\t%s\n' "${job#u}" ;; r*) printf 'restarting\t%s\n' "${job#r}" ;; esac
+    done
+    local stock
+    for stock in $(stock_pids); do
+        undocked_sessions | awk -F'\037' -v p="$stock" '$3 == p { f = 1 } END { exit !f }' && continue
+        moving=0
+        job_running "s$stock" && moving=1
+        printf 'shell\t%s\t%s\t%s\n' "$stock" "$(linux_shell_info "$stock")" "$moving"
+    done
+}
+
+# A stock Ghostty's tab count and what its tabs run besides their shells.
+function linux_shell_info() {
+    ps -eo pid=,ppid=,stat=,args= | awk -v root="$1" '
+        { pid = $1; parent[pid] = $2; stat[pid] = $3; $1 = $2 = $3 = ""; sub(/^ +/, ""); cmd[pid] = $0 }
+        END {
+            tabs = 0; progs = ""
+            for (p in cmd) if (parent[p] == root) tabs++
+            for (p in cmd) {
+                if (stat[p] !~ /\+/) continue
+                q = p; under = 0
+                while (q > 1) { q = parent[q]; if (q == root) { under = 1; break } }
+                if (!under) continue
+                n = split(cmd[p], w, " ")
+                prog = w[1]; sub(/^-/, "", prog); sub(/.*\//, "", prog)
+                if (prog ~ /^(login|zsh|bash|sh|fish|tcsh|ksh|dash)$/) {
+                    if (n < 2 || w[2] ~ /^-/) continue
+                    prog = w[2]; sub(/.*\//, "", prog)
+                }
+                if (index("," progs ",", "," prog ",")) continue
+                progs = progs (progs == "" ? "" : ",") prog
+            }
+            printf "%d\t%s\n", tabs, progs
+        }'
+}
+
+# Docks a stock Ghostty with only shells: once its tabs' programs finish, a
+# shell tab here per tab folder (app.dock-open), then that Ghostty ends.
+function linux_dock_shells() {
+    local gpid="$1" progs waited=false
+    while :; do
+        kill -0 "$gpid" 2>/dev/null || { log "Ghostty $gpid: closed before it docked"; return; }
+        progs=$(linux_shell_info "$gpid" | cut -f2)
+        [ -z "$progs" ] && break
+        $DRY && { log "Ghostty $gpid: would wait for $progs to finish"; return; }
+        $waited || log "Ghostty $gpid: docks when $progs finishes"
+        waited=true
+        sleep 10
+    done
+    local child sh dir n=0
+    for child in $(ps -eo pid=,ppid= | awk -v root="$gpid" '$2 == root { print $1 }' | sort -n); do
+        sh=$(ps -eo pid=,ppid= | awk -v p="$child" '$2 == p { print $1; exit }')
+        dir=$(readlink "/proc/${sh:-$child}/cwd" 2>/dev/null)
+        [ -d "$dir" ] || dir="$HOME"
+        if $DRY; then
+            log "Ghostty $gpid: would open a shell tab in $dir"
+            continue
+        fi
+        app_action dock-open "$(jq -nc --arg cwd "$dir" '{cwd: $cwd, window: "current"}')" ||
+            { log "Ghostty $gpid: opening a tab in $dir failed, left it open"; return; }
+        n=$((n + 1))
+    done
+    $DRY && return
+    log "Ghostty $gpid: docked $n shell tab(s)"
+    kill -TERM "$gpid" 2>/dev/null
+}
+
+function linux_main() {
+    # The log and lock files are the user's only.
+    umask 077
+    linux_setup
+    unset CLAUDECODE CLAUDE_PID GHOSTTY_DOCK_SURFACE DOCK_TAB_ID
+    DRY=false
+    local detach=false only="" undock_id="" restart_id="" shells_pid="" args=()
+    while [ "$1" != "" ]; do
+        case $1 in
+        --detach) detach=true ;;
+        --pid) shift; only="$1"; args+=(--pid "$1") ;;
+        --undock) shift; undock_id="$1"; args+=(--undock "$1") ;;
+        --shells) shift; shells_pid="$1"; args+=(--shells "$1") ;;
+        --restart) shift; restart_id="$1"; args+=(--restart "$1") ;;
+        --remote-name) shift; REMOTE_NAME="$1"; args+=(--remote-name "$1") ;;
+        --now) NOW=true; args+=(--now) ;;
+        --dry-run) DRY=true; args+=(--dry-run) ;;
+        --status)
+            local n
+            n=$(undocked_sessions | grep -c .)
+            if job_running all; then echo "$n 1"; else echo "$n 0"; fi
+            exit 0
+            ;;
+        --list) linux_list; exit 0 ;;
+        -h | --help) usage ;;
+        *)
+            echo "Error: Unknown option '$1'" >&2
+            usage
+            ;;
+        esac
+        shift
+    done
+    mkdir -p "$STATE_DIR" "$LOCK_DIR" || exit 1
+    chmod 700 "$STATE_DIR" "$LOCK_DIR" 2>/dev/null
+    # Only a launch names a session on the phone; the app resumes with the
+    # session's own flags.
+    [ -n "$REMOTE_NAME" ] && log "--remote-name is not supported on Linux: resuming with the session's own flags"
+
+    if $detach; then
+        nohup setsid /bin/bash "$SELF" "${args[@]}" >/dev/null 2>&1 </dev/null &
+        echo "moving in the background; log: $LOG"
+        exit 0
+    fi
+
+    if ! $DRY && ! app_id >/dev/null; then
+        log "Ghostty Dock is not running: left every session where it is"
+        exit 3
+    fi
+
+    local job=all
+    [ -n "$only" ] && job="g$only"
+    [ -n "$undock_id" ] && job="u$undock_id"
+    [ -n "$restart_id" ] && job="r$restart_id"
+    [ -n "$shells_pid" ] && job="s$shells_pid"
+    local lock="${LOCK_DIR:?}/${job:?}.pid"
+    if ! $DRY; then
+        { job_running "$job" || { [ "$job" != "${job#g}" ] && job_running all; }; } &&
+            { echo "already moving; log: $LOG"; exit 0; }
+        echo $$ >"$lock"
+    fi
+
+    if [ -n "$undock_id" ]; then
+        linux_move_docked undock "$undock_id"
+    elif [ -n "$restart_id" ]; then
+        linux_move_docked restart "$restart_id"
+    elif [ -n "$shells_pid" ]; then
+        linux_dock_shells "$shells_pid"
+    else
+        local started
+        started=$(date +%s)
+        until linux_dock "$only"; do
+            $DRY && break
+            [ $(($(date +%s) - started)) -gt "$GIVE_UP_SECS" ] && { log "gave up waiting"; break; }
+            sleep 20
+        done
+    fi
+    $DRY || rm -f -- "${lock:?}"
+}
+
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-    main "$@"
+    if [ "$(uname -s)" = Darwin ]; then
+        main "$@"
+    else
+        linux_main "$@"
+    fi
     exit 0
 fi
