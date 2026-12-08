@@ -75,6 +75,11 @@ function main() {
                 -p "$tree/zig-out"
     )
     rc=$?
+    # The holder every tab runs in (hold/, Keep tabs running), beside the app.
+    if [ $rc -eq 0 ] && ! $step_given; then
+        cc -O2 -Wall -Werror -Wno-format-truncation -Wno-unused-result \
+            -o "$tree/zig-out/bin/ghostty-dock-hold" "$ROOT/hold/ghostty-dock-hold.c" || rc=$?
+    fi
     if [ $rc -eq 0 ]; then echo "== build ok in $((SECONDS - start))s"; else echo "== build FAILED ($rc) after $((SECONDS - start))s" >&2; fi
     exit $rc
 }
