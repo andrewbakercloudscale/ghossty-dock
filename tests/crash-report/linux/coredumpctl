@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+
+# Stands in for systemd's coredumpctl in tests (GHOSTTY_DOCK_COREDUMPCTL):
+# `list --json=short` prints list.json with its times a minute and half a
+# minute ago, `info ... <pid>` prints info-<pid>.txt. Each call is appended
+# to $FAKE_COREDUMPCTL_LOG when set. The real output formats are systemd
+# 255's (Ubuntu 24.04).
+
+DIR=$(cd "$(dirname "$0")" && pwd)
+[ -n "${FAKE_COREDUMPCTL_LOG:-}" ] && printf '%s\n' "$*" >>"$FAKE_COREDUMPCTL_LOG"
+case "${1:-}" in
+list)
+    now=$(date +%s)
+    sed -e "s/@T1@/$(((now - 60) * 1000000))/g" -e "s/@T2@/$(((now - 30) * 1000000))/g" "$DIR/list.json"
+    ;;
+info)
+    pid="${*: -1}"
+    [[ $pid =~ ^[0-9]+$ ]] && [ -f "$DIR/info-$pid.txt" ] || { echo "No match found." >&2; exit 1; }
+    cat "$DIR/info-$pid.txt"
+    ;;
+*)
+    echo "usage: coredumpctl list|info" >&2
+    exit 1
+    ;;
+esac
