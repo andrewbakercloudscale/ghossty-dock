@@ -56,7 +56,8 @@ bash -c "source $HOME/.claude/shell-snapshots/snapshot-bash-1.sh 2>/dev/null || 
 sleep 300
 EOF
 chmod +x "$DOCK_TMP/fake-claude"
-"$DOCK_TMP/fake-claude" &
+# 8>&-: it must not keep the GUI lock (vendor/.gui.lock) past the test.
+"$DOCK_TMP/fake-claude" 8>&- &
 FAKE_PID=$!
 
 function wait_dump() {
