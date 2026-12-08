@@ -53,7 +53,8 @@ chmod +x "$GHOSTTY_DOCK_UPDATE_SCRIPT"
 # on the bus.
 function launch() {
     export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1
-    "$DOCK_BIN" --gtk-single-instance=true >>"$DOCK_TMP/app.log" 2>&1 &
+    # 8>&-: the app and its terminals must not inherit the GUI lock (vendor/.gui.lock).
+    "$DOCK_BIN" --gtk-single-instance=true >>"$DOCK_TMP/app.log" 2>&1 8>&- &
     DOCK_PID=$!
 }
 
