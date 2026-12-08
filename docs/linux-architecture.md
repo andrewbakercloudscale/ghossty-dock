@@ -49,7 +49,8 @@ AdwTabView's detach has finished. `tests/linux/stress-test.sh` guards it.
 ## Tab to surface to session
 
 On each refresh (idle-coalesced; triggered by tabs added, closed, moved or
-selected, window focus, the file monitor and the 1 s tick) the sidebar walks
+selected, a tab's title changing, window focus, the file monitor and the
+1 s tick) the sidebar walks
 `tab_view.getNthPage(i)`:
 
 1. page → `Tab` (`page.getChild()`) → `tab.getSurfaceTree().iterator()` →
@@ -67,6 +68,13 @@ selected, window focus, the file monitor and the 1 s tick) the sidebar walks
 The list model is `Gio.ListStore` → `Gtk.SortListModel` (rank) →
 `Gtk.FilterListModel` (counter filter) → `Gtk.SingleSelection`. Selecting a
 row selects its tab and focuses its terminal; selecting a tab selects its row.
+While a refresh changes the models the selection's moves are ignored
+(`syncing`) until it is put back on the selected tab: acting on them sent the
+TabView back to the previous tab, and a tab just opened lost the selection
+and the keyboard focus.
+
+Rows line up: the status icon sits in a fixed 18 px box. Only a running row
+steps in (20 px, README "Busy rows step in").
 
 Known limit: each window's sidebar lists that window's tabs only (the Mac
 lists every window).

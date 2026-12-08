@@ -11,6 +11,8 @@
 #   - open 5 tabs (ctrl+shift+t 0.15 s apart)
 #   - open a tab and close it straight away, 5 times
 #   - close the 5 with ctrl+shift+w 0.15 s apart
+# Tabs are counted only once the app has handled every key sent (barrier),
+# so dropped keys are made up without ever closing the last tab.
 # The app must be alive after each round with one row in the sidebar. Then
 # the last tab closes: the app must quit by itself, exit 0, and log no
 # crash, assertion or critical warning.
@@ -48,9 +50,32 @@ function wait_dump() {
     return 1
 }
 
-# The number of rows once the dump has not changed for a second (so a
-# late tab is never closed twice over and the last tab stays open).
+# Returns once the app has handled every key sent so far. "Settled for a
+# second" is not enough: under load the app can sit on queued keys for
+# longer than that, and closing "rows - 1" tabs on top of a queued
+# ctrl+shift+w closes the last tab mid-round. Keys are handled in
+# order, so once a command typed into a terminal has run, every key before
+# it has too. A dropped key (no terminal focused) is typed again.
+function barrier() {
+    local f="$DOCK_TMP/mark.$1" i
+    for _ in 1 2 3; do
+        xdotool type --delay 10 " touch $f"
+        xdotool key Return
+        for ((i = 0; i < 50; i++)); do
+            [ -e "$f" ] && return 0
+            sleep 0.2
+        done
+    done
+    return 1
+}
+
+# The number of rows once every key sent has been handled and the dump has
+# not changed for a second.
 function settled_rows() {
+    barrier "$1" || {
+        echo "      (no terminal ran the barrier command $1: build/screenshots/stress-barrier-$1.png)" >&2
+        dock_shot "stress-barrier-$1"
+    }
     local prev="" cur i
     for ((i = 0; i < 20; i++)); do
         sleep 0.5
@@ -109,19 +134,20 @@ for ((r = 1; r <= ROUNDS; r++)); do
     alive || break
     # Five new tabs, 0.15 s apart. A key that lands while no terminal has
     # the focus is dropped (Ghostty's keybinds live on the surface), so top
-    # up until there are six.
+    # up until there are six, counting only once every key has landed.
     for _ in 1 2 3 4 5; do xdotool key ctrl+shift+t; sleep "$GAP"; done
-    for _ in 1 2 3 4 5; do
-        wait_dump 3 '.windows[0].rows | length >= 6' && break
-        xdotool key ctrl+shift+t
+    for ((a = 1; a <= 5; a++)); do
+        n=$(settled_rows "$r.open.$a")
+        [ -n "$n" ] && [ "$n" -lt 6 ] || break
+        for ((k = n; k < 6; k++)); do xdotool key ctrl+shift+t; sleep "$GAP"; done
     done
     wait_dump 10 '.windows[0].rows | length == 6' || fail "round $r: six rows after opening five tabs"
     # Open and close straight away, five times: net zero, and with five
     # spare tabs a dropped key never closes the last one.
     for _ in 1 2 3 4 5; do xdotool key ctrl+shift+t ctrl+shift+w; sleep "$GAP"; done
     # Close down to one tab, 0.15 s apart (again, dropped keys are retried).
-    for _ in 1 2 3 4 5; do
-        n=$(settled_rows)
+    for ((a = 1; a <= 5; a++)); do
+        n=$(settled_rows "$r.close.$a")
         [ -n "$n" ] && [ "$n" -gt 1 ] || break
         for ((k = 1; k < n; k++)); do xdotool key ctrl+shift+w; sleep "$GAP"; done
     done

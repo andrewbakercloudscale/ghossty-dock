@@ -85,6 +85,19 @@ S1=$(surface_of 1)
 S2=$(surface_of 2)
 [ -n "$S1" ] && [ -n "$S2" ] && [ "$S0" != "$S1" ] && [ "$S1" != "$S2" ] &&
     ok "each tab has its own surface id" || fail "each tab has its own surface id ($S0 $S1 $S2)"
+# The shells set their tabs' titles once they start; the rows follow at
+# once (notify::title), not at the next 1 s tick. The window's title is the
+# selected tab's.
+for _ in $(seq 50); do
+    WNAME=$(xdotool getwindowname "$WID" 2>/dev/null)
+    [ -n "$WNAME" ] && [ "$WNAME" != Ghostty ] && break
+    sleep 0.2
+done
+export WNAME
+check_dump "the selected row's name follows its tab's title ($WNAME)" 1 \
+    '$ENV.WNAME != "Ghostty" and ([.windows[0].rows[] | select(.selected) | .name] == [$ENV.WNAME])'
+check_dump "every row is named after its folder, not the default title" 10 \
+    '[.windows[0].rows[] | .name != "Ghostty"] | all'
 dock_shot core-shells
 
 # Sessions for the three tabs, in names that sort differently from the tabs.
@@ -129,6 +142,8 @@ check_dump "the sidebar follows the selected tab" 5 '[.windows[0].rows[] | selec
 # Closing a tab removes its row.
 xdotool key ctrl+shift+w
 check_dump "closing a tab removes its row" 10 '(.windows[0].rows | length == 2) and .windows[0].title == "2 Sessions"'
+# The tab bar animates the closed tab away (about 0.2 s); shoot after it.
+sleep 1
 dock_shot core-closed
 
 kill "$DOCK_PID" 2>/dev/null
