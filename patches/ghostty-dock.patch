@@ -10520,10 +10520,10 @@ index 0000000..2667587
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..d13a50e
+index 0000000..2e817a7
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2435 @@
+@@ -0,0 +1,2447 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -11601,6 +11601,13 @@ index 0000000..d13a50e
 +
 +    /// "Waiting for 2 background agents to finish" in the screen's last
 +    /// lines: how many, and "agent" or "task".
++    /// Claude Code's first-run question, "Quick safety check: Is this a
++    /// project you created or one you trust? … Yes, I trust this folder".
++    static func asksTrust(_ screen: String) -> Bool {
++        DockScripts.has(screen, "project you created or one you trust")
++            || DockScripts.has(screen, "I trust this folder")
++    }
++
 +    static func backgroundWait(_ screen: String) -> (count: Int, kind: String)? {
 +        // Runs for every idle session twice a second: most screens say
 +        // neither, so a plain search first skips splitting the whole screen.
@@ -11930,9 +11937,14 @@ index 0000000..d13a50e
 +            let parked = best == nil ? parkedTabs[id] : nil
 +            let pwd = focused?.pwd
 +                ?? (failed || resuming != nil ? focused?.startConfig?.workingDirectory : nil) ?? ""
++            // Claude asking whether to trust the folder: its start hook has
++            // not run yet, so it would read as a Shell named after the tab's
++            // title. It is a Claude session waiting on you, named for its folder.
++            let trusting = best == nil && parked == nil && !failed && !pwd.isEmpty
++                && focused.map { Self.asksTrust($0.cachedVisibleContents.get()) } == true
 +            let name = best?.name.isEmpty == false ? best!.name
 +                : parked != nil ? parked!.name
-+                : resuming != nil ? Self.folderName(pwd)
++                : resuming != nil || trusting ? Self.folderName(pwd)
 +                : !title.isEmpty ? title
 +                : Self.folderName(pwd)
 +            let key = best?.sid ?? parked?.sid ?? resuming ?? "dir:" + pwd
@@ -11952,7 +11964,7 @@ index 0000000..d13a50e
 +            }
 +            tabKeys[id] = TabKey(key: key, folder: folder, controller: controller)
 +            let m = meta[key]
-+            var status = best?.status ?? (parked != nil ? .idle : .shell)
++            var status = best?.status ?? (parked != nil ? .idle : trusting ? .waiting : .shell)
 +            // Claude's own count of what it is waiting on, when it shows one:
 +            // background agents are not shell children, so the process count
 +            // misses them.

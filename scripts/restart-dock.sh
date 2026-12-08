@@ -868,7 +868,8 @@ function resume_all() {
     local sessions="$1"
     local reattach="${2:-}"
     local layout="${3:-$LAYOUT}"
-    local cwd sid flags
+    local cwd sid flags began
+    began=$(date +%s)
     while IFS=$'\t' read -r cwd sid flags; do
         [ -z "$sid" ] && continue
         if handover "$sid" >/dev/null; then
@@ -884,6 +885,7 @@ function resume_all() {
         # A new conversation has a new id, so its old one never shows.
         handover "$sid" >/dev/null && continue
         running_anywhere "$sid" && continue
+        closed_by_hand "$sid" "$began" && { log "$(basename "$cwd") was closed by hand; not reopened"; continue; }
         log "$(basename "$cwd") did not start; trying again ($(conditions))"
         wait_for_display
         "$OPENER" --command "$(claude_cmd "$sid" "$flags")" "$cwd" >>"$LOG" 2>&1 \
@@ -894,9 +896,24 @@ function resume_all() {
         [ -z "$sid" ] && continue
         handover "$sid" >/dev/null && continue
         running_anywhere "$sid" && continue
+        closed_by_hand "$sid" "$began" && continue
         log "$(basename "$cwd") still not running; recorded in $(basename "$MISSING")"
         record_missing "$cwd" "$sid" "$flags"
     done <<<"$sessions"
+}
+
+# True when the app noted session $1's tab closed at or after epoch $2: it
+# started, and you closed it, so it is neither retried nor listed missing.
+# (2026-12-08: whatsapp-JML, closed a minute after a restore, was opened
+# again by the retry, then listed as "Didn't reopen" when closed again.)
+function closed_by_hand() {
+    local sid="$1"
+    local since="$2"
+    local closed
+    # History's closedAt counts from 2001 (Apple's reference date).
+    closed=$(jq -r --arg sid "$sid" '[.[]? | select(.sessionId == $sid) | .closedAt + 978307200 | floor] | max // 0' \
+        "$STATE_DIR/history.json" 2>/dev/null)
+    [ "${closed:-0}" -gt 0 ] && [ "${closed:-0}" -ge "$since" ]
 }
 
 function record_missing() {
