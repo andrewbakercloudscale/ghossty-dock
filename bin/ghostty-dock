@@ -10,6 +10,9 @@
 # answers each one with a file next to it.
 
 DEPENDENCIES=(jq uuidgen)
+# Linux: uuidgen (uuid-runtime) and column (bsdextrautils) are not always
+# installed; the kernel makes ids and awk lines up the table instead.
+[ "$(uname -s)" = Linux ] && DEPENDENCIES=(jq)
 SCRIPT_NAME=$(basename "$0")
 STATE_DIR="${GHOSTTY_DOCK_STATE:-$HOME/.local/state/ghostty-dock}"
 API_DIR="$STATE_DIR/api"
@@ -71,12 +74,49 @@ function die() {
     exit 1
 }
 
+# A request id: uuidgen, or on Linux without it the kernel's.
+function new_id() {
+    if command -v uuidgen >/dev/null 2>&1; then
+        uuidgen
+    else
+        cat /proc/sys/kernel/random/uuid
+    fi
+}
+
+# Lines up tab-separated columns: column, or on Linux without it awk.
+function columns() {
+    if command -v column >/dev/null 2>&1; then
+        column -t -s $'\t'
+    else
+        awk -F'\t' '{ rows[NR] = $0; for (i = 1; i <= NF; i++) if (length($i) > w[i]) w[i] = length($i) }
+            END { for (r = 1; r <= NR; r++) { n = split(rows[r], f, "\t"); line = "";
+                  for (i = 1; i <= n; i++) line = line (i < n ? sprintf("%-" w[i] "s  ", f[i]) : f[i]);
+                  sub(/ +$/, "", line); print line } }'
+    fi
+}
+
+# Linux: open a folder as a new tab through the app (app.dock-open); the
+# Mac's ghostty-dock-open drives Ghostty with AppleScript.
+function cmd_open_linux() {
+    local folder="$1"
+    shift
+    local command=""
+    if [ "${1:-}" = "--command" ]; then
+        [ -n "${2:-}" ] || usage
+        command="$2"
+    fi
+    [ -d "$folder" ] || die "no such folder: $folder"
+    folder="$(cd "$folder" && pwd)"
+    call "$(jq -nc --arg c "$folder" --arg x "$command" \
+        '{op:"open", cwd:$c} + (if $x != "" then {command:$x} else {} end)')" >/dev/null
+}
+
 # Sends one request (a JSON object) and prints the app's answer.
 function call() {
     local request="$1"
     [ -d "$API_DIR" ] || die "Ghostty Dock is not running (or is older than this command)"
     local id
-    id=$(uuidgen)
+    id=$(new_id)
     local tmp="$API_DIR/.req-$id.json"
     printf '%s' "$request" >"$tmp" && mv "$tmp" "$API_DIR/req-$id.json" || die "could not write to $API_DIR"
     local answer="$API_DIR/res-$id.json"
@@ -169,7 +209,7 @@ function cmd_list() {
             (if .ports then (.ports | map(":\(.)") | join(" ")) else "" end),
             (if .cost then "$\(.cost * 100 | round / 100)" else "" end),
             (.session_id // "")
-        ] | @tsv' <<<"$out" | column -t -s $'\t'
+        ] | @tsv' <<<"$out" | columns
 }
 
 function cmd_read() {
@@ -265,6 +305,10 @@ function main() {
             ;;
         open)
             [ $# -ge 1 ] || usage
+            if [ "$(uname -s)" = Linux ]; then
+                cmd_open_linux "$@"
+                return
+            fi
             [ -x "$OPENER" ] || die "ghostty-dock-open is not installed"
             local folder="$1"
             shift

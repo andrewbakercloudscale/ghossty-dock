@@ -205,12 +205,37 @@ r.settingsPage(.{
 | `GHOSTTY_DOCK_DEBUG_SURFACES=<file>` | After each refresh, writes one line per terminal: `window<TAB>tab<TAB>surface-uuid<TAB>selected`. |
 | `GHOSTTY_DOCK_DEBUG_DUMP=<file>` | After each refresh (50 ms debounce), writes the sidebars as shown: `{"windows":[{"title","visible","filter","counts","selected_position","shown","rows":[{"name","key","status","text","prompt","title","selected","shown","tab","surfaces"}]}]}`. |
 | `GHOSTTY_DOCK_STATE=<dir>` | State dir in place of `~/.local/state/ghostty-dock`. |
+| `GHOSTTY_DOCK_DEBUG_API=<file>` | Appends `<action>\t<parameter>` for each app action the API activates (api package). |
 
 `tests/linux/core-test.sh` shows the pattern: launch with `lib.sh`, read real
 surface ids from the surfaces file, write `srf-<id>.json` with
 `dock_fake_session`, check the dump with `jq`, take screenshots.
 `tests/linux/stress-test.sh` opens and closes tabs fast while session files
 churn, then closes the last tab and checks the app quits cleanly.
+
+## The `ghostty-dock` command (package `api`)
+
+`class/dock_api.zig` is DockAPI.swift: the app watches `<state>/api` (0700,
+a `Gio.FileMonitor` plus a 1 s sweep from a registry tick) for
+`req-<id>.json` (the CLI writes `.req-<id>.json`, then renames it), deletes
+it and answers `res-<id>.json` (written as `.res-<id>.json`, 0600, then
+renamed); answers nobody collected go after a minute. `bin/ghostty-dock`
+runs unchanged on Linux except `open` (a request, not the AppleScript
+opener) and fallbacks for a missing `uuidgen` / `column`.
+
+| Op | What it does |
+| --- | --- |
+| `list` | Every window's rows as the Mac writes them: `name`, `status`, `folder`, `selected`, `session_id`, `prompt`, `branch` (`.git/HEAD`), `ports` (TCP listeners under `claude_pid`, from `/proc`), `cost` and `context` (the transcript, priced as DockCost), plus `surface`. |
+| `focus` | `target`: session id, exact name, folder, then name prefix (`dock/api.zig` `find`); `--next`: the next waiting row after the selected one, else the next finished one. Selects the tab and presents its window. |
+| `send` / `keys` / `read` | Paste text (+ Enter); named keys (`enter esc tab backspace up down left right space delete home end pageup pagedown ctrl-<letter>`); the visible screen or `scrollback`, `lines` = last N non-blank-footed lines. `wait` is the CLI polling `read`. |
+| `notify` | Activates `app.dock-notify` `{"title","body","surface","urgent"}`; with no owner, a plain GNotification. |
+| `view` / `url` / `browser` | Activate `app.dock-view` `<path>` / `app.dock-browse` `<url>` (`about:blank` for `browser --show`); "not in this build" when no package owns them. |
+| `open` | `{"cwd","command","name","window"}`: a new tab (or window) in `cwd` running `command` (closes when it ends) titled `name`; answers the new terminal's id. The same as `app.dock-open`, which this package registers. |
+
+Pure parts: `dock/api.zig` (file names, matching, `--next`, keys, last
+lines, row JSON, open/notify parameters) and `dock/api_facts.zig` (branch,
+ports, cost). `GHOSTTY_DOCK_DEBUG_API=<file>` appends `<action>\t<param>`
+for each action the API activates. Test: `tests/linux/api-test.sh`.
 
 ## Feature packages: what each adds
 
