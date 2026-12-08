@@ -4,7 +4,8 @@
 # after scripts/restart-dock.sh --now. Also: sessions already running
 # elsewhere are skipped, a session that does not come back is retried once
 # and listed in missing-sessions.tsv, Reopen Closed (Ctrl+Shift+Alt+T),
-# app.dock-resume, the "couldn't start" page and the old-login count.
+# app.dock-resume, the "couldn't start" page, the old-login count and
+# Clean Restart (handovers, then new conversations reading them).
 #
 #   bash tests/linux/restore-test.sh      # after scripts/linux/dock-build.sh <tree>
 #
@@ -57,7 +58,8 @@ for a in "$@"; do
     prev="$a"
 done
 { printf '%s' "$PWD"; for a in "$@"; do printf '\t%s' "$a"; done; printf '\n'; } >>"$FAKE_CLAUDE_LOG"
-case "$sid" in gone-*) exit 3 ;; esac
+# Past Ghostty's abnormal-exit window (250 ms), so its tab closes as a real failed claude's does.
+case "$sid" in gone-*) sleep 0.6; exit 3 ;; esac
 [ -n "$sid" ] || sid="new-$$"
 f=""
 if [ -n "${GHOSTTY_DOCK_SURFACE:-}" ]; then
@@ -69,7 +71,18 @@ if [ -n "${GHOSTTY_DOCK_SURFACE:-}" ]; then
           name:$n,claude_pid:$pid,ghostty_pid:null,tty:null,event:"Stop"}' >"$f.tmp" && mv "$f.tmp" "$f"
 fi
 trap '[ -n "$f" ] && rm -f "$f"; exit 0' TERM HUP INT
-while :; do sleep 1; done
+# A Clean Restart types its handover prompt: write the handover it names.
+while :; do
+    line=""
+    read -r -t 1 line || { [ -n "$line" ] || { [ -t 0 ] || sleep 1; continue; }; }
+    case "$line" in
+    *"Write it in Markdown to "*)
+        h=${line#*Write it in Markdown to }
+        h=${h%%.md:*}.md
+        printf '# Handover\n\nfrom %s\n' "$sid" >"$h"
+        ;;
+    esac
+done
 EOF
 chmod +x "$FAKE/claude"
 export PATH="$FAKE:$PATH"
@@ -85,7 +98,26 @@ function app_pid() {
     return 1
 }
 
+# Each app's own log, kept in build/restore-logs/ (an app that died says why).
+LOGS="$DOCK_ROOT/build/restore-logs"
+rm -rf "$LOGS" && mkdir -p "$LOGS"
+LAUNCHES=0
+function launch() {
+    LAUNCHES=$((LAUNCHES + 1))
+    [ -f "$DOCK_TMP/app.log" ] && mv "$DOCK_TMP/app.log" "$LOGS/app-$((LAUNCHES - 1)).log"
+    dock_launch "$DOCK_BIN"
+}
+
+function alive_check() {
+    if app_pid >/dev/null; then ok "the app is still running ($1)"; else
+        fail "the app is still running ($1)"
+        tail -40 "$DOCK_TMP/app.log" 2>/dev/null | sed 's/^/      app: /'
+    fi
+}
+
 function cleanup() {
+    cp "$DOCK_TMP/app.log" "$LOGS/app-$LAUNCHES.log" 2>/dev/null
+    cp "$ST/restart-dock.log" "$ST/stalls.log" "$FAKE_CLAUDE_LOG" "$LOGS/" 2>/dev/null
     pkill -f "$FAKE/claude" 2>/dev/null
     local p
     for p in $(pgrep -f "^$DOCK_BIN"); do
@@ -141,7 +173,9 @@ function check_jq() {
 
 # Lines of the fake claude's log equal to $1 (a tab-separated line).
 function runs() {
-    grep -cxF -- "$1" "$FAKE_CLAUDE_LOG" 2>/dev/null || true
+    local n
+    n=$(grep -cxF -- "$1" "$FAKE_CLAUDE_LOG" 2>/dev/null)
+    echo "${n:-0}"
 }
 
 function wait_runs() {
@@ -225,11 +259,11 @@ printf '{"oauthAccount":{"accountUuid":"acct-A","emailAddress":"a@example.com"}}
 mkdir -p "$HOME/.claude" && printf '{}' >"$HOME/.claude/.credentials.json"
 
 # S3 runs in a terminal of its own, outside the app.
-(cd "$W/alpha" && script -qfc "$FAKE/claude --resume $S3" /dev/null >/dev/null 2>&1 &)
+(cd "$W/alpha" && script -qfc "$FAKE/claude --resume $S3" /dev/null >/dev/null 2>&1 8>&- &)
 wait_runs 10 "$W/alpha${T}--resume${T}$S3" 1 || fail "the session running elsewhere started"
 
 # 1. Launch: everything comes back --------------------------------------------------
-dock_launch "$DOCK_BIN"
+launch
 dock_wait_window 30 >/dev/null || { fail "the window opens"; cat "$DOCK_TMP/app.log"; finish; exit 1; }
 ok "the window opens"
 
@@ -264,17 +298,20 @@ check_jq "layout.json: windows, splits with ratios, sessions and flags" 15 "$ST/
 [ "$(stat -c %a "$ST/layout.json")" = 600 ] && ok "layout.json is 0600" || fail "layout.json is 0600"
 
 # 2. A crash or quit, then launch again ---------------------------------------------
+alive_check "after the launch's restore"
 OLD=$(app_pid)
 kill -TERM "$OLD"
 for _ in $(seq 40); do kill -0 "$OLD" 2>/dev/null || break; sleep 0.25; done
 jq -e '(.windows | length) == 2' "$ST/layout.json" >/dev/null && ok "quitting keeps the last layout" || fail "quitting keeps the last layout"
 : >"$SURF"
-dock_launch "$DOCK_BIN"
+launch
 dock_wait_window 30 >/dev/null || fail "the window opens again"
 check_shape "after a quit the tabs and splits come back" 30 "w0=1,3;w1=1"
 check_runs "S1 resumed again with the same flags" 10 "$L1" 2
 check_runs "S2 resumed again with the same flags" 10 "$L2B" 2
 check_jq "the missing session is still offered" 10 "$RST" '.missing == 1 and .restored'
+
+alive_check "after the second launch"
 
 # 3. Reopen Closed (Ctrl+Shift+Alt+T) and app.dock-resume ----------------------------
 P1=$(claude_pid_of "$S1") && kill -TERM "$P1"
@@ -327,14 +364,43 @@ check_runs "S1 resumed by the restart" 15 "$L1" 4
 OLD=$(app_pid)
 sleep 11 # one save of the new app's layout
 DOCK_ROOT_SCRIPTS="$DOCK_ROOT/scripts/restart-dock.sh"
-bash "$DOCK_ROOT_SCRIPTS" --dry-run 2>/dev/null | grep -q "$S1" && ok "restart-dock.sh --dry-run lists the sessions (from /proc)" ||
+bash "$DOCK_ROOT_SCRIPTS" --dry-run 2>/dev/null 8>&- | grep -q "$S1" && ok "restart-dock.sh --dry-run lists the sessions (from /proc)" ||
     fail "restart-dock.sh --dry-run lists the sessions"
-timeout 60 bash "$DOCK_ROOT_SCRIPTS" --now --foreground >/dev/null 2>&1
+timeout 60 bash "$DOCK_ROOT_SCRIPTS" --now --foreground >/dev/null 2>&1 8>&-
 NEW=$(wait_new_app "$OLD" 30) && ok "restart-dock.sh --now restarts the app ($OLD -> $NEW)" || fail "restart-dock.sh --now restarts the app"
 : >"$SURF"
 check_shape "after restart-dock.sh the tabs and splits are back" 40 "$SHAPE_BEFORE"
 check_runs "S1 resumed by restart-dock.sh" 15 "$L1" 5
 sleep 1
 dock_shot restore-after-restart
+
+# 8. Clean Restart: handovers, then new conversations reading them --------------------
+OLD=$(app_pid)
+HO="$ST/handovers"
+action "dock-restart clean"
+check_jq "Clean Restart waits for the handovers or for quiet" 10 "$RST" '.waiting'
+for _ in $(seq 60); do
+    [ "$(find "$HO" -name '*.md' -size +0 2>/dev/null | wc -l)" -ge 2 ] && break
+    sleep 0.5
+done
+[ "$(find "$HO" -name '*.md' -size +0 2>/dev/null | wc -l)" -ge 2 ] && ok "each Claude session wrote its handover (typed prompt)" ||
+    fail "each Claude session wrote its handover"
+[ "$(stat -c %a "$HO")" = 700 ] && ok "the handovers folder is 0700" || fail "the handovers folder is 0700"
+NEW=$(wait_new_app "$OLD" 60) && ok "the app restarts after the handovers ($OLD -> $NEW)" || fail "the app restarts after the handovers"
+: >"$SURF"
+check_shape "after the clean restart the tabs and splits are back" 40 "$SHAPE_BEFORE"
+H1="$W/alpha${T}Ghostty Dock restarted cleanly. Read your handover at $HO/"
+for _ in $(seq 60); do grep -qF -- "$H1" "$FAKE_CLAUDE_LOG" && break; sleep 0.25; done
+if grep -F -- "$H1" "$FAKE_CLAUDE_LOG" | grep -qF -- "${T}--dangerously-skip-permissions${T}--remote-control${T}my proj"; then
+    ok "S1 comes back as a new conversation reading its handover, same flags"
+else
+    fail "S1 comes back as a new conversation reading its handover"
+    sed 's/^/      log: /' "$FAKE_CLAUDE_LOG"
+fi
+grep -F -- "$W/gamma${T}Ghostty Dock restarted cleanly." "$FAKE_CLAUDE_LOG" | grep -qF -- "${T}--permission-mode${T}plan" &&
+    ok "S2 comes back reading its handover, its permission mode kept" || fail "S2 comes back reading its handover"
+[ "$(runs "$L1")" -eq 5 ] && ok "...and is not resumed as well" || fail "S1 is not resumed as well ($(runs "$L1"))"
+sleep 1
+dock_shot restore-after-clean
 
 finish

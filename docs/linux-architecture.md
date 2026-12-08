@@ -256,7 +256,9 @@ login). GTK: `class/dock_restore.zig`.
   under 30 min old, used once) or, with Reopen Sessions on, layout.json.
   Sessions already running elsewhere (/proc: a claude with a terminal on
   that id) or in this app, and sessions whose folder is gone, are dropped
-  from their tree; the first window's lone fresh shell is replaced. Each
+  from their tree; the first window's lone fresh shell tab is closed once
+  a restored terminal has started (closing it first left Ghostty with no
+  surface, and `quit-after-last-window-closed` quit the app). Each
   resumed session is checked after 20 s, opened once more, and then listed
   in `missing-sessions.tsv` (the banner above the list: "N sessions didn't
   come back", Reopen / Dismiss; plus `app.dock-notify`). A second instance
