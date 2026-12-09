@@ -18182,10 +18182,10 @@ index 0000000..db91afc
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..c7d26fc
+index 0000000..d387263
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1502 @@
+@@ -0,0 +1,1607 @@
 +import Charts
 +import SwiftUI
 +
@@ -18198,6 +18198,7 @@ index 0000000..c7d26fc
 +    @ObservedObject private var sessions = DockSessions.shared
 +    @AppStorage(DockUsageModel.widthKey) private var savedWidth: Double = 420
 +    @AppStorage(DockSettings.themeKey) private var themeName = ""
++    @AppStorage(UsagePalette.lookKey) private var look = UsagePalette.Look.dark.rawValue
 +    @State private var dragWidth: Double?
 +
 +    static let railWidth = 58.0
@@ -18229,9 +18230,9 @@ index 0000000..c7d26fc
 +                            model.watch(old, false)
 +                            model.watch(new, true)
 +                        }
-+                        .id(themeName)
++                        .id(themeName + look)
 +                } else {
-+                    DockPalette.base
++                    UsagePalette.base
 +                }
 +            }
 +        }
@@ -18262,13 +18263,13 @@ index 0000000..c7d26fc
 +                .buttonStyle(.borderless)
 +                .help("Expand the Usage pane")
 +            if sid != nil {
-+                figure(money(cost), "spent", DockPalette.green)
++                figure(money(cost), "spent", UsagePalette.green)
 +                GeometryReader { g in
 +                    let h = g.size.height
 +                    ZStack(alignment: .bottom) {
 +                        RoundedRectangle(cornerRadius: 3).fill(UsageColor.free)
 +                        RoundedRectangle(cornerRadius: 3)
-+                            .fill(limit > 0 && context >= limit ? UsageColor.red : DockPalette.blue)
++                            .fill(limit > 0 && context >= limit ? UsageColor.red : UsagePalette.blue)
 +                            .frame(height: h * min(1, Double(context) / Double(max(window, 1))))
 +                        if limit > 0, limit < window {
 +                            Rectangle().fill(UsageColor.red).frame(width: 18, height: 2)
@@ -18278,20 +18279,20 @@ index 0000000..c7d26fc
 +                }
 +                .frame(width: 12, height: 110)
 +                .help("Context \(tokens(context)) of \(tokens(window))" + (limit > 0 ? ", compacts at \(tokens(limit))" : ""))
-+                figure("\(Int((Double(context) / Double(max(window, 1)) * 100).rounded()))%", tokens(context), DockPalette.text)
-+                if let rate { figure(money(rate), "an hour", DockPalette.text) }
-+                if let last = turns.last { figure(money(last.cost), "last turn", DockPalette.text) }
++                figure("\(Int((Double(context) / Double(max(window, 1)) * 100).rounded()))%", tokens(context), UsagePalette.text)
++                if let rate { figure(money(rate), "an hour", UsagePalette.text) }
++                if let last = turns.last { figure(money(last.cost), "last turn", UsagePalette.text) }
 +            } else {
-+                figure(money(sessions.velocity.today), "today", DockPalette.green)
-+                figure(money(sessions.velocity.nowPerHour), "an hour", DockPalette.text)
++                figure(money(sessions.velocity.today), "today", UsagePalette.green)
++                figure(money(sessions.velocity.nowPerHour), "an hour", UsagePalette.text)
 +            }
 +            Spacer()
 +        }
 +        .padding(.top, 10)
 +        .frame(maxWidth: .infinity)
-+        .foregroundStyle(DockPalette.text)
-+        .background(DockPalette.base)
-+        .preferredColorScheme(DockPalette.scheme)
++        .foregroundStyle(UsagePalette.text)
++        .background(UsagePalette.base)
++        .environment(\.colorScheme, UsagePalette.scheme)
 +        .contentShape(Rectangle())
 +        .onTapGesture { model.collapsed = false }
 +    }
@@ -18300,46 +18301,108 @@ index 0000000..c7d26fc
 +        VStack(spacing: 1) {
 +            Text(value).font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(color)
 +                .lineLimit(1).minimumScaleFactor(0.7)
-+            Text(label).font(.system(size: 8.5)).foregroundStyle(DockPalette.grey).lineLimit(1).minimumScaleFactor(0.7)
++            Text(label).font(.system(size: 8.5)).foregroundStyle(UsagePalette.grey).lineLimit(1).minimumScaleFactor(0.7)
 +        }
 +    }
 +}
 +
-+/// The colours the charts use, from the sidebar's theme.
++/// The Usage pane's own colours: dark or light whatever the sidebar's
++/// theme, or the theme's. Brighter accents than the sidebar's, for charts.
++enum UsagePalette {
++    enum Look: String, CaseIterable { case dark, light, theme
++        var label: String { self == .dark ? "Dark" : self == .light ? "Light" : "Match the sidebar theme" }
++        var icon: String { self == .dark ? "moon.fill" : self == .light ? "sun.max.fill" : "circle.lefthalf.filled" }
++        var next: Look { self == .dark ? .light : self == .light ? .theme : .dark }
++    }
++    static let lookKey = "dock.usage.look"
++    static var look: Look { Look(rawValue: UserDefaults.standard.string(forKey: lookKey) ?? "") ?? .dark }
++
++    struct Set { var base, mantle, surface, text, green, peach, blue, mauve, teal, grey, greyLine, red: Color; var dark: Bool }
++    /// Catppuccin Mocha, the pane a shade deeper than its cards.
++    static let darkSet = Set(
++        base: Color(hex: 0x11111b), mantle: Color(hex: 0x1e1e2e), surface: Color(hex: 0x313244),
++        text: Color(hex: 0xcdd6f4), green: Color(hex: 0xa6e3a1), peach: Color(hex: 0xfab387),
++        blue: Color(hex: 0x89b4fa), mauve: Color(hex: 0xcba6f7), teal: Color(hex: 0x94e2d5),
++        grey: Color(hex: 0x9399b2), greyLine: Color(hex: 0x585b70), red: Color(hex: 0xf38ba8), dark: true)
++    /// Catppuccin Latte, the cards white on a soft grey.
++    static let lightSet = Set(
++        base: Color(hex: 0xe6e9ef), mantle: Color(hex: 0xffffff), surface: Color(hex: 0xdce0e8),
++        text: Color(hex: 0x4c4f69), green: Color(hex: 0x40a02b), peach: Color(hex: 0xfe640b),
++        blue: Color(hex: 0x1e66f5), mauve: Color(hex: 0x8839ef), teal: Color(hex: 0x179299),
++        grey: Color(hex: 0x6c6f85), greyLine: Color(hex: 0x9ca0b0), red: Color(hex: 0xd20f39), dark: false)
++    private static var current: Set {
++        switch look {
++        case .dark: return darkSet
++        case .light: return lightSet
++        case .theme:
++            let t = DockTheme.colours
++            return Set(base: t.base, mantle: t.mantle, surface: t.surface, text: t.text, green: t.green, peach: t.peach,
++                       blue: t.blue, mauve: t.mauve, teal: t.teal, grey: t.grey, greyLine: t.greyLine,
++                       red: t.swatch.count > 2 ? t.swatch[2] : .red, dark: t.dark)
++        }
++    }
++    static var base: Color { current.base }
++    static var mantle: Color { current.mantle }
++    static var surface: Color { current.surface }
++    static var text: Color { current.text }
++    static var green: Color { current.green }
++    static var peach: Color { current.peach }
++    static var blue: Color { current.blue }
++    static var mauve: Color { current.mauve }
++    static var teal: Color { current.teal }
++    static var grey: Color { current.grey }
++    static var greyLine: Color { current.greyLine }
++    static var red: Color { current.red }
++    static var dark: Bool { current.dark }
++    static var scheme: ColorScheme { current.dark ? .dark : .light }
++    static var alert: Color { DockPalette.alert }
++    static var alertInk: Color { DockPalette.alertInk }
++    static func color(_ s: DockSessions.Status) -> Color {
++        switch s {
++        case .running: return green
++        case .waiting: return peach
++        case .unread: return blue
++        case .idle: return mauve
++        case .shell: return teal
++        }
++    }
++}
++
++/// The colours the charts use, from the pane's palette.
 +private enum UsageColor {
-+    static var red: Color { DockTheme.colours.swatch.count > 2 ? DockTheme.colours.swatch[2] : .red }
-+    static var yellow: Color { DockPalette.peach }
-+    static var free: Color { DockPalette.greyLine.opacity(0.35) }
++    static var red: Color { UsagePalette.red }
++    static var yellow: Color { UsagePalette.peach }
++    static var free: Color { UsagePalette.greyLine.opacity(0.35) }
 +
 +    /// Blue under expensive, yellow to wasteful, red past it.
 +    static func level(_ context: Int, window: Int) -> Color {
-+        guard window > 0 else { return DockPalette.blue }
++        guard window > 0 else { return UsagePalette.blue }
 +        let share = Double(context) / Double(window)
-+        return share >= DockUsage.wastefulShare ? red : share >= DockUsage.expensiveShare ? yellow : DockPalette.blue
++        return share >= DockUsage.wastefulShare ? red : share >= DockUsage.expensiveShare ? yellow : UsagePalette.blue
 +    }
 +
 +    /// Slices and bars in turn, as the old panel coloured them.
-+    static var series: [Color] { [DockPalette.mauve, DockPalette.blue, DockPalette.peach, DockPalette.green, DockPalette.teal] }
-+    static func series(_ i: Int) -> Color { i < series.count ? series[i] : DockPalette.grey }
++    static var series: [Color] { [UsagePalette.mauve, UsagePalette.blue, UsagePalette.peach, UsagePalette.green, UsagePalette.teal] }
++    static func series(_ i: Int) -> Color { i < series.count ? series[i] : UsagePalette.grey }
 +
 +    static func model(_ id: String) -> Color {
 +        switch DockUsage.family(id) {
-+        case "opus": return DockPalette.blue
-+        case "sonnet": return DockPalette.green
-+        case "haiku": return DockPalette.teal
-+        case "fable", "mythos": return DockPalette.mauve
-+        default: return DockPalette.grey
++        case "opus": return UsagePalette.blue
++        case "sonnet": return UsagePalette.green
++        case "haiku": return UsagePalette.teal
++        case "fable", "mythos": return UsagePalette.mauve
++        default: return UsagePalette.grey
 +        }
 +    }
 +
 +    static func part(_ name: String) -> Color {
 +        switch name {
-+        case "Tool results": return DockPalette.green
-+        case "System tools": return DockPalette.teal
-+        case "MCP tools": return DockPalette.mauve
-+        case "Messages": return DockPalette.blue
-+        case "System prompt", "System prompt and tools", "Other": return DockPalette.grey
-+        default: return DockPalette.peach
++        case "Tool results": return UsagePalette.green
++        case "System tools": return UsagePalette.teal
++        case "MCP tools": return UsagePalette.mauve
++        case "Messages": return UsagePalette.blue
++        case "System prompt", "System prompt and tools", "Other": return UsagePalette.grey
++        default: return UsagePalette.peach
 +        }
 +    }
 +}
@@ -18354,6 +18417,7 @@ index 0000000..c7d26fc
 +struct DockUsagePane: View {
 +    let row: DockSessions.Row?
 +    @ObservedObject private var model = DockUsageModel.shared
++    @AppStorage(UsagePalette.lookKey) private var look = UsagePalette.Look.dark.rawValue
 +
 +    var body: some View {
 +        VStack(spacing: 0) {
@@ -18369,14 +18433,19 @@ index 0000000..c7d26fc
 +                    let n = model.scripts.count
 +                    Text("\(n)")
 +                        .font(.system(size: 10, weight: .bold).monospacedDigit())
-+                        .foregroundStyle(n > 0 ? DockPalette.alertInk : DockPalette.grey)
++                        .foregroundStyle(n > 0 ? UsagePalette.alertInk : UsagePalette.grey)
 +                        .padding(.horizontal, 5).padding(.vertical, 1)
-+                        .background(Capsule().fill(n > 0 ? DockPalette.alert : DockPalette.surface))
-+                        .overlay(Capsule().strokeBorder(DockPalette.greyLine, lineWidth: n > 0 ? 0 : 1))
++                        .background(Capsule().fill(n > 0 ? UsagePalette.alert : UsagePalette.surface))
++                        .overlay(Capsule().strokeBorder(UsagePalette.greyLine, lineWidth: n > 0 ? 0 : 1))
 +                        .offset(x: 4, y: -9)
 +                        .allowsHitTesting(false)
 +                }
 +                .padding(.top, 6)
++                Button { look = UsagePalette.Look(rawValue: look)?.next.rawValue ?? UsagePalette.Look.light.rawValue } label: {
++                    Image(systemName: (UsagePalette.Look(rawValue: look) ?? .dark).icon)
++                }
++                    .buttonStyle(.borderless)
++                    .help("\((UsagePalette.Look(rawValue: look) ?? .dark).label); click for \((UsagePalette.Look(rawValue: look) ?? .dark).next.label.lowercased())")
 +                Button { model.collapsed = true } label: { Image(systemName: "chevron.right.2") }
 +                    .buttonStyle(.borderless)
 +                    .help("Fold to a slim strip of the main figures")
@@ -18409,9 +18478,9 @@ index 0000000..c7d26fc
 +            }
 +            }
 +        }
-+        .foregroundStyle(DockPalette.text)
-+        .background(DockPalette.base)
-+        .preferredColorScheme(DockPalette.scheme)
++        .foregroundStyle(UsagePalette.text)
++        .background(UsagePalette.base)
++        .environment(\.colorScheme, UsagePalette.scheme)
 +    }
 +}
 +
@@ -18421,14 +18490,42 @@ index 0000000..c7d26fc
 +    var trailing: String = ""
 +    @ViewBuilder let content: () -> Content
 +
++    /// Each card's symbol and colour, by its title.
++    private var style: (icon: String, color: Color) {
++        switch title {
++        case "Context": return ("brain.head.profile", UsagePalette.mauve)
++        case "Turns": return ("list.bullet.rectangle", UsagePalette.blue)
++        case "Context over turns": return ("chart.line.uptrend.xyaxis", UsagePalette.blue)
++        case "Cost per turn": return ("chart.bar.fill", UsagePalette.green)
++        case "What stands out": return ("sparkles", UsagePalette.peach)
++        case "Today": return ("sun.max.fill", UsagePalette.peach)
++        case "Sessions today": return ("person.2.fill", UsagePalette.teal)
++        case "By model": return ("cpu", UsagePalette.mauve)
++        case "Projects": return ("folder.fill", UsagePalette.blue)
++        case "Memory": return ("memorychip", UsagePalette.teal)
++        case "Claude sessions": return ("terminal.fill", UsagePalette.green)
++        case "Plan and proxy": return ("bolt.horizontal.fill", UsagePalette.mauve)
++        case "All sessions": return ("gearshape.2.fill", UsagePalette.peach)
++        default:
++            if title.hasPrefix("Last ") { return ("calendar", UsagePalette.green) }
++            return ("terminal", UsagePalette.green)
++        }
++    }
++
 +    var body: some View {
++        let accent = style.color
 +        VStack(alignment: .leading, spacing: 9) {
-+            HStack(alignment: .firstTextBaseline, spacing: 8) {
-+                Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(DockPalette.blue)
++            HStack(alignment: .center, spacing: 8) {
++                Image(systemName: style.icon)
++                    .font(.system(size: 10, weight: .bold))
++                    .foregroundStyle(accent)
++                    .frame(width: 22, height: 22)
++                    .background(RoundedRectangle(cornerRadius: 6).fill(accent.opacity(UsagePalette.dark ? 0.18 : 0.14)))
++                Text(title).font(.system(size: 12.5, weight: .bold)).foregroundStyle(UsagePalette.text)
 +                    .lineLimit(1).truncationMode(.middle)
 +                Spacer(minLength: 4)
 +                if !trailing.isEmpty {
-+                    Text(trailing).font(.system(size: 11).monospacedDigit()).foregroundStyle(DockPalette.grey)
++                    Text(trailing).font(.system(size: 11).monospacedDigit()).foregroundStyle(UsagePalette.grey)
 +                        .lineLimit(1).minimumScaleFactor(0.85)
 +                }
 +            }
@@ -18439,10 +18536,17 @@ index 0000000..c7d26fc
 +        // a wider one was centred over it, its rounded corners cut off at
 +        // both edges. What still overflows is clipped inside the border.
 +        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-+        .clipShape(RoundedRectangle(cornerRadius: 8))
-+        .background(RoundedRectangle(cornerRadius: 8).fill(DockPalette.mantle)
-+            .shadow(color: .black.opacity(0.12), radius: 2, x: 0, y: 1))
-+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(DockPalette.surface, lineWidth: 1))
++        .clipShape(RoundedRectangle(cornerRadius: 10))
++        .background(
++            RoundedRectangle(cornerRadius: 10).fill(UsagePalette.mantle)
++                .overlay(RoundedRectangle(cornerRadius: 10).fill(
++                    LinearGradient(colors: [accent.opacity(UsagePalette.dark ? 0.10 : 0.07), .clear],
++                                   startPoint: .top, endPoint: .center)))
++                // A thin bar of the card's colour along its top edge.
++                .overlay(alignment: .top) { Rectangle().fill(accent.opacity(0.85)).frame(height: 3) }
++                .clipShape(RoundedRectangle(cornerRadius: 10))
++                .shadow(color: .black.opacity(UsagePalette.dark ? 0.35 : 0.08), radius: 4, x: 0, y: 2))
++        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(accent.opacity(UsagePalette.dark ? 0.22 : 0.18), lineWidth: 1))
 +    }
 +}
 +
@@ -18450,12 +18554,13 @@ index 0000000..c7d26fc
 +private struct UsageStat: View {
 +    let label: String
 +    let value: String
-+    var color: Color = DockPalette.text
++    var color: Color = UsagePalette.text
 +
 +    var body: some View {
 +        VStack(alignment: .leading, spacing: 1) {
-+            Text(value).font(.system(size: 15, weight: .semibold).monospacedDigit()).foregroundStyle(color)
-+            Text(label).font(.system(size: 10)).foregroundStyle(DockPalette.grey)
++            Text(value).font(.system(size: 18, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(color)
++                .lineLimit(1).minimumScaleFactor(0.7)
++            Text(label).font(.system(size: 10)).foregroundStyle(UsagePalette.grey)
 +                .lineLimit(1).minimumScaleFactor(0.85)
 +        }
 +        .frame(maxWidth: .infinity, alignment: .leading)
@@ -18468,8 +18573,8 @@ index 0000000..c7d26fc
 +    var trailing: String = ""
 +    var body: some View {
 +        HStack(alignment: .firstTextBaseline, spacing: 6) {
-+            Text(text).font(.system(size: 11, weight: .semibold)).foregroundStyle(DockPalette.blue)
-+            if !trailing.isEmpty { Text(trailing).font(.system(size: 11)).foregroundStyle(DockPalette.grey) }
++            Text(text.uppercased()).font(.system(size: 10, weight: .bold)).kerning(0.6).foregroundStyle(UsagePalette.blue)
++            if !trailing.isEmpty { Text(trailing).font(.system(size: 11)).foregroundStyle(UsagePalette.grey) }
 +        }
 +        .padding(.top, 4)
 +    }
@@ -18479,7 +18584,7 @@ index 0000000..c7d26fc
 +private struct UsageNote: View {
 +    let text: String
 +    var body: some View {
-+        Text(text).font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
++        Text(text).font(.system(size: 10.5)).foregroundStyle(UsagePalette.grey)
 +            .fixedSize(horizontal: false, vertical: true)
 +    }
 +}
@@ -18504,7 +18609,7 @@ index 0000000..c7d26fc
 +private struct UsageEmpty: View {
 +    let text: String
 +    var body: some View {
-+        Text(text).font(.system(size: 12)).foregroundStyle(DockPalette.grey)
++        Text(text).font(.system(size: 12)).foregroundStyle(UsagePalette.grey)
 +            .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 30)
 +    }
 +}
@@ -18549,7 +18654,7 @@ index 0000000..c7d26fc
 +        let hours = start.map { max(Date().timeIntervalSince($0) / 3600, 1.0 / 60) }
 +        return UsageCard(title: row.name, trailing: turns.last.map { DockUsage.modelName($0.model) } ?? "") {
 +            HStack(alignment: .top) {
-+                UsageStat(label: "spent", value: money(cost), color: DockPalette.green)
++                UsageStat(label: "spent", value: money(cost), color: UsagePalette.green)
 +                    .help("What this session has cost so far, its agents included.")
 +                UsageStat(label: "per hour", value: hours.map { money(cost / $0) } ?? "—")
 +                    .help("What it has cost, spread over the hours since it began.")
@@ -18557,7 +18662,7 @@ index 0000000..c7d26fc
 +            }
 +            if let start {
 +                Text("Started \(start.formatted(.relative(presentation: .named))) · \((row.project ?? row.detail as String).replacingOccurrences(of: NSHomeDirectory(), with: "~"))")
-+                    .font(.system(size: 10)).foregroundStyle(DockPalette.grey).lineLimit(1).truncationMode(.middle)
++                    .font(.system(size: 10)).foregroundStyle(UsagePalette.grey).lineLimit(1).truncationMode(.middle)
 +            }
 +        }
 +    }
@@ -18573,7 +18678,7 @@ index 0000000..c7d26fc
 +        if share >= DockUsage.expensiveShare || toLimit >= 0.7 {
 +            return (UsageColor.yellow, toLimit >= 0.7 ? "Near auto compaction" : "Expensive")
 +        }
-+        return (DockPalette.green, "Healthy")
++        return (UsagePalette.green, "Healthy")
 +    }
 +
 +    /// Parts under 5% of the context (two or more of them) folded into one
@@ -18639,7 +18744,7 @@ index 0000000..c7d26fc
 +                    marker(w, expensive, window, UsageColor.yellow, "Expensive from \(tokens(expensive))")
 +                    marker(w, wasteful, window, UsageColor.red, "Wasteful from \(tokens(wasteful))")
 +                    if limit > 0, limit < window {
-+                        marker(w, limit, window, DockPalette.mauve, "Compacts at \(tokens(limit))")
++                        marker(w, limit, window, UsagePalette.mauve, "Compacts at \(tokens(limit))")
 +                    }
 +                }
 +            }
@@ -18653,7 +18758,7 @@ index 0000000..c7d26fc
 +                                ("wasteful from \(tokens(wasteful))", UsageColor.red)]
 +                        + (limit > 0 && limit < window
 +                           ? [(burst != nil ? "Burst compacts at \(tokens(limit))"
-+                               : guess ? "compacts at about \(tokens(limit))" : "compacts at \(tokens(limit))", DockPalette.mauve)] : []))
++                               : guess ? "compacts at about \(tokens(limit))" : "compacts at \(tokens(limit))", UsagePalette.mauve)] : []))
 +            }
 +            if limit > 0, burst == nil {
 +                UsageNote(text: guess ? "Compacts at about \(tokens(limit)) (≈95%, none seen here yet)."
@@ -18686,17 +18791,17 @@ index 0000000..c7d26fc
 +            Chart {
 +                ForEach(turns, id: \.n) { t in
 +                    AreaMark(x: .value("Turn", t.n), y: .value("Context", t.context))
-+                        .foregroundStyle(DockPalette.blue.opacity(0.25))
++                        .foregroundStyle(UsagePalette.blue.opacity(0.25))
 +                    LineMark(x: .value("Turn", t.n), y: .value("Context", t.context))
-+                        .foregroundStyle(DockPalette.blue)
++                        .foregroundStyle(UsagePalette.blue)
 +                    if t.compacted {
 +                        PointMark(x: .value("Turn", t.n), y: .value("Context", t.context))
-+                            .foregroundStyle(DockPalette.mauve).symbolSize(30)
++                            .foregroundStyle(UsagePalette.mauve).symbolSize(30)
 +                    }
 +                }
 +                if limit > 0 {
 +                    RuleMark(y: .value("Compacts at", limit))
-+                        .foregroundStyle(DockPalette.mauve)
++                        .foregroundStyle(UsagePalette.mauve)
 +                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
 +                }
 +                if Double(window) * DockUsage.expensiveShare <= Double(top) * 1.08 {
@@ -18710,19 +18815,19 @@ index 0000000..c7d26fc
 +                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
 +                }
 +                if let h = hoverGrowth {
-+                    RuleMark(x: .value("Turn", h.n)).foregroundStyle(DockPalette.grey.opacity(0.6))
++                    RuleMark(x: .value("Turn", h.n)).foregroundStyle(UsagePalette.grey.opacity(0.6))
 +                }
 +            }
 +            .chartYScale(domain: 0...Double(max(top, 1)) * 1.08)
 +            .chartYAxis { AxisMarks(position: .leading) { v in
-+                AxisGridLine().foregroundStyle(DockPalette.surface)
++                AxisGridLine().foregroundStyle(UsagePalette.surface)
 +                AxisValueLabel { if let n = v.as(Int.self) { Text(tokens(n)).font(.system(size: 9)) } }
 +            } }
 +            .chartXAxis { AxisMarks { _ in AxisValueLabel().font(.system(size: 9)) } }
 +            .chartOverlay { proxy in hover(proxy, turns) { hoverGrowth = $0 } }
 +            .frame(height: 120)
 +            if turns.contains(where: \.compacted) {
-+                FlowRow(items: [("compacted", DockPalette.mauve)])
++                FlowRow(items: [("compacted", UsagePalette.mauve)])
 +            }
 +        }
 +    }
@@ -18736,18 +18841,18 @@ index 0000000..c7d26fc
 +                ForEach(turns, id: \.n) { t in
 +                    BarMark(x: .value("Turn", t.n), y: .value("Cost", t.cost))
 +                        .foregroundStyle(m > 0 && t.cost >= m * 5 ? UsageColor.red
-+                                         : m > 0 && t.cost >= m * 2 ? UsageColor.yellow : DockPalette.green)
++                                         : m > 0 && t.cost >= m * 2 ? UsageColor.yellow : UsagePalette.green)
 +                }
 +                if m > 0 {
-+                    RuleMark(y: .value("Median", m)).foregroundStyle(DockPalette.grey)
++                    RuleMark(y: .value("Median", m)).foregroundStyle(UsagePalette.grey)
 +                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 2]))
 +                }
 +                if let h = hoverCost {
-+                    RuleMark(x: .value("Turn", h.n)).foregroundStyle(DockPalette.grey.opacity(0.6))
++                    RuleMark(x: .value("Turn", h.n)).foregroundStyle(UsagePalette.grey.opacity(0.6))
 +                }
 +            }
 +            .chartYAxis { AxisMarks(position: .leading) { v in
-+                AxisGridLine().foregroundStyle(DockPalette.surface)
++                AxisGridLine().foregroundStyle(UsagePalette.surface)
 +                AxisValueLabel { if let d = v.as(Double.self) { Text(money(d)).font(.system(size: 9)) } }
 +            } }
 +            .chartXAxis { AxisMarks { _ in AxisValueLabel().font(.system(size: 9)) } }
@@ -18772,10 +18877,10 @@ index 0000000..c7d26fc
 +                              "Getting expensive: every turn re-sends \(tokens(context)). /compact, or /clear at a break in the work.")
 +                } else if let g = i.growth, g > 500 {
 +                    if burst == nil {
-+                        usageLine("arrow.up.right", DockPalette.blue,
++                        usageLine("arrow.up.right", UsagePalette.blue,
 +                                  "Grows \(tokens(g)) a turn: expensive (\(tokens(expensive))) in about \(max(0, expensive - context) / g) turns.")
 +                    } else {
-+                        usageLine("arrow.up.right", DockPalette.blue,
++                        usageLine("arrow.up.right", UsagePalette.blue,
 +                                  "Grows \(tokens(g)) a turn" + (i.turnsToLimit.map { ": compacts in about \($0) turns." } ?? "."))
 +                    }
 +                }
@@ -18788,7 +18893,7 @@ index 0000000..c7d26fc
 +                    usageLine("bolt.slash", UsageColor.yellow,
 +                              "Cache hit \(Int((hit * 100).rounded()))%: a pause over 5 minutes writes the cache again, at about 25× a read.")
 +                } else if let m = i.medianCost {
-+                    usageLine("diamond", DockPalette.green, "Median turn \(money(m)) (last 20).")
++                    usageLine("diamond", UsagePalette.green, "Median turn \(money(m)) (last 20).")
 +                }
 +                ForEach(i.outliers.filter { $0.n != i.pauseTurn?.n }, id: \.n) { t in
 +                    usageLine("exclamationmark.triangle.fill", UsageColor.yellow,
@@ -18802,7 +18907,7 @@ index 0000000..c7d26fc
 +                }
 +                if let b = burst, b.context >= 100_000,
 +                   let top = b.parts.max(by: { $0.tokens < $1.tokens }), Double(top.tokens) / Double(b.context) >= 0.5 {
-+                    usageLine("square.stack.3d.up", DockPalette.teal,
++                    usageLine("square.stack.3d.up", UsagePalette.teal,
 +                              "\(top.name) are \(Int(Double(top.tokens) * 100 / Double(b.context)))% of the context sent.")
 +                }
 +                if turns.isEmpty {
@@ -18850,7 +18955,7 @@ index 0000000..c7d26fc
 +            ForEach(items.indices, id: \.self) { i in
 +                HStack(spacing: 5) {
 +                    RoundedRectangle(cornerRadius: 2).fill(items[i].1).frame(width: 9, height: 9)
-+                    Text(items[i].0).font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
++                    Text(items[i].0).font(.system(size: 10.5)).foregroundStyle(UsagePalette.grey)
 +                        .lineLimit(1).fixedSize()
 +                }
 +            }
@@ -18916,8 +19021,8 @@ index 0000000..c7d26fc
 +                        turnRow(t, rag: rag)
 +                            .padding(.vertical, 3)
 +                            .background(RoundedRectangle(cornerRadius: 4).fill(
-+                                rag.compaction ? DockPalette.blue.opacity(0.12)
-+                                : i % 2 == 1 ? DockPalette.surface.opacity(0.45) : Color.clear))
++                                rag.compaction ? UsagePalette.blue.opacity(0.12)
++                                : i % 2 == 1 ? UsagePalette.surface.opacity(0.45) : Color.clear))
 +                            .help("Turn \(t.n) · \(DockUsage.modelName(t.model)) · \(money(t.cost)) · \(tokens(t.context)) sent")
 +                        if rag.replayed > 0 {
 +                            UsageCallout(icon: "arrow.clockwise", color: UsageColor.yellow,
@@ -18962,10 +19067,10 @@ index 0000000..c7d26fc
 +
 +    private static func color(_ l: DockTurnRAG.Level) -> Color {
 +        switch l {
-+        case .green: return DockPalette.green
++        case .green: return UsagePalette.green
 +        case .yellow: return UsageColor.yellow
 +        case .red: return UsageColor.red
-+        case .purple: return DockPalette.mauve
++        case .purple: return UsagePalette.mauve
 +        }
 +    }
 +
@@ -18978,10 +19083,10 @@ index 0000000..c7d26fc
 +    private func turnRow(_ t: DockTurn?, rag: DockTurnRAG?) -> some View {
 +        let head = t == nil
 +        let hit = t?.cacheHit ?? 1
-+        let whole: Color? = head ? DockPalette.blue : rag?.compaction == true ? DockPalette.blue
++        let whole: Color? = head ? UsagePalette.blue : rag?.compaction == true ? UsagePalette.blue
 +            : rag?.row.map(Self.color)
-+        let contextColor = whole ?? rag.map { Self.color($0.context) } ?? DockPalette.text
-+        let cacheColor = whole ?? rag.map { Self.color($0.cache) } ?? DockPalette.text
++        let contextColor = whole ?? rag.map { Self.color($0.context) } ?? UsagePalette.text
++        let cacheColor = whole ?? rag.map { Self.color($0.cache) } ?? UsagePalette.text
 +        // The model is in each row's tooltip: a column for it was too
 +        // narrow to read. The figures share the width left of Turn and Time.
 +        return HStack(spacing: 6) {
@@ -18992,7 +19097,7 @@ index 0000000..c7d26fc
 +            Text(head ? "Input" : tokens(t!.context)).foregroundStyle(contextColor)
 +                .frame(minWidth: 36, maxWidth: .infinity, alignment: .trailing)
 +            Text(head ? "Added" : t!.delta > 0 ? "+" + tokens(t!.delta) : t!.compacted ? "cmp" : "–")
-+                .foregroundStyle(whole ?? DockPalette.grey)
++                .foregroundStyle(whole ?? UsagePalette.grey)
 +                .frame(minWidth: 36, maxWidth: .infinity, alignment: .trailing)
 +            Text(head ? "Cache" : "\(Int((hit * 100).rounded()))%").foregroundStyle(cacheColor)
 +                .frame(minWidth: 36, maxWidth: .infinity, alignment: .trailing)
@@ -19000,7 +19105,7 @@ index 0000000..c7d26fc
 +        .padding(.horizontal, 4)
 +        .lineLimit(1)
 +        .minimumScaleFactor(0.8)
-+        .foregroundStyle(whole ?? DockPalette.text)
++        .foregroundStyle(whole ?? UsagePalette.text)
 +        .fontWeight(head ? .semibold : .regular)
 +    }
 +}
@@ -19023,7 +19128,7 @@ index 0000000..c7d26fc
 +            VStack(alignment: .leading, spacing: 4) {
 +                ProgressView(value: Double(scan.done), total: Double(max(scan.of, 1)))
 +                Text("Reading the last 60 days' transcripts: \(scan.done) of \(scan.of). Only the first time takes long.")
-+                    .font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
++                    .font(.system(size: 10.5)).foregroundStyle(UsagePalette.grey)
 +            }
 +        } else if model.spend == nil {
 +            UsageEmpty(text: "Reading the last 60 days…")
@@ -19050,30 +19155,30 @@ index 0000000..c7d26fc
 +        return UsageCard(title: "Today", trailing: "all sessions") {
 +            HStack(alignment: .firstTextBaseline, spacing: 6) {
 +                Text(money(s.today)).font(.system(size: 15, weight: .semibold).monospacedDigit())
-+                    .foregroundStyle(avg > 0 && s.today > avg * 2 ? UsageColor.red : DockPalette.green)
++                    .foregroundStyle(avg > 0 && s.today > avg * 2 ? UsageColor.red : UsagePalette.green)
 +                if let p = s.projected {
-+                    Text("→").foregroundStyle(DockPalette.grey)
++                    Text("→").foregroundStyle(UsagePalette.grey)
 +                    Text(money(p)).font(.system(size: 13, weight: .semibold).monospacedDigit())
-+                        .foregroundStyle(avg > 0 && p > avg * 1.5 ? UsageColor.yellow : DockPalette.text)
-+                    Text("by end of day").font(.system(size: 11)).foregroundStyle(DockPalette.grey)
++                        .foregroundStyle(avg > 0 && p > avg * 1.5 ? UsageColor.yellow : UsagePalette.text)
++                    Text("by end of day").font(.system(size: 11)).foregroundStyle(UsagePalette.grey)
 +                }
 +            }
 +            if s.lost30 >= 0.01 {
 +                Text((s.lostToday >= 0.01 ? "\(money(s.lostToday)) re-written after \(s.lostTodayTurns) pause\(s.lostTodayTurns == 1 ? "" : "s")"
 +                      : "Nothing re-written after a pause today")
 +                     + (s.lostDays > 1 ? ", \(money(s.lost30)) in \(s.lostDays) days" : ""))
-+                    .font(.system(size: 11)).foregroundStyle(s.lostToday >= 0.01 ? UsageColor.yellow : DockPalette.grey)
++                    .font(.system(size: 11)).foregroundStyle(s.lostToday >= 0.01 ? UsageColor.yellow : UsagePalette.grey)
 +                    .help("Turns after a pause of over 5 minutes, when the prompt cache had gone and was written again.")
 +            }
 +            UsageSubhead(text: "By hour")
 +            Chart {
 +                ForEach(0..<24, id: \.self) { h in
 +                    BarMark(x: .value("Hour", h), y: .value("Typical", s.typicalHours[h]))
-+                        .foregroundStyle(h == hourNow ? DockPalette.teal : h < hourNow ? DockPalette.blue : DockPalette.grey.opacity(0.55))
++                        .foregroundStyle(h == hourNow ? UsagePalette.teal : h < hourNow ? UsagePalette.blue : UsagePalette.grey.opacity(0.55))
 +                }
 +                ForEach(0...hourNow, id: \.self) { h in
 +                    LineMark(x: .value("Hour", h), y: .value("Today", s.hours[h]))
-+                        .foregroundStyle(DockPalette.peach)
++                        .foregroundStyle(UsagePalette.peach)
 +                        .interpolationMethod(.monotone)
 +                }
 +            }
@@ -19082,12 +19187,12 @@ index 0000000..c7d26fc
 +                AxisValueLabel { if let h = v.as(Int.self) { Text("\(h)h").font(.system(size: 9)) } }
 +            } }
 +            .chartYAxis { AxisMarks(position: .leading) { v in
-+                AxisGridLine().foregroundStyle(DockPalette.surface)
++                AxisGridLine().foregroundStyle(UsagePalette.surface)
 +                AxisValueLabel { if let d = v.as(Double.self) { Text(money(d)).font(.system(size: 9)) } }
 +            } }
 +            .frame(height: 90)
-+            FlowRow(items: [("gone", DockPalette.blue), ("this hour", DockPalette.teal), ("to come", DockPalette.grey.opacity(0.55)),
-+                            ("today", DockPalette.peach)])
++            FlowRow(items: [("gone", UsagePalette.blue), ("this hour", UsagePalette.teal), ("to come", UsagePalette.grey.opacity(0.55)),
++                            ("today", UsagePalette.peach)])
 +            UsageNote(text: "Bars: the 30-day average for each hour.")
 +            if let b = s.block { block(b) }
 +            VStack(alignment: .leading, spacing: 5) {
@@ -19095,7 +19200,7 @@ index 0000000..c7d26fc
 +                    usageLine("gauge.with.dots.needle.67percent", pace >= 2 ? UsageColor.red : UsageColor.yellow,
 +                              "Busy: \(ratio(pace)) a typical day by this hour.")
 +                } else if let pace, pace <= 0.5 {
-+                    usageLine("gauge.with.dots.needle.33percent", DockPalette.green,
++                    usageLine("gauge.with.dots.needle.33percent", UsagePalette.green,
 +                              "Quiet: \(Int((pace * 100).rounded()))% of a typical day by this hour.")
 +                }
 +                if s.lostToday >= 0.5, s.today > 0, s.lostToday >= s.today * 0.1 {
@@ -19105,7 +19210,7 @@ index 0000000..c7d26fc
 +                let typical = s.typicalHours.max() ?? 0
 +                if typical > 0, s.typicalHours[hourNow] < typical * 0.1, s.hours[hourNow] > 0,
 +                   let best = s.typicalHours.indices.max(by: { s.typicalHours[$0] < s.typicalHours[$1] }) {
-+                    usageLine("moon.stars", DockPalette.teal,
++                    usageLine("moon.stars", UsagePalette.teal,
 +                              "Unusual hour: \(hourNow):00 averages \(money(s.typicalHours[hourNow]))/hr, against \(money(typical)) at \(best):00.")
 +                }
 +            }
@@ -19121,16 +19226,16 @@ index 0000000..c7d26fc
 +            GeometryReader { g in
 +                ZStack(alignment: .leading) {
 +                    RoundedRectangle(cornerRadius: 3).fill(UsageColor.free)
-+                    RoundedRectangle(cornerRadius: 3).fill(DockPalette.blue).frame(width: g.size.width * used)
++                    RoundedRectangle(cornerRadius: 3).fill(UsagePalette.blue).frame(width: g.size.width * used)
 +                }
 +            }
 +            .frame(height: 10)
 +            HStack(spacing: 6) {
 +                Text(money(b.cost)).foregroundStyle(level.1)
 +                Text("\(money(b.perHour))/hr").foregroundStyle(level.1)
-+                Text(level.0).foregroundStyle(DockPalette.grey)
++                Text(level.0).foregroundStyle(UsagePalette.grey)
 +                Spacer()
-+                Text("resets \(b.end.formatted(date: .omitted, time: .shortened))").foregroundStyle(DockPalette.grey)
++                Text("resets \(b.end.formatted(date: .omitted, time: .shortened))").foregroundStyle(UsagePalette.grey)
 +            }
 +            .font(.system(size: 11).monospacedDigit())
 +            .lineLimit(1).minimumScaleFactor(0.85)
@@ -19143,7 +19248,7 @@ index 0000000..c7d26fc
 +    /// How hot an hourly burn is.
 +    static func burn(_ perHour: Double) -> (String, Color) {
 +        perHour >= 30 ? ("very high", UsageColor.red) : perHour >= 15 ? ("high", UsageColor.yellow)
-+            : perHour >= 5 ? ("moderate", DockPalette.text) : ("low", DockPalette.green)
++            : perHour >= 5 ? ("moderate", UsagePalette.text) : ("low", UsagePalette.green)
 +    }
 +
 +    private func sessionsCard(_ s: DockSpend) -> some View {
@@ -19167,7 +19272,7 @@ index 0000000..c7d26fc
 +                        .frame(height: 8)
 +                        Text((x.last.map { $0.formatted(date: .omitted, time: .shortened) } ?? "") + (x.id == mine ? " ◀" : "  "))
 +                            .font(.system(size: 10.5).monospacedDigit())
-+                            .foregroundStyle(x.id == mine ? DockPalette.teal : DockPalette.grey)
++                            .foregroundStyle(x.id == mine ? UsagePalette.teal : UsagePalette.grey)
 +                            .frame(width: 64, alignment: .trailing)
 +                    }
 +                }
@@ -19179,15 +19284,15 @@ index 0000000..c7d26fc
 +                        VStack(alignment: .leading, spacing: 2) {
 +                            HStack(alignment: .firstTextBaseline, spacing: 6) {
 +                                Text(sessionName(t.sid)).font(.system(size: 11, weight: .medium)).lineLimit(1)
-+                                    .foregroundStyle(t.sid == mine ? DockPalette.teal : DockPalette.text)
-+                                Text("turn \(t.n)").foregroundStyle(DockPalette.grey)
++                                    .foregroundStyle(t.sid == mine ? UsagePalette.teal : UsagePalette.text)
++                                Text("turn \(t.n)").foregroundStyle(UsagePalette.grey)
 +                                Spacer(minLength: 6)
 +                                Text(money(t.dollars)).font(.system(size: 11, weight: .semibold).monospacedDigit())
 +                            }
 +                            Text("\(t.at.formatted(date: .omitted, time: .shortened)) · \(tokens(t.context)) sent · \(t.project)")
-+                                .foregroundStyle(DockPalette.grey).lineLimit(1).truncationMode(.middle)
++                                .foregroundStyle(UsagePalette.grey).lineLimit(1).truncationMode(.middle)
 +                            if !t.why.isEmpty {
-+                                Text(t.why).foregroundStyle(DockPalette.grey).fixedSize(horizontal: false, vertical: true)
++                                Text(t.why).foregroundStyle(UsagePalette.grey).fixedSize(horizontal: false, vertical: true)
 +                            }
 +                        }
 +                        .font(.system(size: 10.5).monospacedDigit())
@@ -19245,29 +19350,29 @@ index 0000000..c7d26fc
 +            .pickerStyle(.segmented).labelsHidden()
 +            HStack(alignment: .firstTextBaseline, spacing: 10) {
 +                Text(money(total)).font(.system(size: 15, weight: .semibold).monospacedDigit())
-+                    .foregroundStyle(DockPalette.green)
++                    .foregroundStyle(UsagePalette.green)
 +                Text("\(money(avg))/day").font(.system(size: 12).monospacedDigit())
 +                if let trend {
 +                    Text("\(trend >= 1 ? "▲" : "▼") \(ratio(trend)) vs prior")
 +                        .font(.system(size: 12).monospacedDigit())
-+                        .foregroundStyle(trend >= 1.5 ? UsageColor.yellow : trend < 1 ? DockPalette.green : DockPalette.text)
++                        .foregroundStyle(trend >= 1.5 ? UsageColor.yellow : trend < 1 ? UsagePalette.green : UsagePalette.text)
 +                        .help("Against the \(list.count) days before: \(money(prior ?? 0)).")
 +                }
 +            }
 +            Chart {
 +                ForEach(Array(list.enumerated()), id: \.element.id) { i, d in
 +                    BarMark(x: .value("Day", d.date, unit: .day), y: .value("Spend", d.total))
-+                        .foregroundStyle(i == list.count - 1 ? DockPalette.teal
++                        .foregroundStyle(i == list.count - 1 ? UsagePalette.teal
 +                                         : avg > 0 && d.total > avg * 2 ? UsageColor.red
-+                                         : avg > 0 && d.total > avg * 1.5 ? UsageColor.yellow : DockPalette.green)
++                                         : avg > 0 && d.total > avg * 1.5 ? UsageColor.yellow : UsagePalette.green)
 +                }
 +                if avg > 0 {
-+                    RuleMark(y: .value("Average", avg)).foregroundStyle(DockPalette.grey)
++                    RuleMark(y: .value("Average", avg)).foregroundStyle(UsagePalette.grey)
 +                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
 +                }
 +            }
 +            .chartYAxis { AxisMarks(position: .leading) { v in
-+                AxisGridLine().foregroundStyle(DockPalette.surface)
++                AxisGridLine().foregroundStyle(UsagePalette.surface)
 +                AxisValueLabel { if let d = v.as(Double.self) { Text(money(d)).font(.system(size: 9)) } }
 +            } }
 +            .chartXAxis { AxisMarks(values: .stride(by: .day, count: range == 7 ? 1 : range == 60 ? 14 : 7)) { _ in
@@ -19292,13 +19397,13 @@ index 0000000..c7d26fc
 +                pair("this week", money(s.week))
 +                pair(monthName, money(s.monthToDate))
 +            }
-+            FlowRow(items: [("today", DockPalette.teal), ("over 1.5× average", UsageColor.yellow), ("over 2×", UsageColor.red)])
++            FlowRow(items: [("today", UsagePalette.teal), ("over 1.5× average", UsageColor.yellow), ("over 2×", UsageColor.red)])
 +        }
 +    }
 +
 +    private func pair(_ label: String, _ value: String) -> some View {
 +        HStack(spacing: 4) {
-+            Text(label).foregroundStyle(DockPalette.grey)
++            Text(label).foregroundStyle(UsagePalette.grey)
 +            Text(value).fontWeight(.medium)
 +        }
 +        .font(.system(size: 11).monospacedDigit())
@@ -19308,7 +19413,7 @@ index 0000000..c7d26fc
 +    private func slices(_ s: DockSpend) -> [(String, Double, Color)] {
 +        var out = s.models30.prefix(5).enumerated().map { (DockUsage.modelName($0.element.name), $0.element.dollars, UsageColor.series($0.offset)) }
 +        let rest = s.models30.dropFirst(5).reduce(0) { $0 + $1.dollars }
-+        if rest > 0 { out.append(("Other", rest, DockPalette.grey)) }
++        if rest > 0 { out.append(("Other", rest, UsagePalette.grey)) }
 +        return out
 +    }
 +
@@ -19351,7 +19456,7 @@ index 0000000..c7d26fc
 +                        .frame(width: 30, alignment: .trailing)
 +                    Text(list[i].0).lineLimit(1).truncationMode(.middle).layoutPriority(1)
 +                    Spacer(minLength: 8)
-+                    Text(money(list[i].1)).monospacedDigit().foregroundStyle(DockPalette.grey)
++                    Text(money(list[i].1)).monospacedDigit().foregroundStyle(UsagePalette.grey)
 +                        .lineLimit(1).fixedSize()
 +                }
 +                .font(.system(size: 11))
@@ -19384,7 +19489,7 @@ index 0000000..c7d26fc
 +                ForEach(Array(list.enumerated()), id: \.element.id) { i, p in
 +                    HStack(spacing: 6) {
 +                        Text(p.name).font(.system(size: 11, weight: p.name == mine ? .semibold : .regular))
-+                            .foregroundStyle(p.name == mine ? DockPalette.teal : DockPalette.text)
++                            .foregroundStyle(p.name == mine ? UsagePalette.teal : UsagePalette.text)
 +                            .lineLimit(1).truncationMode(.middle).frame(minWidth: 80, maxWidth: 140, alignment: .leading)
 +                        GeometryReader { g in
 +                            RoundedRectangle(cornerRadius: 2).fill(UsageColor.series(i))
@@ -19392,18 +19497,18 @@ index 0000000..c7d26fc
 +                        }
 +                        .frame(height: 9)
 +                        Text(money(p.dollars) + (total > 0 ? "  \(Int((p.dollars / total * 100).rounded()))%" : ""))
-+                            .font(.system(size: 11).monospacedDigit()).foregroundStyle(DockPalette.grey)
++                            .font(.system(size: 11).monospacedDigit()).foregroundStyle(UsagePalette.grey)
 +                            .frame(width: 84, alignment: .trailing)
 +                    }
 +                }
 +                if !rest.isEmpty {
 +                    let r = rest.reduce(0) { $0 + $1.dollars }
 +                    HStack {
-+                        Text("\(rest.count) more").font(.system(size: 11)).foregroundStyle(DockPalette.grey)
++                        Text("\(rest.count) more").font(.system(size: 11)).foregroundStyle(UsagePalette.grey)
 +                            .help(rest.map { "\($0.name) \(money($0.dollars))" }.joined(separator: "\n"))
 +                        Spacer()
 +                        Text(money(r) + (total > 0 ? "  \(Int((r / total * 100).rounded()))%" : ""))
-+                            .font(.system(size: 11).monospacedDigit()).foregroundStyle(DockPalette.grey)
++                            .font(.system(size: 11).monospacedDigit()).foregroundStyle(UsagePalette.grey)
 +                    }
 +                }
 +                Divider()
@@ -19433,18 +19538,18 @@ index 0000000..c7d26fc
 +                ZStack(alignment: .leading) {
 +                    RoundedRectangle(cornerRadius: 3).fill(UsageColor.free)
 +                    HStack(spacing: 0) {
-+                        Rectangle().fill(DockPalette.blue).frame(width: g.size.width * min(1, Double(claude) / Double(max(m.total, 1))))
-+                        Rectangle().fill(DockPalette.mauve).frame(width: g.size.width * min(1, Double(m.app) / Double(max(m.total, 1))))
-+                        Rectangle().fill(DockPalette.teal).frame(width: g.size.width * min(1, Double(m.holders) / Double(max(m.total, 1))))
-+                        Rectangle().fill(DockPalette.grey.opacity(0.6))
++                        Rectangle().fill(UsagePalette.blue).frame(width: g.size.width * min(1, Double(claude) / Double(max(m.total, 1))))
++                        Rectangle().fill(UsagePalette.mauve).frame(width: g.size.width * min(1, Double(m.app) / Double(max(m.total, 1))))
++                        Rectangle().fill(UsagePalette.teal).frame(width: g.size.width * min(1, Double(m.holders) / Double(max(m.total, 1))))
++                        Rectangle().fill(UsagePalette.grey.opacity(0.6))
 +                            .frame(width: g.size.width * max(0, min(1, used) - Double(claude + m.app + m.holders) / Double(max(m.total, 1))))
 +                    }
 +                    .clipShape(RoundedRectangle(cornerRadius: 3))
 +                }
 +            }
 +            .frame(height: 14)
-+            FlowRow(items: [("Claude \(bytes(claude))", DockPalette.blue), ("Ghostty Dock \(bytes(m.app))", DockPalette.mauve),
-+                            ("\(m.holderCount) holders \(bytes(m.holders))", DockPalette.teal), ("Everything else", DockPalette.grey.opacity(0.6))])
++            FlowRow(items: [("Claude \(bytes(claude))", UsagePalette.blue), ("Ghostty Dock \(bytes(m.app))", UsagePalette.mauve),
++                            ("\(m.holderCount) holders \(bytes(m.holders))", UsagePalette.teal), ("Everything else", UsagePalette.grey.opacity(0.6))])
 +            Toggle("Optimise for Memory Use", isOn: $optimise)
 +                .font(.system(size: 11.5))
 +                .disabled(!DockSettings.holdSessions)
@@ -19466,13 +19571,13 @@ index 0000000..c7d26fc
 +                ForEach(rows.prefix(20), id: \.id) { r in
 +                    let b = m.sessions[r.sessionId!] ?? 0
 +                    HStack(spacing: 6) {
-+                        Circle().fill(DockPalette.color(r.status)).frame(width: 6, height: 6)
++                        Circle().fill(UsagePalette.color(r.status)).frame(width: 6, height: 6)
 +                        Text(r.name).font(.system(size: 11)).lineLimit(1).truncationMode(.middle)
 +                        Spacer(minLength: 6)
 +                        Text(r.parked ? "parked" : b > 0 ? bytes(b) : "—")
-+                            .font(.system(size: 11).monospacedDigit()).foregroundStyle(DockPalette.grey)
++                            .font(.system(size: 11).monospacedDigit()).foregroundStyle(UsagePalette.grey)
 +                        GeometryReader { g in
-+                            RoundedRectangle(cornerRadius: 2).fill(DockPalette.blue)
++                            RoundedRectangle(cornerRadius: 2).fill(UsagePalette.blue)
 +                                .frame(width: max(1, g.size.width * Double(b) / Double(max(top, 1))))
 +                        }
 +                        .frame(width: 60, height: 6)
@@ -19492,11 +19597,11 @@ index 0000000..c7d26fc
 +    var body: some View {
 +        UsageCard(title: "Plan and proxy") {
 +            if let l = model.license {
-+                labelled("License", l, DockPalette.teal)
++                labelled("License", l, UsagePalette.teal)
 +            }
 +            if let b = model.burst.values.first ?? model.burst[""], model.burstURL != nil {
-+                labelled("Claude Burst", "\(b.version) · \(b.route.capitalized)", DockPalette.green)
-+                labelled("Through it today", "\(money(b.todayUSD)) · \(b.todayRequests) requests", DockPalette.text)
++                labelled("Claude Burst", "\(b.version) · \(b.route.capitalized)", UsagePalette.green)
++                labelled("Through it today", "\(money(b.todayUSD)) · \(b.todayRequests) requests", UsagePalette.text)
 +                let recent = b.alerts.filter { Date().timeIntervalSince($0.at) < 86400 }.suffix(4).reversed()
 +                ForEach(Array(recent.enumerated()), id: \.offset) { _, a in
 +                    // A failure, whatever severity Burst gave it, is red and bold.
@@ -19504,13 +19609,13 @@ index 0000000..c7d26fc
 +                    HStack(alignment: .firstTextBaseline, spacing: 6) {
 +                        Image(systemName: failed ? "exclamationmark.triangle.fill" : "circle.fill")
 +                            .font(.system(size: failed ? 10 : 7))
-+                            .foregroundStyle(failed ? UsageColor.red : a.severity == "ok" ? DockPalette.green : UsageColor.yellow)
++                            .foregroundStyle(failed ? UsageColor.red : a.severity == "ok" ? UsagePalette.green : UsageColor.yellow)
 +                        Text(a.title).font(.system(size: 11, weight: failed ? .bold : .regular))
-+                            .foregroundStyle(failed ? UsageColor.red : DockPalette.text)
++                            .foregroundStyle(failed ? UsageColor.red : UsagePalette.text)
 +                            .help(a.detail)
 +                        Spacer()
 +                        Text(a.at.formatted(date: .omitted, time: .shortened)).font(.system(size: 10))
-+                            .foregroundStyle(failed ? UsageColor.red : DockPalette.grey)
++                            .foregroundStyle(failed ? UsageColor.red : UsagePalette.grey)
 +                    }
 +                    .padding(.horizontal, failed ? 6 : 0).padding(.vertical, failed ? 3 : 0)
 +                    .background(RoundedRectangle(cornerRadius: 5).fill(failed ? UsageColor.red.opacity(0.12) : .clear))
@@ -19520,7 +19625,7 @@ index 0000000..c7d26fc
 +                        .buttonStyle(.bordered).controlSize(.small)
 +                }
 +            } else {
-+                labelled("Proxy", "Claude Burst is not running here", DockPalette.grey)
++                labelled("Proxy", "Claude Burst is not running here", UsagePalette.grey)
 +                UsageNote(text: "A control plane for Claude Code: compaction without the pause, alerts, and exact figures here.")
 +                Link("Set up Claude Burst on GitHub ↗", destination: URL(string: "https://github.com/andrewbakercloudscale/claude-burst")!)
 +                    .font(.system(size: 11))
@@ -19530,7 +19635,7 @@ index 0000000..c7d26fc
 +
 +    private func labelled(_ label: String, _ value: String, _ color: Color) -> some View {
 +        HStack(alignment: .firstTextBaseline) {
-+            Text(label).font(.system(size: 11)).foregroundStyle(DockPalette.grey).frame(width: 110, alignment: .leading)
++            Text(label).font(.system(size: 11)).foregroundStyle(UsagePalette.grey).frame(width: 110, alignment: .leading)
 +            Text(value).font(.system(size: 11.5, weight: .medium)).foregroundStyle(color)
 +                .lineLimit(1).truncationMode(.middle)
 +        }
@@ -19562,7 +19667,7 @@ index 0000000..c7d26fc
 +                p.move(to: CGPoint(x: g.size.width / 2, y: 14))
 +                p.addLine(to: CGPoint(x: g.size.width, y: 14))
 +            }
-+            .stroke(DockPalette.grey.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
++            .stroke(UsagePalette.grey.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
 +        }
 +    }
 +}
@@ -19594,11 +19699,11 @@ index 0000000..c7d26fc
 +                let total = list.reduce(0) { $0 + $1.cpu }
 +                HStack(alignment: .top) {
 +                    UsageStat(label: list.count == 1 ? "command" : "commands",
-+                              value: "\(list.count)", color: DockPalette.green)
++                              value: "\(list.count)", color: UsagePalette.green)
 +                    UsageStat(label: owners.count == 1 ? "session" : "sessions", value: "\(owners.count)")
 +                    UsageStat(label: String(format: "of one core, %.0f%% of the Mac", total / Double(Self.cores)),
 +                              value: String(format: "%.0f%%", total),
-+                              color: total >= 80 ? UsageColor.red : total >= 25 ? UsageColor.yellow : DockPalette.text)
++                              color: total >= 80 ? UsageColor.red : total >= 25 ? UsageColor.yellow : UsagePalette.text)
 +                    UsageStat(label: "memory", value: bytes(list.reduce(0) { $0 + $1.rss }))
 +                }
 +                UsageNote(text: "CPU is a share of one core: 100% is one core flat out, and this Mac has \(Self.cores), so \(Self.cores * 100)% is all of it. A command counts everything it started.")
@@ -19610,14 +19715,14 @@ index 0000000..c7d26fc
 +            let first = owner == owners.first
 +            if first || (owners.first == row?.pid && owner == owners.dropFirst().first) {
 +                Text(owner == row?.pid ? "This session" : (owners.first == row?.pid ? "Other sessions" : "Sessions, newest command first"))
-+                    .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(DockPalette.grey)
++                    .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(UsagePalette.grey)
 +                    .textCase(.uppercase).padding(.top, first ? 2 : 6).padding(.leading, 4)
 +            }
 +            UsageCard(title: name(owner),
 +                      // One command's figures are on its own line; only a total of several here.
 +                      trailing: procs.count < 2 ? "" : "\(procs.count) commands · \(cpu(procs.reduce(0) { $0 + $1.cpu })) · \(bytes(procs.reduce(0) { $0 + $1.rss }))") {
 +                if let r, r.scripting {
-+                    UsageCallout(icon: "hourglass", color: DockPalette.peach, text: "Its turn is over; these were left running.")
++                    UsageCallout(icon: "hourglass", color: UsagePalette.peach, text: "Its turn is over; these were left running.")
 +                }
 +                VStack(alignment: .leading, spacing: 8) {
 +                    ForEach(procs) { p in line(p, session: name(owner)) }
@@ -19656,16 +19761,16 @@ index 0000000..c7d26fc
 +                VStack(alignment: .leading, spacing: 2) {
 +                    // One line of figures that never wraps mid-word.
 +                    (Text(p.seconds < 60 ? "\(p.seconds)s" : DockUsage.pause(Double(p.seconds)))
-+                        .foregroundColor(DockPalette.grey)
-+                     + Text("  ·  ").foregroundColor(DockPalette.grey)
-+                     + Text(cpu(p.cpu)).foregroundColor(p.cpu >= 80 ? UsageColor.red : p.cpu >= 25 ? UsageColor.yellow : DockPalette.text)
-+                     + Text("  ·  ").foregroundColor(DockPalette.grey)
++                        .foregroundColor(UsagePalette.grey)
++                     + Text("  ·  ").foregroundColor(UsagePalette.grey)
++                     + Text(cpu(p.cpu)).foregroundColor(p.cpu >= 80 ? UsageColor.red : p.cpu >= 25 ? UsageColor.yellow : UsagePalette.text)
++                     + Text("  ·  ").foregroundColor(UsagePalette.grey)
 +                     + Text(bytes(p.rss))
-+                     + Text(p.pids.count > 1 ? "  ·  \(p.pids.count) processes" : "").foregroundColor(DockPalette.grey))
++                     + Text(p.pids.count > 1 ? "  ·  \(p.pids.count) processes" : "").foregroundColor(UsagePalette.grey))
 +                        .lineLimit(1).minimumScaleFactor(0.8)
 +                        .help("Running for · CPU, a share of one core (this Mac has \(Self.cores)) · memory")
 +                    if let b = p.busiest {
-+                        Text("Busiest: \(b)").foregroundStyle(DockPalette.grey)
++                        Text("Busiest: \(b)").foregroundStyle(UsagePalette.grey)
 +                            .lineLimit(1).truncationMode(.middle)
 +                            .help("Its busiest process")
 +                    }
