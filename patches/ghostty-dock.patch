@@ -19291,10 +19291,10 @@ index 0000000..db91afc
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..862f52d
+index 0000000..56b8bdd
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1615 @@
+@@ -0,0 +1,1629 @@
 +import Charts
 +import SwiftUI
 +
@@ -19311,28 +19311,36 @@ index 0000000..862f52d
 +    @State private var dragWidth: Double?
 +
 +    static let railWidth = 58.0
++    /// Narrower and the header (tabs, moon, fold, close) no longer fits.
++    static let minWidth = 380.0
++    private var paneWidth: Double { max(Self.minWidth, dragWidth ?? savedWidth) }
 +    private var row: DockSessions.Row? {
 +        sessions.rows.first { $0.controller.map(ObjectIdentifier.init) == ObjectIdentifier(owner) }
 +    }
 +    /// Beside Claude sessions; beside a shell only when asked for there.
 +    private var shown: Bool { model.open && (row?.sessionId != nil || model.shellToo) }
-+    private var width: Double { model.collapsed ? Self.railWidth : (dragWidth ?? savedWidth) + DockBrowserHandle.width }
++    private var width: Double { model.collapsed ? Self.railWidth : paneWidth + DockBrowserHandle.width }
 +
 +    var body: some View {
 +        HStack(spacing: 0) {
 +            if shown {
 +                if !model.collapsed {
-+                    DockBrowserHandle(width: dragWidth ?? savedWidth,
-+                                      onDrag: { dragWidth = max(320, min(900, $0)) },
++                    DockBrowserHandle(width: paneWidth,
++                                      onDrag: { dragWidth = max(Self.minWidth, min(900, $0)) },
 +                                      onEnd: { if let w = dragWidth { savedWidth = w }; dragWidth = nil })
 +                        .frame(width: DockBrowserHandle.width)
 +                }
 +                // Only the tab in front draws its pane: every tab has one,
 +                // and the hidden ones redrawing charts would cost for nothing.
 +                if row?.selected != false {
++                    // Held to its width: content wider than the pane once
++                    // pushed the HStack past the frame, and the clip cut
++                    // off the grip on the left and the close button.
 +                    Group {
 +                        if model.collapsed { DockUsageRail(row: row) } else { DockUsagePane(row: row) }
 +                    }
++                        .frame(width: model.collapsed ? Self.railWidth : paneWidth)
++                        .clipped()
 +                        .onAppear { model.watch(row?.sessionId, true) }
 +                        .onDisappear { model.watch(row?.sessionId, false) }
 +                        .onChange(of: row?.sessionId) { [old = row?.sessionId] new in
@@ -20683,8 +20691,14 @@ index 0000000..862f52d
 +        let rows = sessions.rows.filter { $0.sessionId != nil }
 +            .sorted { (m.sessions[$0.sessionId!] ?? 0) > (m.sessions[$1.sessionId!] ?? 0) }
 +        let top = rows.compactMap { m.sessions[$0.sessionId!] }.max() ?? 1
++        let total = rows.compactMap { m.sessions[$0.sessionId!] }.reduce(0, +)
 +        return UsageCard(title: "Claude sessions", trailing: "\(rows.count) open") {
 +            VStack(alignment: .leading, spacing: 5) {
++                // Say what the numbers are: each session's Claude process
++                // memory (resident, from ps), not tokens or disk.
++                Text("Memory each one is using · \(bytes(total)) in all")
++                    .font(.system(size: 10.5)).foregroundStyle(UsagePalette.grey)
++                    .help("Resident memory of each session's Claude process (RSS). Optimise for Memory Use parks idle ones to free it.")
 +                ForEach(rows.prefix(20), id: \.id) { r in
 +                    let b = m.sessions[r.sessionId!] ?? 0
 +                    HStack(spacing: 6) {
