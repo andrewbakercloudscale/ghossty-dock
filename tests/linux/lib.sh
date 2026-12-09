@@ -37,6 +37,8 @@ function dock_sandbox() {
 }
 
 function dock_cleanup() {
+    # Background helpers a test started inherit the GUI lock: end them with it.
+    local j; for j in $(jobs -p); do kill "$j" 2>/dev/null; done
     [ -n "${DOCK_PID:-}" ] && kill "$DOCK_PID" 2>/dev/null
     [ -n "${DOCK_TMP:-}" ] && rm -rf "$DOCK_TMP"
 }
@@ -59,7 +61,8 @@ function dock_launch() {
     local bin=${1:-$DOCK_BIN}
     shift
     export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1
-    "$bin" --gtk-single-instance=false "$@" >"$DOCK_TMP/app.log" 2>&1 &
+    # 8>&-: the app and its terminals must not inherit the GUI lock (vendor/.gui.lock).
+    "$bin" --gtk-single-instance=false "$@" >"$DOCK_TMP/app.log" 2>&1 8>&- &
     DOCK_PID=$!
 }
 

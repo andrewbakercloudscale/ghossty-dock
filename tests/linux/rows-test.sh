@@ -83,6 +83,7 @@ function check() {
 function dump_has() { [ -s "$DUMP" ] && jq -e "$1" "$DUMP" >/dev/null 2>&1; }
 function surface_of() { awk -F'\t' -v w="${2:-0}" -v t="$1" '$1 == w && $2 == t { print $3; exit }' "$SURF"; }
 function surface_count() { awk 'END { print NR }' "$SURF" 2>/dev/null; }
+function surfaces_are() { [ "$(surface_count)" = "$1" ]; }
 
 # The centre of a button: kind, label ("" for any), row name ("" for any).
 # Buttons are listed after their row in rows.tsv.
@@ -128,7 +129,7 @@ WID=$(dock_wait_window 30) || { fail "the window opens"; cat "$DOCK_TMP/app.log"
 ok "the window opens"
 xdotool windowactivate --sync "$WID" 2>/dev/null || xdotool windowfocus "$WID"
 check "the rows debug file is written" 15 test -s "$ROWS"
-wait_for 10 test "$(surface_count)" = 1
+wait_for 10 surfaces_are 1
 S0=$(surface_of 0)
 
 # ROWS_ONLY=edge skips to the sidebar's edge (for working on it).
@@ -179,9 +180,9 @@ check "no answer buttons once it runs" 10 bash -c "! grep -q rows-answer-button 
 
 # --- Rings and stepping in ---------------------------------------------------
 xdotool key ctrl+shift+t
-wait_for 10 test "$(surface_count)" = 2
+wait_for 10 surfaces_are 2
 xdotool key ctrl+shift+t
-wait_for 10 test "$(surface_count)" = 3
+wait_for 10 surfaces_are 3
 S1=$(surface_of 1)
 S2=$(surface_of 2)
 NOW=$(date +%s)
@@ -220,7 +221,7 @@ dock_shot rows-rings-selected
 
 # --- Restart --------------------------------------------------------------------
 xdotool key ctrl+shift+t
-wait_for 10 test "$(surface_count)" = 4
+wait_for 10 surfaces_are 4
 S3=$(surface_of 3)
 sleep 1
 type_cmd "cd $DOCK_TMP/proj && claude --session-id old-one --model opus"
@@ -245,7 +246,7 @@ function start_claude_tab() {
     local before
     before=$(surface_count)
     xdotool key ctrl+shift+t
-    wait_for 10 test "$(surface_count)" = $((before + 1))
+    wait_for 10 surfaces_are $((before + 1))
     sleep 1
     local s
     s=$(awk -F'\t' '{ print $3 }' "$SURF" | grep -vxF -f "$DOCK_TMP/known" | head -1)
@@ -342,21 +343,29 @@ fi # ROWS_ONLY
 
 # --- The sidebar's edge ----------------------------------------------------------------
 function edge() { awk -F'\t' -v f="$1" '$1 == "edge" && $2 == 0 { print $f; exit }' "$ROWS"; }
-check "the sidebar starts 320 wide" 5 test "$(edge 5)" = 320
+# The debug file is written every second: after a move, wait for the width,
+# then a full tick so the edge's X is the new one too.
+function settled() { wait_for 5 "$@" && sleep 1.2; }
+function width_is() { local w; w=$(edge 5); [ -n "$w" ] && [ "$w" "$1" "$2" ]; }
+check "the sidebar starts 320 wide" 5 width_is = 320
 EX=$(edge 3)
 EY=$(edge 4)
 xdotool mousemove --window "$WID" "$EX" "$EY" mousedown 1 mousemove --window "$WID" $((EX + 40)) "$EY" \
     mousemove --window "$WID" $((EX + 80)) "$EY" mouseup 1
-check "dragging the edge widens it" 5 bash -c "w=\$(awk -F'\t' '\$1 == \"edge\" { print \$5; exit }' '$ROWS'); [ \"\$w\" -gt 380 ]"
-xdotool mousemove --window "$WID" $((EX + 200)) "$EY" mousedown 1 mousemove --window "$WID" $((EX + 600)) "$EY" mouseup 1 2>/dev/null
-sleep 0.5
+settled width_is -gt 380
+check "dragging the edge widens it" 1 width_is -gt 380
 EX=$(edge 3)
-xdotool mousemove --window "$WID" "$EX" "$EY" mousedown 1 mousemove --window "$WID" $((EX + 400)) "$EY" mouseup 1
-check "no wider than 520" 5 bash -c "w=\$(awk -F'\t' '\$1 == \"edge\" { print \$5; exit }' '$ROWS'); [ \"\$w\" -le 520 ] && [ \"\$w\" -gt 380 ]"
+xdotool mousemove --window "$WID" "$EX" "$EY" mousedown 1 mousemove --window "$WID" $((EX + 200)) "$EY" \
+    mousemove --window "$WID" $((EX + 400)) "$EY" mouseup 1
+# Dragged 400 px further: it stops at 520.
+check "no wider than 520" 5 width_is = 520
+sleep 1.2
 EX=$(edge 3)
 xdotool mousemove --window "$WID" "$EX" "$EY" click --repeat 2 --delay 60 1
-check "double-clicking the edge resets it to 320" 5 test "$(edge 5)" = 320
-check "and saves 320" 5 bash -c "jq -e '.\"dock.sidebarWidth\" == 320' '$XDG_CONFIG_HOME/ghostty-dock/settings.json' >/dev/null"
+check "double-clicking the edge resets it to 320" 5 width_is = 320 ||
+    echo "      (edge: $(grep -P '^edge' "$ROWS"); log: $(grep -c 'dock edge' "$DOCK_TMP/app.log") resets)"
+# Reset drops the key: the default, 320.
+check "and saves 320" 5 bash -c "jq -e '(.\"dock.sidebarWidth\" // 320) == 320' '$XDG_CONFIG_HOME/ghostty-dock/settings.json' >/dev/null"
 grep -P '^title\t0\t' "$ROWS" | grep -qP '\t[0-9]+ Sessions?$' && ok "the header says N Sessions when it fits" ||
     fail "the header says N Sessions when it fits ($(grep -P '^title' "$ROWS"))"
 
