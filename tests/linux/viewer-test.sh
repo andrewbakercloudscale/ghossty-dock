@@ -7,7 +7,7 @@
 # It starts the built app under Xvfb owning its D-Bus name, then:
 #   - app.dock-view "<surface>\t<file>" shows a Markdown file rendered
 #     (heading, table, task list, highlighted code);
-#   - a relative "main.zig:20" opens as a second tab, with line numbers,
+#   - a relative "main.rs:20" opens as a second tab, with line numbers,
 #     highlighting, scrolled to line 20;
 #   - the file changing (written elsewhere and renamed over) reloads it;
 #   - a folder is listed;
@@ -53,15 +53,17 @@ cat >"$WORK/plan.md" <<'EOF'
 - [x] render Markdown
 - [ ] ship it
 
-```zig
-const std = @import("std");
-pub fn main() void {}
+```rust
+use std::io;
+fn main() { println!("plan"); }
 ```
 EOF
+# Rust, not Zig: the page's highlight.js (Resources/viewer, shared with the
+# Mac) has no Zig grammar, so a .zig file is shown as plain numbered text.
 {
-    echo 'const std = @import("std");'
-    for i in $(seq 2 80); do echo "pub fn f$i() u32 { return $i; } // line $i"; done
-} >"$WORK/main.zig"
+    echo 'use std::io;'
+    for i in $(seq 2 80); do echo "pub fn f$i() -> u32 { $i } // line $i"; done
+} >"$WORK/main.rs"
 echo "# Notes" >"$WORK/docs/notes.md"
 echo "inner" >"$WORK/docs/sub/inner.txt"
 printf '<!doctype html><title>Dock Test Page</title><h1>served</h1>' >"$WORK/index.html"
@@ -104,7 +106,9 @@ function win_action() {
 cd "$WORK" || exit 1
 # 8>&-: the app and its terminals must not inherit lib.sh's GUI-lock fd (a
 # shell outliving the test would hold the lock for every agent).
-dock_launch "$DOCK_BIN" --gtk-single-instance=true 8>&-
+# Select All on a key of its own: Ghostty's Ctrl+Shift+A opens the Agents
+# window in Ghostty Dock (class/dock_agents.zig).
+dock_launch "$DOCK_BIN" --gtk-single-instance=true --keybind=ctrl+alt+shift+l=select_all 8>&-
 WID=$(dock_wait_window 30) || { fail "the window opens"; cat "$DOCK_TMP/app.log"; finish; exit 1; }
 ok "the window opens"
 
@@ -138,9 +142,9 @@ sleep 0.5
 dock_shot viewer-markdown
 
 # Source: a relative name with a line, as a second tab.
-app_action dock-view "$S0\\tmain.zig:20"
+app_action dock-view "$S0\\tmain.rs:20"
 check_view "a relative path:line opens in a tab of its own" 20 \
-    '.sides[0].viewer | (.files | length) == 2 and .selected == $ENV.WORK + "/main.zig" and .files[1].line == 20'
+    '.sides[0].viewer | (.files | length) == 2 and .selected == $ENV.WORK + "/main.rs" and .files[1].line == 20'
 check_view "source has line numbers and highlighting" 30 \
     '.sides[0].viewer.files[1].page | .rendered and .kind == "code" and .lines == 80 and .highlighted > 0'
 check_view "it is scrolled to line 20" 10 '.sides[0].viewer.files[1].page.scrollY > 100'
@@ -179,11 +183,11 @@ sleep 0.5
     ok "Ctrl+Shift+E split nothing" || fail "Ctrl+Shift+E split nothing"
 
 # Right-click → View on a selected path: the screen shows only the path,
-# select it all (Ctrl+Shift+A), run the menu's action.
+# select it all (select_all, bound above), run the menu's action.
 xdotool type --delay 15 "clear; printf %s $WORK/docs/notes.md; sleep 30"
 xdotool key Return
 sleep 1.5
-xdotool key --window "$WID" ctrl+shift+a
+xdotool key --window "$WID" ctrl+alt+shift+l
 sleep 0.3
 win_action dock-viewer-view
 check_view "View on a selected file name opens it" 10 \
@@ -196,8 +200,9 @@ xdotool type --delay 15 "clear; printf %s $WORK/docs/sub/inner.txt; sleep 30"
 xdotool key Return
 sleep 1.5
 eval "$(xdotool getwindowgeometry --shell "$WID")"
-# The first terminal row, a little in from the sidebar (320 px).
-for dy in 60 70 80 50 90; do
+# The first terminal row, a little in from the sidebar (320 px); a Debug
+# build's "debug build" banner (~40 px) pushes it down to ~105.
+for dy in 60 70 80 50 90 105 115 125; do
     xdotool mousemove --window "$WID" 380 "$dy"
     sleep 0.2
     xdotool keydown ctrl
