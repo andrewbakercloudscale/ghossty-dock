@@ -21,6 +21,9 @@ reachable from Ghostty's own test root through `src/apprt/gtk.zig`):
 | `dock/options.zig` | `~/.config/claude-panel/options` (permissions skipped, keep awake, Remote Control mode). |
 | `dock/updates.zig` | The build stamp (`version.env`), `update.sh --check` output, the update log, the daily check. |
 | `dock/autostart.zig`, `dock/shortcuts.zig` | The XDG autostart entry (open at login); what Settings → Shortcuts calls each window action. |
+| `dock/rows.zig` | (rows) Answer buttons and the keys they type (Return allows, Escape denies, down arrows + Return picks a choice; only for the same `since`), step-in widths, ring looks, the header title, undocked sessions, the resume argv. |
+| `dock/resume.zig` | Port of Sources/DockCore/Resume.swift: claude's flags with `--resume <id>` (shared API with `restore`), `/proc/<pid>/cmdline` split. |
+| `dock/prompts.zig` | (rows) View Prompts: the prompts you typed, from a transcript (DockPrompts.swift). |
 
 GTK classes (`class/`):
 
@@ -38,6 +41,7 @@ GTK classes (`class/`):
 | `dock_core.zig` | The core's own registrations: row ✕, header +, Mark as Read / Unread, Close Tab, `win.dock-next-waiting` (Ctrl+Alt+J). Read it as the worked example. |
 | `dock_hold.zig` | Keep tabs running, GTK part: `prepareEnv` (from `surface.zig`'s env builder) asks for the holder beside the app (or `$GHOSTTY_DOCK_HOLD_BIN`) while `dock.holdSessions` is on; the app's first terminal reattaches the oldest holder the last app left detached and opens a tab running `ghostty-dock-hold attach <name>` for each other one; `quitting()` (from `Application.quitNow`) writes `hold/quitting`. The holder itself (repo `hold/`, built by `dock-build.sh` into `zig-out/bin`) owns the pty, the 0600 socket, `hold/<name>.surface` and the 4 MB replay. Test: `tests/linux/hold-test.sh`. |
 | `dock_personal.zig` (+ pure `dock/personal.zig`, `dock/clash.zig`) | The personal package (DockTint, DockOrdering, DockClash): Rename…, Pin, Colour (🎨 header button, Colour… picker, Colourise submenu), row and terminal tint (`dock.colourStrength`, `<state>/backgrounds/<sid>`), ⋮⋮ drag and Move Up / Down (`dock.order` manual, `dock.manualOrder`), group headings and folds (`dock.collapsed`, `dock.groupNames`), Child Terminal Here…, New Session in a Worktree…, the "Same folder as …" clash warning. Per-row data lives in `dock.rowMeta`. Debug dump: `GHOSTTY_DOCK_DEBUG_PERSONAL`. Test: `tests/linux/personal-test.sh`. |
+| `dock_rows.zig` | (rows) Allow/Deny and choices under a waiting row, ↻ Restart, Undock, the Undocked footer with Dock, the rings and stepping in, double-click on the sidebar's edge, "16" when narrow, View Prompts. App actions `app.dock-answer`, `app.dock-restart-session`, `app.dock-undock-session` (surface id), `app.dock-dock-session` (session id or claude pid); `scripts/move-to-dock.sh` on Linux calls them over D-Bus (`gapplication action`). |
 | `css/dock.css` | Status colours (Catppuccin: waiting peach, running green, finished blue, idle mauve, shell teal), counters, `dock-hb-<colour>` header-button classes. |
 
 Elsewhere: `class/surface.zig` gives every surface a UUID (`getDockId()`) and
@@ -83,8 +87,9 @@ While a refresh changes the models the selection's moves are ignored
 TabView back to the previous tab, and a tab just opened lost the selection
 and the keyboard focus.
 
-Rows line up: the status icon sits in a fixed 18 px box. Only a running row
-steps in (20 px, README "Busy rows step in").
+Rows line up: the status icon sits in a fixed 18 px box. A running row
+steps in 20 px (28 when selected), the selected row 14 px otherwise (README
+"Busy rows step in"; the 14/28 and the rings come with the `rows` package).
 
 Known limit: each window's sidebar lists that window's tabs only (the Mac
 lists every window).
@@ -236,6 +241,7 @@ r.settingsPage(.{
 | `<dump>.restore` | (restore) With the dump on, what the restore banner and Restart show: `{restored, missing, stale, waiting, clean, wait_text, leaving, failed, closed, pending}`. |
 | `GHOSTTY_DOCK_RESTORE_CHECK_SECS=<n>` | (restore) Seconds before a reopened session is checked (20). |
 | `GHOSTTY_DOCK_NO_RESTORE=1` | (restore) No reopening from layout.json at launch (a restart's layout-restart.json still is). `tests/linux/lib.sh` sets it unless the test sets `DOCK_RESTORE=1`, so tests that relaunch the app do not get the last run's tabs back. |
+| `GHOSTTY_DOCK_DEBUG_ROWS=<file>` | (rows) Every second: `title`, `edge` (the sidebar's edge x, y, width), `row` (name, X-window x y w h, CSS classes), `button` (kind, label, x y w h, sensitive) and `undocked` lines, tab-separated, for clicking real buttons with xdotool (`tests/linux/rows-test.sh`). |
 
 `tests/linux/core-test.sh` shows the pattern: launch with `lib.sh`, read real
 surface ids from the surfaces file, write `srf-<id>.json` with
