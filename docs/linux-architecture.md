@@ -30,6 +30,7 @@ GTK classes (`class/`):
 | `dock_extensions.zig` | The one registration file: one line per feature package. |
 | `dock_core.zig` | The core's own registrations: row ✕, header +, Mark as Read / Unread, Close Tab, `win.dock-next-waiting` (Ctrl+Alt+J). Read it as the worked example. |
 | `dock_hold.zig` | Keep tabs running, GTK part: `prepareEnv` (from `surface.zig`'s env builder) asks for the holder beside the app (or `$GHOSTTY_DOCK_HOLD_BIN`) while `dock.holdSessions` is on; the app's first terminal reattaches the oldest holder the last app left detached and opens a tab running `ghostty-dock-hold attach <name>` for each other one; `quitting()` (from `Application.quitNow`) writes `hold/quitting`. The holder itself (repo `hold/`, built by `dock-build.sh` into `zig-out/bin`) owns the pty, the 0600 socket, `hold/<name>.surface` and the 4 MB replay. Test: `tests/linux/hold-test.sh`. |
+| `dock_personal.zig` (+ pure `dock/personal.zig`, `dock/clash.zig`) | The personal package (DockTint, DockOrdering, DockClash): Rename…, Pin, Colour (🎨 header button, Colour… picker, Colourise submenu), row and terminal tint (`dock.colourStrength`, `<state>/backgrounds/<sid>`), ⋮⋮ drag and Move Up / Down (`dock.order` manual, `dock.manualOrder`), group headings and folds (`dock.collapsed`, `dock.groupNames`), Child Terminal Here…, New Session in a Worktree…, the "Same folder as …" clash warning. Per-row data lives in `dock.rowMeta`. Debug dump: `GHOSTTY_DOCK_DEBUG_PERSONAL`. Test: `tests/linux/personal-test.sh`. |
 | `css/dock.css` | Status colours (Catppuccin: waiting peach, running green, finished blue, idle mauve, shell teal), counters, `dock-hb-<colour>` header-button classes. |
 
 Elsewhere: `class/surface.zig` gives every surface a UUID (`getDockId()`) and
@@ -103,7 +104,10 @@ order). Callbacks get a `reg.Context`:
 Kinds: `rowPart`, `menuItem`, `headerButton`, `footerSection`,
 `settingsPage`, `windowAction` (`win.dock-<id>` with accelerators),
 `listener` (status transitions after each refresh: notifications, bell,
-badges), `tick` (every N seconds, app-wide).
+badges), `tick` (every N seconds, app-wide), `arranger` (after the sort,
+before the list: permutes `order`, hides via `shown`, sets a row's `group`,
+`stub`, `parent`, `more_below`; `done` runs once the rows are in the list).
+A `menuItem` with `choices`/`choose` is a submenu.
 
 A `windowAction` accelerator wins over a Ghostty menu accelerator on the
 same keys: `DockState` takes the keys off the other action at startup and
