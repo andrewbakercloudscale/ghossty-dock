@@ -13654,10 +13654,10 @@ index 0000000..0f50c72
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 0000000..dbf3f61
+index 0000000..7b3d7d9
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,718 @@
+@@ -0,0 +1,725 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -14015,6 +14015,13 @@ index 0000000..dbf3f61
 +                        set: { DockTheme.choose($0) })) {
 +                        ForEach(DockTheme.names(dark: true), id: \.self) { Text($0).tag($0) }
 +                    }
++                }
++                if appearance != DockTheme.Appearance.dazzle.rawValue {
++                    Button("Be Dazzled ✨") {
++                        DockTheme.setAppearance(.dazzle)
++                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { DockDazzleMoments.shared.fire(.allDone) }
++                    }
++                    .help("Switch to Dazzle and set off the fireworks over the sidebar")
 +                }
 +                Text("Dark makes everything dark: the terminal, the sidebar, the Usage pane and Ghostty Dock's own windows. Light makes it all light. Follow macOS switches with the Mac. Dazzle goes dark on an Electric theme and adds neon: a turning ring round the tab you are in, glowing Usage cards, and a show when something happens: confetti when a session finishes, a neon ripple when one needs you, sparkles for a new one, and fireworks when the last one stops.")
 +                    .font(.callout).foregroundStyle(.secondary)
