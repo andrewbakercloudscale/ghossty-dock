@@ -33,13 +33,37 @@ function dock_sandbox() {
     mkdir -p "$GHOSTTY_DOCK_STATE/sessions" "$XDG_CONFIG_HOME/ghostty"
     # Quiet, fast, deterministic terminals.
     printf 'confirm-close-surface = false\nwindow-width = 160\nwindow-height = 45\n' >"$XDG_CONFIG_HOME/ghostty/config"
+    # Tabs run in ghostty-dock-hold (Keep tabs running) and outlive the app:
+    # a test that kills and relaunches the app would get its old tabs back.
+    # Only a test of that sets DOCK_HOLD=1; the others run without a holder.
+    [ -n "${DOCK_HOLD:-}" ] || export GHOSTTY_DOCK_HOLD_BIN="$DOCK_TMP/no-holder"
     trap 'dock_cleanup' EXIT
+}
+
+# Ends every holder this test's app left (they are listed per state dir).
+function dock_end_holders() {
+    local hold name pid attached cwd started child rest
+    hold="$(dirname "$DOCK_BIN")/ghostty-dock-hold"
+    [ -x "$hold" ] && [ -d "${GHOSTTY_DOCK_STATE:-/nonexistent}/hold" ] || return 0
+    while IFS=$'\t' read -r name pid attached cwd started child rest; do
+        [ -n "$name" ] || continue
+        # Its program leads a session of its own (forkpty): what is left in
+        # that session goes too. Only when it really is the session leader.
+        local sid=""
+        [ "$(ps -o sid= -p "$child" 2>/dev/null | tr -d ' ')" = "$child" ] && sid=$child
+        "$hold" kill "$name" 2>/dev/null
+        sleep 0.5
+        kill -KILL "$pid" 2>/dev/null
+        [ -n "$sid" ] && [ "$sid" -gt 1 ] && pkill -KILL -s "$sid" 2>/dev/null
+    done < <("$hold" list 2>/dev/null)
+    return 0
 }
 
 function dock_cleanup() {
     # Background helpers a test started inherit the GUI lock: end them with it.
     local j; for j in $(jobs -p); do kill "$j" 2>/dev/null; done
     [ -n "${DOCK_PID:-}" ] && kill "$DOCK_PID" 2>/dev/null
+    dock_end_holders
     [ -n "${DOCK_TMP:-}" ] && rm -rf "$DOCK_TMP"
 }
 

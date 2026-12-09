@@ -23,6 +23,7 @@ done
 HOLD="$(dirname "$DOCK_BIN")/ghostty-dock-hold"
 [ -x "$HOLD" ] || { echo "no holder at $HOLD: run scripts/linux/dock-build.sh <tree>" >&2; exit 1; }
 
+DOCK_HOLD=1 # this test is the one that runs tabs in holders (lib.sh)
 dock_sandbox
 export GHOSTTY_DOCK_DEBUG_SURFACES="$DOCK_TMP/surfaces.tsv"
 export GHOSTTY_DOCK_DEBUG_DUMP="$DOCK_TMP/dump.json"
@@ -193,6 +194,7 @@ wait_for 10 n_holders 1 && ok "closing a tab ends its holder" || fail "closing a
 wait_for 5 counting && ok "the other tab's counter runs on" || fail "the other tab's counter runs on"
 CHILD=$(holders | cut -f6)
 CSID=$(ps -o sid= -p "$CHILD" 2>/dev/null | tr -d ' ')
+[ "$CSID" = "$CHILD" ] || CSID="" # only the session the holder's program leads
 xdotool key ctrl+shift+w
 wait_for 10 n_holders 0 && ok "closing the counter's tab ends it" || fail "closing the counter's tab ends it ($(holders))"
 sleep 1
