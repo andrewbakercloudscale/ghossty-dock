@@ -169,6 +169,163 @@ It is Ghostty 1.3.1 plus `patches/ghostty-dock.patch`, built as
 `~/Applications/Ghostty Dock.app`. A Claude Code hook (`bin/ghostty-dock-hook`)
 reports each session's status.
 
+### Linux (Ubuntu 24.04, GTK)
+
+Ghostty Dock also runs on Linux as a GTK 4 / libadwaita app: the same
+sidebar, statuses, Allow/Deny, Usage pane, viewer, browser, Overview,
+Agents, restore and held tabs, ported from the Mac code. It is Ghostty
+1.3.1 plus `patches/ghostty-dock.patch` plus `patches/ghostty-dock-gtk.patch`
+(the GTK port, under `src/apprt/gtk`). Built and tested on Ubuntu 24.04
+(arm64; x86_64 uses the same scripts). There is no ready-built Linux release:
+it is built from source on the machine that runs it.
+
+<img src="docs/linux/sidebar.png" width="800" alt="Ghostty Dock on Linux: three sessions waiting, with Allow and Deny on each row, and the Usage pane">
+
+#### Packages
+
+GTK 4.14 and libadwaita 1.5 or newer (24.04 has both), WebKitGTK 6.0 for
+the viewer and browser, and the tools the build uses:
+
+    sudo apt install jq python3 git curl tar xz-utils pkg-config gettext libxml2-utils build-essential \
+      python3-gi python3-venv gir1.2-gtk-4.0 gir1.2-adw-1 libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev \
+      libglib2.0-bin xdg-utils
+
+Optional: `systemd-coredump` (crash reports, see [When it crashes](#when-it-crashes)).
+No Claude Code yet? `curl -fsSL https://claude.ai/install.sh | bash`
+
+#### Build and install
+
+From a clone that has the Linux port:
+
+    scripts/linux/build.sh           # fetch Zig, blueprint-compiler and Ghostty, apply both patches, build
+    ./install.sh                     # install the app, scripts, hooks, launcher and Ctrl+Alt+J
+
+`scripts/linux/build.sh` fetches Zig 0.15.2 into `vendor/zig`,
+blueprint-compiler 0.16 into a venv in `vendor/blueprint` (apt has 0.12,
+too old for Ghostty's UI files) and Ghostty v1.3.1 into `vendor/ghostty`,
+applies the Mac patch and then the GTK patch, and builds ReleaseFast into
+`vendor/ghostty/zig-out` (`scripts/linux/dock-build.sh`; about 6 GB free
+disk, a few minutes on a fast machine; `DOCK_OPTIMIZE=Debug` for a quicker
+build). On Linux `./install.sh` runs `scripts/linux/install.sh`, which
+builds first if needed (`--no-build` installs the build as it is,
+`--skip-app` installs scripts and hooks only). It puts:
+
+| Where | What |
+|---|---|
+| `~/.local/share/ghostty-dock` | the app: `bin/ghostty` (Ghostty with the sidebar), `bin/ghostty-dock-hold`, `share/`, `version.env` |
+| `~/.local/bin` | `ghostty-dock`, `ghostty-dock-open`, `ghostty-dock-hook` and the other scripts |
+| `~/.claude/settings.json` | the Claude Code hooks, as on the Mac |
+| `~/.local/share/applications/consulting.cloudscale.ghosttydock.desktop` | the launcher (**Ghostty Dock** in the app grid; New Window and Go to the Next Waiting Session in its menu) and its icons in `~/.local/share/icons/hicolor` |
+| `~/.local/share/dbus-1/services`, `~/.local/share/systemd/user` | so the launcher and notification clicks can start it |
+| GNOME custom keybinding | **Ctrl+Alt+J**: `ghostty-dock focus --next` (skipped quietly on other desktops; kept in step with the "Ctrl+Alt+J jumps to the next session" setting) |
+
+Settings are in `~/.config/ghostty-dock/settings.json`, state (session
+files, `layout.json`, logs) in `~/.local/state/ghostty-dock` (folders 0700,
+files 0600). To remove it all: `./install.sh --uninstall` (`--purge` also
+removes the pasted-image cache without asking).
+
+The app id is `consulting.cloudscale.ghosttydock`, not stock Ghostty's
+`com.mitchellh.ghostty`, so it runs beside a stock Ghostty and never joins
+its windows over D-Bus. The binary is still called `ghostty`; the scripts
+tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
+
+#### How Linux differs
+
+- **Notifications** are GNOME notifications (`GNotification`), one per
+  session: waiting ones carry Allow/Deny (or the question's choices), a
+  click goes to the tab, and they are withdrawn once the session stops
+  waiting. Settings → Automation → Permissions only says whether GNOME lets
+  them show.
+- **The badge** is on the Ubuntu Dock icon (the `com.canonical.Unity.LauncherEntry`
+  signal): the number of sessions that need you.
+- **Raising the window** waits for 10 s without input (Mutter's idle
+  monitor, else XScreenSaver on X11), shows a heads-up notification for 3 s
+  (Show now / Not now), then fades the window in.
+- **The viewer and browser** beside each tab are WebKitGTK 6.0 views
+  (Markdown, code, images, PDFs, folders; Ctrl+Shift+E shows the viewer,
+  Ctrl+Shift+B the browser). See [docs/linux-viewer.md](docs/linux-viewer.md).
+- **Keeping the machine awake**: sessions run under `systemd-inhibit
+  --what=idle:sleep` in place of `caffeinate -i` (and without it where
+  logind refuses, as in a container).
+- **The Claude login** is read from `~/.claude/.credentials.json` (where
+  Claude Code keeps it on Linux) instead of the Keychain: for Remote
+  Control names and for spotting sessions still on an old login.
+- **Crash reports** come from `coredumpctl` (systemd-coredump), not
+  `~/Library/Logs/DiagnosticReports`; logs go to the journal
+  (`journalctl --user -t ghostty-dock`). See [Logs](#logs) and
+  [When it crashes](#when-it-crashes).
+- **Held tabs** (`ghostty-dock-hold`) each ask systemd for a scope of their
+  own so they outlive the app, in place of the Mac's launchd job.
+- **Reopen Closed** is **Ctrl+Shift+Alt+T** (Ghostty binds Ctrl+Shift+T to
+  New Tab on Linux) and reopens the last closed tab at once: GTK Ghostty
+  has no undo of a close.
+
+<img src="docs/linux/viewer-browser.png" width="800" alt="The Markdown viewer and the WebKit browser beside a tab, and the Usage pane">
+
+#### Left out on Linux, and why
+
+- **Full Disk Access and Grant All**: Linux has no per-app folder
+  permissions, so there is nothing to grant but notifications, and no
+  launch gate.
+- **Code signing and notarization** (`sign-local.sh`, `sign-id.sh`,
+  `DEVELOPER_ID`, `NOTARY_PROFILE`): Linux has no Gatekeeper and no
+  privacy service that checks a signature; the app is built on the machine
+  that runs it.
+- **Finder Quick Actions**: there is no Finder. Open Folder uses the
+  default file manager, and Show in Files its `FileManager1` interface.
+- **The LaunchAgent** (start at login and keep held tabs alive): held tabs
+  use systemd scopes instead, and the launcher is a `.desktop` file.
+- **"One Dock icon" (`macos-hidden`)**: a macOS Dock setting with no Linux
+  counterpart.
+- The Mac's titlebar double-click, menu-bar icon and bypass panels, and the
+  first-launch "swap from the Cost Sidebar" prompt, are macOS only.
+
+<img src="docs/linux/overview.png" width="400" alt="Overview: a tile per session, with Allow and Deny on the waiting one"> <img src="docs/linux/settings.png" width="400" alt="Settings, Sidebar page">
+
+#### Known limitations
+
+- **Only one Ghostty Dock restores at a time.** At launch the app skips
+  restoring sessions when another copy of the same binary is running, even
+  one with its own `GHOSTTY_DOCK_STATE`. `tests/linux/run-all.sh` runs three
+  tests at once by default, so `restore-test`, `e2e-test` and
+  `overview-test` fail there and pass on their own (`RUN_ALL_JOBS=1`).
+- **The light theme is hard to read.** With Catppuccin Latte the selected
+  row is a dark card with dark text, a waiting row's prompt is white on
+  white, the header bell is almost invisible and the Usage pane stays dark:
+  some sidebar colours still follow the dark Adwaita palette.
+- Small visual faults: the Agents Activity "Needs you" card sits about 7 px
+  lower than the other three; the Settings tab labels are cut off
+  ("Notificat…", "Viewer …", "Automat…"); the Usage and Viewer settings
+  pages are not in boxed lists like the others; Settings → Shortcuts shows
+  `Shift+Ctrl+Left Tab` (GTK's name for Shift+Tab).
+- Tested headless on Xvfb (X11, no window manager), not on a real GNOME
+  Wayland desktop. On Wayland the window only fades in (it cannot slide),
+  and `present()` without an activation token may only show a "ready"
+  prompt instead of raising it; a notification click does raise it.
+- No idle wait before a raise without Mutter unless `libXss.so.1` is
+  installed, and mouse movement also counts as input.
+- The global Ctrl+Alt+J is a GNOME custom keybinding: other desktops get no
+  global hotkey.
+- Each window's sidebar lists only that window's tabs, so groups, child
+  terminals and banners are per window. Child-terminal links do not
+  survive a restart (names, pins, colours, order and groups do).
+- A restart (header ↻) restarts every tab, held ones too. Without a systemd
+  user manager a holder stays in the app's cgroup and simply outlives it.
+- A terminal that failed to start is not retried when the computer wakes;
+  Try Again is manual.
+- The Claude browser tools (`ghostty-dock-browser-mcp`) drive their own
+  Chromium window, not the WebKit browser beside the tab: WebKitGTK has no
+  Chrome DevTools protocol.
+- `ghostty-dock list` leaves out the pull request number. `view` and `url`
+  exit 0 even when the app answers an error, as on the Mac.
+  `ghostty-dock-open --split`, `--direction` and `--print-terminal` are
+  macOS only.
+- Crash reports need `systemd-coredump`; Ubuntu's default (apport,
+  `/var/crash`) is not read. Stalls record each thread's kernel wait
+  channel, not a stack sample.
+- `get.sh` and `update.sh --install` on Linux have not been run end to end
+  (only option handling and `--check`).
+
 ## Sidebar
 
 | Icon | Colour | Means |
