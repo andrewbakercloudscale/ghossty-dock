@@ -78,13 +78,33 @@ function dock_cleanup() {
 function dock_headless() {
     if [ -z "${DOCK_IN_XVFB:-}" ]; then
         export DOCK_IN_XVFB=1
-        # One headless app at a time across every agent and worktree: several
-        # llvmpipe apps at once starved the VM until it stopped answering.
-        local lock
-        lock="$(cd "$DOCK_ROOT/vendor" 2>/dev/null && pwd -P)/.gui.lock"
-        exec 8>"$lock" && flock -w "${DOCK_LOCK_WAIT:-1800}" 8 ||
-            { echo "gave up waiting for $lock" >&2; exit 1; }
-        exec xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- "$@"
+        # At most DOCK_GUI_SLOTS (default 3) headless apps at once across
+        # every agent and worktree: more llvmpipe apps at once starved the VM
+        # until it stopped answering. Each slot has its own X display, so
+        # parallel starts never race for one.
+        local dir slot n=${DOCK_GUI_SLOTS:-3} waited=0
+        dir="$(cd "$DOCK_ROOT/vendor" 2>/dev/null && pwd -P)"
+        while :; do
+            for ((slot = 0; slot < n; slot++)); do
+                exec 8>"$dir/.gui.lock.$slot" || exit 1
+                flock -n 8 && break 2
+                exec 8>&-
+            done
+            sleep 1
+            waited=$((waited + 1))
+            [ "$waited" -lt "${DOCK_LOCK_WAIT:-1800}" ] ||
+                { echo "gave up waiting for a GUI slot in $dir" >&2; exit 1; }
+        done
+        export DOCK_GUI_SLOT=$slot
+        # This slot's display is ours now: an X server left on it by a killed
+        # run is stale.
+        local xlock=/tmp/.X$((90 + slot))-lock xpid
+        if [ -e "$xlock" ]; then
+            xpid=$(tr -dc 0-9 <"$xlock")
+            [ -n "$xpid" ] && kill "$xpid" 2>/dev/null && sleep 0.5
+            rm -f "$xlock" "/tmp/.X11-unix/X$((90 + slot))"
+        fi
+        exec xvfb-run -n $((90 + slot)) -s "-screen 0 1600x1000x24" dbus-run-session -- "$@"
     fi
 }
 
