@@ -702,9 +702,12 @@ you are in, and the Usage pane's cards are edged in glowing neon. And it celebra
 the row and never moving it: **confetti and "Done! 🎉"** when a session
 finishes, **a neon ripple and "👋 Your turn!"** when one needs you,
 **sparkles** for a new session, and **fireworks with "All done! ✨"** over the
-sidebar when the last running session stops (**Be Dazzled ✨** in Settings →
-Theme switches it on with fireworks; **Show Me the Fireworks 🎆** plays them
-again). It holds
+sidebar when the last running session stops. It opens with a show over the
+whole window: out of hyperspace, a synthwave sun rising over a neon grid, the
+icon flipping in with a flash and a sonic boom, "Ghostty Dock" dropping in
+letter by letter, rockets and a glitter finale (a click skips it). **Be
+Dazzled ✨** in Settings → Theme switches Dazzle on with that show; **Show Me
+the Fireworks 🎆** plays it again. It holds
 still with Reduce Motion on and while another app is in front. The button in
 the Usage pane's header goes light → dark → Dazzle → light.
 
