@@ -5244,12 +5244,772 @@ index 0000000..83fcd73
 +        }
 +    }
 +}
+diff --git a/macos/Sources/Features/Dock/DockDazzleActs.swift b/macos/Sources/Features/Dock/DockDazzleActs.swift
+new file mode 100644
+index 0000000..1e93a71
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockDazzleActs.swift
+@@ -0,0 +1,754 @@
++import AppKit
++import SwiftUI
++
++/// Dazzle's encore: once the opening show ends, one of thirty acts, picked
++/// at random, plays over the window for about five seconds. It never takes
++/// a click (they go straight through to the terminal), and Reduce Motion
++/// skips it.
++@MainActor
++enum DockDazzleActs {
++    private static var host: NSView?
++    private static var last: DockDazzleAct?
++
++    static func play(on content: NSView, act: DockDazzleAct? = nil) {
++        guard host == nil, DockDazzle.on, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
++        // Never the same act twice running.
++        let pick = act ?? DockDazzleAct.allCases.filter { $0 != last }.randomElement() ?? .fireworks
++        last = pick
++        let view = DockPassThroughHost(rootView: DockDazzleActView(act: pick, onFinish: { stop() }))
++        view.frame = content.bounds
++        view.autoresizingMask = [.width, .height]
++        content.addSubview(view, positioned: .above, relativeTo: nil)
++        host = view
++    }
++
++    static func stop() {
++        host?.removeFromSuperview()
++        host = nil
++    }
++}
++
++/// Draws but never takes the mouse.
++private final class DockPassThroughHost<V: View>: NSHostingView<V> {
++    override func hitTest(_ point: NSPoint) -> NSView? { nil }
++}
++
++enum DockDazzleAct: CaseIterable {
++    case fireworks, flowers, streamers, fairies, pixies, moonwalk, elephant, confetti, balloons, shootingStars
++    case rainbow, bubbles, butterflies, disco, rocket, hearts, snow, catConga, parade, ufo
++    case fish, dragon, penguins, lanterns, aurora, galaxy, petals, dinosaur, unicorn, foodRain
++
++    var title: String {
++        switch self {
++        case .fireworks: "🎆 Fireworks!"
++        case .flowers: "🌷 Spring has sprung"
++        case .streamers: "🎊 Streamers!"
++        case .fairies: "🧚 Fairy flight"
++        case .pixies: "✨ Pixie dust"
++        case .moonwalk: "🕺 Moonwalk!"
++        case .elephant: "🐘 The elephant boogie"
++        case .confetti: "🎉 Confetti cannons"
++        case .balloons: "🎈 Up, up and away"
++        case .shootingStars: "🌠 Make a wish"
++        case .rainbow: "🌈 Over the rainbow"
++        case .bubbles: "🫧 Bubbles!"
++        case .butterflies: "🦋 Butterflies"
++        case .disco: "🪩 Disco time"
++        case .rocket: "🚀 Lift-off!"
++        case .hearts: "💖 Much love"
++        case .snow: "⛄ Let it snow"
++        case .catConga: "🐈 Cat conga"
++        case .parade: "🐧 The animal parade"
++        case .ufo: "🛸 Moo-ving day"
++        case .fish: "🐠 Under the sea"
++        case .dragon: "🐉 Here be dragons"
++        case .penguins: "🐧 Wheee!"
++        case .lanterns: "🏮 Lanterns"
++        case .aurora: "🌌 Northern lights"
++        case .galaxy: "🌀 Galaxy brain"
++        case .petals: "🌸 Petal storm"
++        case .dinosaur: "🦖 ROAR!"
++        case .unicorn: "🦄 Unicorn dash"
++        case .foodRain: "🍕 Cloudy with a chance of pizza"
++        }
++    }
++}
++
++private struct DockDazzleActView: View {
++    let act: DockDazzleAct
++    let onFinish: () -> Void
++    @State private var start = Date()
++
++    static let length = 5.2
++
++    var body: some View {
++        TimelineView(.animation) { ctx in
++            let t = ctx.date.timeIntervalSince(start)
++            let fade = min(1, t / 0.3) * max(0, min(1, (Self.length - t) / 0.6))
++            ZStack(alignment: .top) {
++                Canvas { g, size in
++                    DockActStage(g: g, w: size.width, h: size.height, t: t).draw(act)
++                }
++                caption(t)
++            }
++            .opacity(fade)
++        }
++        .allowsHitTesting(false)
++        .task {
++            start = Date()
++            try? await Task.sleep(nanoseconds: UInt64(Self.length * 1e9))
++            onFinish()
++        }
++    }
++
++    private func caption(_ t: Double) -> some View {
++        let pop = t < 0.2 ? t / 0.2 * 1.2 : t < 0.35 ? 1.2 - (t - 0.2) / 0.15 * 0.2 : 1.0
++        return Text(act.title)
++            .font(.system(size: 26, weight: .black, design: .rounded))
++            .foregroundStyle(LinearGradient(colors: DockDazzle.neon, startPoint: .leading, endPoint: .trailing))
++            .padding(.horizontal, 20).padding(.vertical, 8)
++            .background(Capsule().fill(.black.opacity(0.6)))
++            .overlay(Capsule().strokeBorder(AngularGradient(colors: DockDazzle.neon, center: .center, angle: .degrees(t * 180)), lineWidth: 2))
++            .shadow(color: DockDazzle.neon[0].opacity(0.8), radius: 12)
++            .scaleEffect(pop)
++            .padding(.top, 60)
++    }
++}
++
++/// One frame of an act: the context, the size and the time.
++private struct DockActStage {
++    let g: GraphicsContext
++    let w: Double
++    let h: Double
++    let t: Double
++
++    // MARK: Helpers
++
++    func rnd(_ i: Int, _ salt: UInt64) -> Double {
++        var x = UInt64(i + 1) &* 0x9E3779B97F4A7C15 &+ salt &* 0xBF58476D1CE4E5B9
++        x ^= x >> 31; x = x &* 0x94D049BB133111EB; x ^= x >> 29
++        return Double(x % 100_000) / 100_000
++    }
++
++    func neon(_ i: Int) -> Color { DockDazzle.neon[((i % 5) + 5) % 5] }
++
++    var rainbow: [Color] { [.red, .orange, .yellow, .green, .blue, .purple] }
++
++    func emoji(_ s: String, _ x: Double, _ y: Double, _ size: Double, rot: Double = 0, flip: Bool = false,
++               opacity: Double = 1, sx: Double = 1, sy: Double = 1) {
++        var c = g
++        c.opacity = opacity
++        c.translateBy(x: x, y: y)
++        c.rotate(by: .radians(rot))
++        c.scaleBy(x: (flip ? -1 : 1) * sx, y: sy)
++        c.draw(c.resolve(Text(s).font(.system(size: size))), at: .zero, anchor: .center)
++    }
++
++    func dot(_ x: Double, _ y: Double, _ r: Double, _ color: Color, opacity: Double = 1, blur: Double = 0) {
++        var c = g
++        c.opacity = opacity
++        if blur > 0 { c.addFilter(.blur(radius: blur)) }
++        c.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(color))
++    }
++
++    func star(_ x: Double, _ y: Double, _ s: Double, _ color: Color, rot: Double = 0, opacity: Double = 1) {
++        var p = Path()
++        for i in 0..<10 {
++            let r = i.isMultiple(of: 2) ? s : s * 0.4
++            let a = Double(i) * .pi / 5 - .pi / 2 + rot
++            let pt = CGPoint(x: x + cos(a) * r, y: y + sin(a) * r)
++            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
++        }
++        p.closeSubpath()
++        var c = g
++        c.opacity = opacity
++        c.fill(p, with: .color(color))
++    }
++
++    func line(_ a: CGPoint, _ b: CGPoint, _ color: Color, _ width: Double, opacity: Double = 1) {
++        var p = Path(); p.move(to: a); p.addLine(to: b)
++        var c = g
++        c.opacity = opacity
++        c.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round))
++    }
++
++    func tint(_ color: Color, _ opacity: Double) {
++        var c = g
++        c.opacity = opacity
++        c.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)), with: .color(color))
++    }
++
++    /// Falling things: count of them, each with its own lane, speed and spin.
++    func rain(_ count: Int, size: Double, speed: Double, _ each: (Int, Double, Double, Double) -> Void) {
++        for i in 0..<count {
++            let lt = t - rnd(i, 90) * 2.5
++            guard lt > 0 else { continue }
++            let x = rnd(i, 91) * w + sin(lt * (1.5 + rnd(i, 92) * 2)) * 20
++            let y = -size + lt * speed * (0.7 + rnd(i, 93) * 0.6)
++            guard y < h + size else { continue }
++            each(i, x, y, lt * (rnd(i, 94) - 0.5) * 6)
++        }
++    }
++
++    /// A rising spotlight and a floor, for the dancers.
++    func stageLights(_ x: Double) {
++        tint(.black, 0.35)
++        var c = g
++        c.opacity = 0.35
++        var cone = Path()
++        cone.move(to: CGPoint(x: x - 20, y: 0)); cone.addLine(to: CGPoint(x: x + 20, y: 0))
++        cone.addLine(to: CGPoint(x: x + 170, y: h * 0.82)); cone.addLine(to: CGPoint(x: x - 170, y: h * 0.82))
++        cone.closeSubpath()
++        c.fill(cone, with: .linearGradient(Gradient(colors: [.white.opacity(0.9), .white.opacity(0.1)]),
++                                           startPoint: .zero, endPoint: CGPoint(x: 0, y: h * 0.82)))
++        var floor = g
++        floor.opacity = 0.5
++        floor.fill(Path(ellipseIn: CGRect(x: x - 170, y: h * 0.82 - 22, width: 340, height: 44)), with: .color(.white))
++    }
++
++    // MARK: The acts
++
++    func draw(_ act: DockDazzleAct) {
++        switch act {
++        case .fireworks: fireworks()
++        case .flowers: flowers()
++        case .streamers: streamers()
++        case .fairies: fairies()
++        case .pixies: pixies()
++        case .moonwalk: moonwalk()
++        case .elephant: elephant()
++        case .confetti: confetti()
++        case .balloons: balloons()
++        case .shootingStars: shootingStars()
++        case .rainbow: rainbowArc()
++        case .bubbles: bubbles()
++        case .butterflies: butterflies()
++        case .disco: disco()
++        case .rocket: rocket()
++        case .hearts: hearts()
++        case .snow: snow()
++        case .catConga: conga(["🐈", "🐈‍⬛", "🐈", "🐈‍⬛", "🐈", "🐈‍⬛"], size: 58)
++        case .parade: conga(["🐧", "🦆", "🐸", "🐢", "🐇", "🦔", "🐿️", "🐓", "🦩"], size: 54)
++        case .ufo: ufo()
++        case .fish: fish()
++        case .dragon: dragon()
++        case .penguins: penguins()
++        case .lanterns: lanterns()
++        case .aurora: aurora()
++        case .galaxy: galaxy()
++        case .petals: petals()
++        case .dinosaur: dinosaur()
++        case .unicorn: unicorn()
++        case .foodRain:
++            let food = ["🍕", "🍩", "🌮", "🍔", "🍦", "🧁", "🍟", "🥨", "🍪"]
++            rain(60, size: 40, speed: 260) { i, x, y, r in emoji(food[i % food.count], x, y, 30 + rnd(i, 3) * 16, rot: r) }
++        }
++    }
++
++    private func fireworks() {
++        tint(.black, 0.3)
++        for b in 0..<10 {
++            let bt = t - 0.2 - Double(b) * 0.4
++            guard bt > 0, bt < 1.8 else { continue }
++            let cx = (0.12 + rnd(b, 1) * 0.76) * w, cy = (0.12 + rnd(b, 2) * 0.45) * h
++            if bt < 0.25 { dot(cx, cy, 20 + bt * 120, neon(b), opacity: 1 - bt / 0.25, blur: 12) }
++            for i in 0..<48 {
++                let a = Double(i) / 48 * .pi * 2
++                let r = 130 * (1 - pow(1 - min(bt, 1), 3))
++                let x = cx + cos(a) * r, y = cy + sin(a) * r + 30 * bt * bt
++                let x2 = cx + cos(a) * r * 0.8, y2 = cy + sin(a) * r * 0.8 + 30 * bt * bt
++                line(CGPoint(x: x2, y: y2), CGPoint(x: x, y: y), i % 2 == 0 ? neon(b) : .white, 2, opacity: 1 - bt / 1.8)
++            }
++        }
++    }
++
++    private func flowers() {
++        for i in 0..<11 {
++            let x = (0.05 + Double(i) / 10 * 0.9) * w
++            let grow = min(1, max(0, (t - Double(i) * 0.12) / 1.2))
++            let height = h * (0.3 + rnd(i, 1) * 0.3) * grow
++            let sway = sin(t * 2 + Double(i)) * 14 * grow
++            var stem = Path()
++            stem.move(to: CGPoint(x: x, y: h))
++            stem.addQuadCurve(to: CGPoint(x: x + sway, y: h - height), control: CGPoint(x: x - sway, y: h - height * 0.5))
++            var c = g
++            c.stroke(stem, with: .color(.green), lineWidth: 4)
++            let bloom = min(1, max(0, (t - Double(i) * 0.12 - 1.1) / 0.6))
++            guard bloom > 0 else { continue }
++            let hx = x + sway, hy = h - height
++            c.translateBy(x: hx, y: hy)
++            c.rotate(by: .radians(t * 0.8))
++            for k in 0..<8 {
++                var petal = c
++                petal.rotate(by: .radians(Double(k) / 8 * .pi * 2))
++                let r = 26 * bloom
++                petal.fill(Path(ellipseIn: CGRect(x: -r * 0.35, y: -r * 1.6, width: r * 0.7, height: r * 1.3)), with: .color(neon(i + k % 2)))
++            }
++            dot(hx, hy, 10 * bloom, .yellow)
++        }
++        let bx = w * 0.5 + sin(t * 1.3) * w * 0.35, by = h * 0.35 + sin(t * 4.1) * 50
++        emoji("🐝", bx, by, 40, flip: cos(t * 1.3) > 0)
++    }
++
++    private func streamers() {
++        for i in 0..<18 {
++            let lt = t - rnd(i, 1) * 1.2
++            guard lt > 0 else { continue }
++            let x0 = rnd(i, 2) * w
++            let top = -200 + lt * (200 + rnd(i, 3) * 160)
++            var p = Path()
++            for k in 0..<40 {
++                let s = Double(k) * 6
++                let pt = CGPoint(x: x0 + sin(s * 0.06 + lt * 5 + Double(i)) * 22, y: top + s)
++                if k == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
++            }
++            var c = g
++            c.stroke(p, with: .color(neon(i)), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
++            c.opacity = 0.5
++            c.stroke(p, with: .color(.white), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
++        }
++    }
++
++    private func fairies() {
++        tint(Color(red: 0.05, green: 0.0, blue: 0.15), 0.35)
++        for f in 0..<5 {
++            func at(_ tt: Double) -> CGPoint {
++                CGPoint(x: w * (0.5 + 0.42 * sin(tt * (0.7 + Double(f) * 0.13) + Double(f) * 1.3)),
++                        y: h * (0.45 + 0.3 * sin(tt * (1.3 + Double(f) * 0.17) + Double(f))))
++            }
++            for k in 1..<24 {
++                let p = at(t - Double(k) * 0.04)
++                star(p.x + sin(Double(k * 7)) * 6, p.y + Double(k) * 1.5, 4 - Double(k) * 0.14, k % 2 == 0 ? .yellow : neon(f), rot: t * 3, opacity: 1 - Double(k) / 24)
++            }
++            let p = at(t)
++            dot(p.x, p.y, 26, neon(f), opacity: 0.5, blur: 10)
++            emoji("🧚", p.x, p.y, 46, rot: sin(t * 6 + Double(f)) * 0.2, flip: cos(t * (0.7 + Double(f) * 0.13) + Double(f) * 1.3) < 0)
++        }
++    }
++
++    private func pixies() {
++        tint(.black, 0.25)
++        for i in 0..<36 {
++            let x = w * (0.5 + 0.45 * sin(t * (1.1 + rnd(i, 1) * 2.2) + rnd(i, 2) * 9) * cos(t * 0.6 + rnd(i, 3) * 4))
++            let y = h * (0.5 + 0.4 * sin(t * (1.7 + rnd(i, 4) * 2.4) + rnd(i, 5) * 9))
++            let pulse = 0.6 + 0.4 * sin(t * 12 + Double(i))
++            dot(x, y, 12, neon(i), opacity: 0.7 * pulse, blur: 8)
++            dot(x, y, 3, .white, opacity: pulse)
++            if i % 4 == 0 { emoji("✨", x + 10, y - 10, 16, opacity: pulse) }
++        }
++    }
++
++    private func moonwalk() {
++        // He faces right and glides left: the moonwalk.
++        let x = w * 1.05 - (t / 5.2) * w * 1.1
++        stageLights(x)
++        let step = sin(t * 9)
++        emoji("🕺", x, h * 0.82 - 70 - abs(step) * 6, 120, rot: step * 0.06, flip: true)
++        emoji("🪩", w * 0.5, 50, 54, rot: t * 2)
++        for i in 0..<6 {
++            let nt = (t * 0.8 + Double(i) / 6).truncatingRemainder(dividingBy: 1)
++            emoji(i % 2 == 0 ? "🎵" : "🎶", x + 60 + sin(nt * 8) * 14, h * 0.82 - 140 - nt * 160, 28, opacity: 1 - nt)
++        }
++        for i in 0..<5 {
++            // Little sparkles where his feet were.
++            let fx = x + Double(i) * 34 + 30
++            star(fx, h * 0.82 - 8, 4 + sin(t * 10 + Double(i)) * 2, neon(i), opacity: 1 - Double(i) / 5)
++        }
++    }
++
++    private func elephant() {
++        stageLights(w * 0.5)
++        let beat = t * 2.4
++        let hop = abs(sin(beat * .pi)) * 50
++        let flip = Int(beat) % 2 == 0
++        emoji("🐘", w * 0.5, h * 0.82 - 90 - hop, 170, rot: sin(beat * .pi) * 0.25, flip: flip,
++              sx: 1 + 0.06 * cos(beat * .pi * 2), sy: 1 - 0.06 * cos(beat * .pi * 2))
++        for i in 0..<10 {
++            let nt = (t * 0.6 + Double(i) / 10).truncatingRemainder(dividingBy: 1)
++            let side = i % 2 == 0 ? -1.0 : 1.0
++            emoji(i % 3 == 0 ? "🎶" : "🎵", w * 0.5 + side * (120 + nt * 120), h * 0.7 - nt * h * 0.5, 30, rot: sin(nt * 10) * 0.4, opacity: 1 - nt)
++        }
++        emoji("🪩", w * 0.5, 50, 54, rot: t * 2)
++        for i in 0..<20 {
++            let a = t * 2 + Double(i) / 20 * .pi * 2
++            dot(w * 0.5 + cos(a) * 260, h * 0.82 - 90 + sin(a) * 60, 4, neon(i), opacity: 0.8)
++        }
++    }
++
++    private func confetti() {
++        for side in 0..<2 {
++            let ox = side == 0 ? 0.0 : w
++            for i in 0..<90 {
++                let lt = t - Double(i % 3) * 0.9 - rnd(i + side * 100, 1) * 0.15
++                guard lt > 0, lt < 3.5 else { continue }
++                let a = (side == 0 ? -1.0 : -1.0) * (.pi / 2 - (side == 0 ? 1 : -1) * (0.25 + rnd(i + side * 100, 2) * 0.7))
++                let sp = 500 + rnd(i + side * 100, 3) * 450
++                let x = ox + cos(a) * sp * lt * (side == 0 ? 1 : 1)
++                let y = h + sin(a) * sp * lt + 380 * lt * lt
++                var c = g
++                c.translateBy(x: x, y: y)
++                c.rotate(by: .radians(lt * 9 + Double(i)))
++                c.scaleBy(x: abs(cos(lt * 8 + Double(i))) + 0.2, y: 1)
++                c.fill(Path(CGRect(x: -5, y: -2.5, width: 10, height: 5)), with: .color(neon(i)))
++            }
++        }
++    }
++
++    private func balloons() {
++        for i in 0..<16 {
++            let lt = t - rnd(i, 1) * 1.8
++            guard lt > 0 else { continue }
++            let x = (0.05 + rnd(i, 2) * 0.9) * w + sin(lt * 1.5 + Double(i)) * 24
++            let y = h + 80 - lt * (140 + rnd(i, 3) * 90)
++            let r = 30 + rnd(i, 4) * 14
++            var str = Path()
++            str.move(to: CGPoint(x: x, y: y + r * 1.15))
++            str.addCurve(to: CGPoint(x: x, y: y + r * 3.2), control1: CGPoint(x: x + 12, y: y + r * 1.8), control2: CGPoint(x: x - 12, y: y + r * 2.5))
++            g.stroke(str, with: .color(.white.opacity(0.7)), lineWidth: 1)
++            g.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r * 1.15, width: r * 2, height: r * 2.3)), with: .color(neon(i)))
++            dot(x - r * 0.35, y - r * 0.5, r * 0.22, .white, opacity: 0.6)
++        }
++    }
++
++    private func shootingStars() {
++        tint(Color(red: 0.02, green: 0.0, blue: 0.1), 0.55)
++        for i in 0..<70 { dot(rnd(i, 7) * w, rnd(i, 8) * h, 1.2, .white, opacity: 0.4 + 0.6 * abs(sin(t * 3 + Double(i)))) }
++        for i in 0..<14 {
++            let lt = t - rnd(i, 1) * 4
++            guard lt > 0, lt < 0.9 else { continue }
++            let x0 = rnd(i, 2) * w * 1.2, y0 = rnd(i, 3) * h * 0.4
++            let x = x0 - lt * 900, y = y0 + lt * 450
++            line(CGPoint(x: x + 160, y: y - 80), CGPoint(x: x, y: y), neon(i), 3, opacity: 1 - lt / 0.9)
++            dot(x, y, 4, .white, blur: 2)
++        }
++        emoji("🌠", w * 0.5, h * 0.5, 64, opacity: 0.5 + 0.5 * sin(t * 2))
++    }
++
++    private func rainbowArc() {
++        let cx = w * 0.5, cy = h * 0.95
++        let grow = min(1, t / 1.6)
++        for (k, col) in rainbow.enumerated() {
++            let r = min(w, h * 1.6) * 0.48 - Double(k) * 16
++            var p = Path()
++            p.addArc(center: CGPoint(x: cx, y: cy), radius: r, startAngle: .degrees(180), endAngle: .degrees(180 + 180 * grow), clockwise: false)
++            var c = g
++            c.opacity = 0.85
++            c.stroke(p, with: .color(col), lineWidth: 16)
++        }
++        let a = Double.pi + Double.pi * min(1, max(0, (t - 0.4) / 3.8))
++        let r = min(w, h * 1.6) * 0.48 + 20
++        emoji("🦄", cx + cos(a) * r, cy + sin(a) * r - 30, 70, rot: a + .pi / 2 - .pi / 2 * 0, flip: true)
++        for i in 0..<12 { star(cx + cos(a - Double(i) * 0.03) * r, cy + sin(a - Double(i) * 0.03) * r - 20, 6, neon(i), rot: t * 4, opacity: 1 - Double(i) / 12) }
++        dot(w * 0.15, h * 0.88, 60, .white, opacity: 0.8, blur: 18)
++        dot(w * 0.85, h * 0.88, 60, .white, opacity: 0.8, blur: 18)
++    }
++
++    private func bubbles() {
++        for i in 0..<34 {
++            let lt = t - rnd(i, 1) * 2.4
++            guard lt > 0 else { continue }
++            let popAt = 1.6 + rnd(i, 2) * 2
++            let x = rnd(i, 3) * w + sin(lt * 2 + Double(i)) * 30
++            let y = h + 40 - lt * (120 + rnd(i, 4) * 100)
++            let r = 14 + rnd(i, 5) * 30
++            if lt < popAt {
++                var c = g
++                let ring = Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
++                c.opacity = 0.18
++                c.fill(ring, with: .color(neon(i)))
++                c.opacity = 0.9
++                c.stroke(ring, with: .linearGradient(Gradient(colors: [.cyan, .pink, .yellow]), startPoint: CGPoint(x: x - r, y: y - r), endPoint: CGPoint(x: x + r, y: y + r)), lineWidth: 2)
++                dot(x - r * 0.4, y - r * 0.4, r * 0.18, .white, opacity: 0.8)
++            } else if lt < popAt + 0.3 {
++                let q = (lt - popAt) / 0.3
++                for k in 0..<8 {
++                    let a = Double(k) / 8 * .pi * 2
++                    line(CGPoint(x: x + cos(a) * r * (1 + q * 0.5), y: y + sin(a) * r * (1 + q * 0.5)),
++                         CGPoint(x: x + cos(a) * r * (1.2 + q), y: y + sin(a) * r * (1.2 + q)), .white, 2, opacity: 1 - q)
++                }
++            }
++        }
++    }
++
++    private func butterflies() {
++        for i in 0..<12 {
++            let x = w * (0.5 + 0.45 * sin(t * (0.5 + rnd(i, 1) * 0.6) + rnd(i, 2) * 7))
++            let y = h * (0.5 + 0.38 * sin(t * (0.8 + rnd(i, 3) * 0.7) + rnd(i, 4) * 7)) + sin(t * 9 + Double(i)) * 6
++            let dir = cos(t * (0.5 + rnd(i, 1) * 0.6) + rnd(i, 2) * 7)
++            emoji("🦋", x, y, 34 + rnd(i, 5) * 22, rot: sin(t * 3 + Double(i)) * 0.3, flip: dir < 0,
++                  sx: 0.25 + 0.75 * abs(cos(t * 14 + Double(i))))
++        }
++    }
++
++    private func disco() {
++        tint(.black, 0.45)
++        let ball = CGPoint(x: w * 0.5, y: 60)
++        for i in 0..<12 {
++            let a = Double(i) / 12 * .pi * 2 + t * 1.4
++            let spread = 0.09
++            var beam = Path()
++            beam.move(to: ball)
++            beam.addLine(to: CGPoint(x: ball.x + cos(a - spread) * 2000, y: ball.y + abs(sin(a - spread)) * 2000))
++            beam.addLine(to: CGPoint(x: ball.x + cos(a + spread) * 2000, y: ball.y + abs(sin(a + spread)) * 2000))
++            beam.closeSubpath()
++            var c = g
++            c.opacity = 0.22
++            c.fill(beam, with: .color(neon(i)))
++        }
++        for i in 0..<60 {
++            let a = Double(i) * 2.4 + t * 1.4
++            let r = 120 + rnd(i, 1) * max(w, h) * 0.6
++            dot(ball.x + cos(a) * r, ball.y + abs(sin(a)) * r * 0.9, 4, neon(i), opacity: 0.8)
++        }
++        emoji("🪩", ball.x, ball.y, 80, rot: t * 2)
++        let dancers = ["💃", "🕺", "💃", "🕺"]
++        for (i, d) in dancers.enumerated() {
++            let x = w * (0.2 + Double(i) * 0.2)
++            let hop = abs(sin(t * 5 + Double(i))) * 22
++            emoji(d, x, h * 0.8 - hop, 70, rot: sin(t * 5 + Double(i)) * 0.15, flip: Int(t * 2.5 + Double(i)) % 2 == 0)
++        }
++    }
++
++    private func rocket() {
++        let q = min(1, t / 4.2)
++        let x = -60 + q * (w + 120), y = h + 60 - q * (h + 120) + sin(q * 12) * 10
++        for k in 1..<40 {
++            let qq = max(0, q - Double(k) * 0.012)
++            let sx = -60 + qq * (w + 120), sy = h + 60 - qq * (h + 120) + sin(qq * 12) * 10
++            dot(sx - 10, sy + 10, 6 + Double(k) * 0.9, .white, opacity: (1 - Double(k) / 40) * 0.55, blur: 3)
++        }
++        for i in 0..<16 {
++            let jitter = rnd(i + Int(t * 30) * 16, 1)
++            dot(x - 30 - jitter * 30, y + 30 + jitter * 30, 5 + jitter * 6, i % 2 == 0 ? .orange : .yellow, opacity: 0.9, blur: 2)
++        }
++        emoji("🚀", x, y, 90)
++        for i in 0..<30 { star(rnd(i, 4) * w, rnd(i, 5) * h, 3, .white, opacity: 0.5 + 0.5 * sin(t * 4 + Double(i))) }
++    }
++
++    private func hearts() {
++        let kinds = ["💖", "💗", "💕", "💘", "💝", "❤️"]
++        for i in 0..<40 {
++            let lt = t - rnd(i, 1) * 2.8
++            guard lt > 0 else { continue }
++            let x = rnd(i, 2) * w + sin(lt * 2 + Double(i)) * 30
++            let y = h + 30 - lt * (150 + rnd(i, 3) * 120)
++            let beat = 1 + 0.15 * max(0, sin(lt * 10))
++            emoji(kinds[i % kinds.count], x, y, (26 + rnd(i, 4) * 24) * beat, rot: sin(lt * 2) * 0.3)
++        }
++    }
++
++    private func snow() {
++        tint(Color(red: 0.05, green: 0.1, blue: 0.25), 0.4)
++        rain(140, size: 10, speed: 120) { i, x, y, _ in
++            if i % 9 == 0 { emoji("❄️", x, y, 20, rot: t) } else { dot(x, y, 2 + rnd(i, 6) * 3, .white, opacity: 0.9) }
++        }
++        var drift = g
++        drift.fill(Path(ellipseIn: CGRect(x: -w * 0.2, y: h - 50, width: w * 1.4, height: 140)), with: .color(.white))
++        emoji("⛄", w * 0.5, h - 90, 120, rot: sin(t * 3) * 0.12)
++    }
++
++    private func conga(_ who: [String], size: Double) {
++        let spacing = size * 1.25
++        let lead = -size + (t / 5.2) * (w + spacing * Double(who.count) + size)
++        for (i, e) in who.enumerated() {
++            let x = lead - Double(i) * spacing
++            let bob = abs(sin(t * 8 + Double(i) * 0.9)) * 18
++            emoji(e, x, h * 0.75 - bob, size, rot: sin(t * 8 + Double(i) * 0.9) * 0.15, flip: true)
++        }
++        for i in 0..<8 {
++            let nt = (t * 0.7 + Double(i) / 8).truncatingRemainder(dividingBy: 1)
++            emoji("🎵", lead - Double(i) * spacing * 0.8, h * 0.75 - 60 - nt * 120, 22, opacity: 1 - nt)
++        }
++    }
++
++    private func ufo() {
++        tint(Color(red: 0.0, green: 0.05, blue: 0.1), 0.5)
++        let ux = w * 0.5 + sin(t * 1.2) * 30, uy = h * 0.22 + sin(t * 3) * 8
++        var beam = Path()
++        beam.move(to: CGPoint(x: ux - 30, y: uy + 20)); beam.addLine(to: CGPoint(x: ux + 30, y: uy + 20))
++        beam.addLine(to: CGPoint(x: ux + 140, y: h * 0.9)); beam.addLine(to: CGPoint(x: ux - 140, y: h * 0.9))
++        beam.closeSubpath()
++        var c = g
++        c.opacity = 0.35 + 0.15 * sin(t * 10)
++        c.fill(beam, with: .linearGradient(Gradient(colors: [.green, .green.opacity(0.1)]), startPoint: CGPoint(x: 0, y: uy), endPoint: CGPoint(x: 0, y: h * 0.9)))
++        let lift = min(1, max(0, (t - 0.8) / 3.4))
++        let cy = h * 0.86 - lift * (h * 0.86 - uy - 30)
++        emoji("🐄", ux, cy, 80 * (1 - lift * 0.7), rot: lift * 6, opacity: lift > 0.97 ? 0 : 1)
++        emoji("🛸", ux, uy, 110, rot: sin(t * 3) * 0.08)
++        for i in 0..<14 { dot(ux - 120 + rnd(i, 1) * 240, h * 0.9 - ((t * 120 + rnd(i, 2) * 400).truncatingRemainder(dividingBy: h * 0.6)), 3, .green, opacity: 0.8) }
++    }
++
++    private func fish() {
++        tint(Color(red: 0.0, green: 0.2, blue: 0.45), 0.4)
++        let kinds = ["🐠", "🐟", "🐡", "🐠", "🐟"]
++        for i in 0..<22 {
++            let dir = i % 3 == 0 ? -1.0 : 1.0
++            let speed = 90 + rnd(i, 1) * 120
++            let span = w + 200
++            let raw = rnd(i, 2) * span + t * speed
++            let x = dir > 0 ? raw.truncatingRemainder(dividingBy: span) - 100 : w + 100 - raw.truncatingRemainder(dividingBy: span)
++            let y = h * (0.15 + rnd(i, 3) * 0.75) + sin(t * 2 + Double(i)) * 18
++            emoji(kinds[i % kinds.count], x, y, 34 + rnd(i, 4) * 30, rot: sin(t * 6 + Double(i)) * 0.08, flip: dir > 0)
++        }
++        emoji("🐙", w * 0.85, h * 0.85, 70, rot: sin(t * 2) * 0.2)
++        emoji("🐳", w * 0.2 + t * 30, h * 0.3, 110, flip: true)
++        for i in 0..<30 {
++            let lt = (t * (40 + rnd(i, 5) * 60) + rnd(i, 6) * h).truncatingRemainder(dividingBy: h)
++            var c = g
++            c.opacity = 0.7
++            let r = 3 + rnd(i, 7) * 6
++            c.stroke(Path(ellipseIn: CGRect(x: rnd(i, 8) * w + sin(lt * 0.05) * 8 - r, y: h - lt - r, width: r * 2, height: r * 2)), with: .color(.white), lineWidth: 1.2)
++        }
++    }
++
++    private func dragon() {
++        let q = t / 5.2
++        let x = w + 120 - q * (w + 240), y = h * 0.4 + sin(t * 2.4) * 60
++        for i in 0..<40 {
++            let lt = (t * 1.5 + Double(i) / 40).truncatingRemainder(dividingBy: 1)
++            let fx = x - 70 - lt * 260, fy = y + 20 + (rnd(i, 1) - 0.5) * 60 * lt
++            let col: Color = lt < 0.3 ? .yellow : lt < 0.6 ? .orange : .red
++            dot(fx, fy, 8 + lt * 22, col, opacity: (1 - lt) * 0.85, blur: 4)
++        }
++        emoji("🐉", x, y, 150, rot: sin(t * 2.4) * 0.15)
++        for i in 0..<20 {
++            let lt = (t * 0.8 + Double(i) / 20).truncatingRemainder(dividingBy: 1)
++            dot(x - 80 - lt * 300 + rnd(i, 2) * 40, y + 30 + lt * 160, 3, .orange, opacity: 1 - lt)
++        }
++    }
++
++    private func penguins() {
++        let slope = { (x: Double) -> Double in self.h * 0.25 + (x / self.w) * self.h * 0.55 }
++        var hill = Path()
++        hill.move(to: CGPoint(x: 0, y: slope(0))); hill.addLine(to: CGPoint(x: w, y: slope(w)))
++        hill.addLine(to: CGPoint(x: w, y: h)); hill.addLine(to: CGPoint(x: 0, y: h)); hill.closeSubpath()
++        var c = g
++        c.opacity = 0.75
++        c.fill(hill, with: .color(.white))
++        for i in 0..<4 {
++            let lt = t - Double(i) * 0.9
++            guard lt > 0 else { continue }
++            let x = -50 + lt * lt * 160
++            guard x < w + 60 else { continue }
++            let y = slope(x) - 24
++            emoji("🐧", x, y, 56, rot: 1.0 + atan(h * 0.55 / w), flip: false)
++            for k in 0..<8 { dot(x - 30 - Double(k) * 8, y + 10 - rnd(k + i * 10 + Int(t * 20), 1) * 26, 3, .white, opacity: 1 - Double(k) / 8) }
++        }
++        emoji("🏔️", w * 0.12, slope(0) - 40, 90)
++    }
++
++    private func lanterns() {
++        tint(Color(red: 0.08, green: 0.02, blue: 0.12), 0.55)
++        for i in 0..<20 {
++            let lt = t - rnd(i, 1) * 2
++            guard lt > 0 else { continue }
++            let x = (0.05 + rnd(i, 2) * 0.9) * w + sin(lt * 0.8 + Double(i)) * 20
++            let y = h + 50 - lt * (70 + rnd(i, 3) * 70)
++            let s = 18 + rnd(i, 4) * 18
++            let flicker = 0.8 + 0.2 * sin(t * 13 + Double(i) * 3)
++            dot(x, y, s * 1.8, .orange, opacity: 0.45 * flicker, blur: 14)
++            g.fill(Path(roundedRect: CGRect(x: x - s * 0.6, y: y - s, width: s * 1.2, height: s * 1.7), cornerRadius: s * 0.4),
++                   with: .linearGradient(Gradient(colors: [.yellow, .orange, .red]), startPoint: CGPoint(x: x, y: y - s), endPoint: CGPoint(x: x, y: y + s)))
++            dot(x, y + s * 0.4, s * 0.25, .white, opacity: flicker)
++        }
++    }
++
++    private func aurora() {
++        tint(Color(red: 0.0, green: 0.02, blue: 0.08), 0.55)
++        for i in 0..<80 { dot(rnd(i, 1) * w, rnd(i, 2) * h, 1.1, .white, opacity: 0.5 + 0.5 * sin(t * 2 + Double(i))) }
++        let colors: [Color] = [.green, .mint, .cyan, .purple, .pink]
++        for band in 0..<5 {
++            var p = Path()
++            let base = h * (0.2 + Double(band) * 0.08)
++            p.move(to: CGPoint(x: 0, y: base))
++            for k in 0...40 {
++                let x = Double(k) / 40 * w
++                p.addLine(to: CGPoint(x: x, y: base + sin(x * 0.008 + t * (0.8 + Double(band) * 0.2) + Double(band)) * 50))
++            }
++            for k in stride(from: 40, through: 0, by: -1) {
++                let x = Double(k) / 40 * w
++                p.addLine(to: CGPoint(x: x, y: base + 180 + sin(x * 0.01 + t * 0.9 + Double(band)) * 40))
++            }
++            p.closeSubpath()
++            var c = g
++            c.opacity = 0.35 * min(1, t / 0.8)
++            c.addFilter(.blur(radius: 18))
++            c.fill(p, with: .linearGradient(Gradient(colors: [colors[band], colors[band].opacity(0)]), startPoint: CGPoint(x: 0, y: base), endPoint: CGPoint(x: 0, y: base + 200)))
++        }
++    }
++
++    private func galaxy() {
++        tint(.black, 0.45)
++        let cx = w * 0.5, cy = h * 0.5
++        let grow = min(1, t / 1.2)
++        for i in 0..<420 {
++            let arm = Double(i % 3) / 3 * .pi * 2
++            let d = rnd(i, 1)
++            let r = d * min(w, h) * 0.45 * grow
++            let a = arm + d * 5 + t * (1.4 - d) + (rnd(i, 2) - 0.5) * 0.5
++            dot(cx + cos(a) * r, cy + sin(a) * r * 0.6, 1 + (1 - d) * 2, i % 7 == 0 ? .white : neon(i), opacity: 0.9)
++        }
++        dot(cx, cy, 40, .white, opacity: 0.8, blur: 20)
++        emoji("🌀", cx, cy, 40, rot: t * 3, opacity: 0.6)
++    }
++
++    private func petals() {
++        for i in 0..<70 {
++            let lt = t - rnd(i, 1) * 2
++            guard lt > 0 else { continue }
++            let x = -40 + lt * (260 + rnd(i, 2) * 220)
++            let y = rnd(i, 3) * h + sin(lt * 3 + Double(i)) * 40 + lt * 40
++            guard x < w + 40 else { continue }
++            if i % 5 == 0 {
++                emoji("🌸", x, y, 30, rot: lt * 3)
++            } else {
++                var c = g
++                c.translateBy(x: x, y: y)
++                c.rotate(by: .radians(lt * (3 + rnd(i, 4) * 4)))
++                c.scaleBy(x: 0.3 + abs(cos(lt * 5 + Double(i))), y: 1)
++                c.fill(Path(ellipseIn: CGRect(x: -6, y: -9, width: 12, height: 18)), with: .color(Color(red: 1, green: 0.7 + rnd(i, 5) * 0.15, blue: 0.8)))
++            }
++        }
++    }
++
++    private func dinosaur() {
++        let stomp = t * 2.2
++        let footDown = abs(sin(stomp * .pi))
++        let shake = footDown < 0.15 ? (rnd(Int(t * 60), 1) - 0.5) * 14 : 0
++        var c = g
++        c.translateBy(x: shake, y: shake * 0.5)
++        let stage = DockActStage(g: c, w: w, h: h, t: t)
++        let x = -100 + (t / 5.2) * (w + 200)
++        stage.emoji("🦖", x, h * 0.78 - 110 - footDown * 18, 200, rot: sin(stomp * .pi) * 0.06, flip: true)
++        for k in 0..<Int(stomp) {
++            let px = -100 + (Double(k) / 2.2 / 5.2) * (w + 200)
++            stage.emoji("🐾", px, h * 0.9, 22, opacity: 0.5)
++        }
++        if footDown < 0.3 {
++            for i in 0..<10 { stage.dot(x - 40 + rnd(i, 2) * 80, h * 0.85 - rnd(i + Int(t * 9), 3) * 20, 8 + rnd(i, 4) * 10, .brown, opacity: 0.5, blur: 4) }
++        }
++        let roar = max(0, min(1, (t - 2.2) / 0.2)) * max(0, min(1, (3.4 - t) / 0.3))
++        stage.emoji("💥", x + 130, h * 0.78 - 220, 70 * (0.8 + roar * 0.4), opacity: roar)
++    }
++
++    private func unicorn() {
++        let x = -100 + (t / 4.6) * (w + 200)
++        let gallop = sin(t * 12)
++        let y = h * 0.55 + gallop * 16
++        for (k, col) in rainbow.enumerated() {
++            var p = Path()
++            let off = Double(k) * 9 - 22
++            p.move(to: CGPoint(x: x - 40, y: y + off))
++            var px = x - 40
++            while px > -40 {
++                px -= 10
++                p.addLine(to: CGPoint(x: px, y: y + off + sin((px - x) * 0.03 + t * 12) * 12))
++            }
++            var c = g
++            c.opacity = 0.9
++            c.stroke(p, with: .color(col), lineWidth: 9)
++        }
++        emoji("🦄", x, y, 110, rot: gallop * 0.1, flip: true)
++        for i in 0..<16 { star(x - 40 - rnd(i + Int(t * 10), 1) * 160, y - 50 + rnd(i + Int(t * 10), 2) * 100, 5, neon(i), rot: t * 5) }
++    }
++}
 diff --git a/macos/Sources/Features/Dock/DockDazzleSplash.swift b/macos/Sources/Features/Dock/DockDazzleSplash.swift
 new file mode 100644
-index 0000000..162f53b
+index 0000000..0b223a8
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockDazzleSplash.swift
-@@ -0,0 +1,451 @@
+@@ -0,0 +1,455 @@
 +import AppKit
 +import SwiftUI
 +
@@ -5276,7 +6036,11 @@ index 0000000..162f53b
 +        let view = NSHostingView(rootView: DockDazzleSplashView(
 +            sessions: DockSessions.shared.rows.filter { $0.sessionId != nil }.count,
 +            version: DockUpdates.version,
-+            onFinish: { hide() }))
++            onFinish: { [weak content] in
++                hide()
++                // Then the encore: one of thirty acts, picked at random.
++                if let content { DockDazzleActs.play(on: content) }
++            }))
 +        view.frame = content.bounds
 +        view.autoresizingMask = [.width, .height]
 +        content.addSubview(view, positioned: .above, relativeTo: nil)
@@ -5289,7 +6053,7 @@ index 0000000..162f53b
 +    }
 +}
 +
-+private extension NSView {
++extension NSView {
 +    func dockFind<T: NSView>(_ type: T.Type) -> T? {
 +        if let me = self as? T { return me }
 +        for sub in subviews { if let found = sub.dockFind(type) { return found } }
@@ -14120,7 +14884,7 @@ index 0000000..0f50c72
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 0000000..b9be8d1
+index 0000000..af03343
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
 @@ -0,0 +1,725 @@
@@ -14469,7 +15233,7 @@ index 0000000..b9be8d1
 +                        set: { DockTheme.chooseDazzle($0) })) {
 +                        ForEach(DockTheme.electric, id: \.self) { Text($0).tag($0) }
 +                    }
-+                    Button("Show Me the Fireworks 🎆") { DockDazzleSplash.show() }
++                    Button("Dazzle me!") { DockDazzleSplash.show() }
 +                } else if appearance != DockTheme.Appearance.theme.rawValue {
 +                    Picker("Light theme", selection: Binding(
 +                        get: { lightTheme.isEmpty ? DockTheme.slot(dark: false) : lightTheme },

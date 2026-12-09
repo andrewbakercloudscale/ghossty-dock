@@ -705,9 +705,12 @@ finishes, **a neon ripple and "👋 Your turn!"** when one needs you,
 sidebar when the last running session stops. It opens with a show over the
 whole window: out of hyperspace, a synthwave sun rising over a neon grid, the
 icon flipping in with a flash and a sonic boom, "Ghostty Dock" dropping in
-letter by letter, rockets and a glitter finale (a click skips it). **Be
-Dazzled ✨** in Settings → Theme switches Dazzle on with that show; **Show Me
-the Fireworks 🎆** plays it again. It holds
+letter by letter, rockets and a glitter finale (a click skips it). Then comes an
+encore, one of thirty acts picked at random: fireworks, flowers, streamers,
+fairies, pixie dust, a moonwalk, a dancing elephant, a cat conga, a UFO
+beaming up a cow, a stomping dinosaur, a unicorn dash, pizza rain and more. **Be
+Dazzled ✨** in Settings → Theme switches Dazzle on with that show; **Dazzle me!**
+plays it again, with a random encore. It holds
 still with Reduce Motion on and while another app is in front. The button in
 the Usage pane's header goes light → dark → Dazzle → light.
 
