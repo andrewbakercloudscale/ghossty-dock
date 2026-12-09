@@ -301,3 +301,36 @@ Planned modules not in the core (each is its package's job): `api`
 (restoring windows), `history`, `resume`, `agents` (catalogue), plus
 notify, answer, meta (rename/pin/colour), arrange (groups, drag order),
 workspace, images, overview, search, settings, theme, viewer, about.
+
+## notify (notifications, the bell, the badge, raising the window)
+
+`dock/notify.zig` (pure: the 🔔 list, which status change does what,
+raise timing, Mute in `dock.rowMeta`, button targets) and
+`class/dock_notify.zig` (GTK). A listener turns transitions into:
+
+- a `GNotification` per session (id `ghostty-dock-<key>`, titled with the
+  row's name), unless you are looking at it (a window of the app active and
+  that tab selected). Waiting ones carry Allow/Deny or up to 4 choices,
+  each activating `app.dock-answer "<surface>\t<choice>\t<since>"`; the
+  default action is `app.dock-focus "<surface>"`. Withdrawn once the row
+  stops waiting. Settings `dock.notifyWaiting` / `dock.notifyFinished`.
+- a line in the 🔔 (`<state>/notices.json`, 0600, `dock.bell.*`), muted or not.
+- the Ubuntu Dock badge: `com.canonical.Unity.LauncherEntry.Update` with
+  `application://<app id>.desktop` and the count needing you (`dock.dockBadge`).
+- a raise (from another app only): waits while a session runs
+  (`dock.raiseWhenAllQuiet`) and for 10 s without input
+  (`org.gnome.Mutter.IdleMonitor.GetIdletime`, else libXss on X11, else no
+  wait), then a heads-up notification (Show now / Not now,
+  `app.dock-raise "now|skip"`) for 3 s (input meanwhile puts it off), then
+  `present()` with a 1.4 s fade in.
+
+App actions it owns: `app.dock-focus`, `app.dock-notify` (JSON
+`{"title","body","surface"}`), `app.dock-next-waiting` (any window: needs
+you, then finished), `app.dock-jump-hotkey` (the same, only if
+`dock.jumpHotKey`: what the GNOME shortcut should run, e.g.
+`gapplication action consulting.cloudscale.ghosttydock dock-jump-hotkey`),
+`app.dock-bell` (open the 🔔 list), `app.dock-raise`. Settings page id
+`notify.page`. Debug: `GHOSTTY_DOCK_DEBUG_NOTIFY=<file>` appends one JSON
+line per thing done. Test: `tests/linux/notify-test.sh` (fake
+notification server + idle monitor in `tests/linux/fake-notifyd.py`,
+`dbus-monitor` for the badge, `focus-thief.py` as "another app").
