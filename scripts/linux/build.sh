@@ -38,7 +38,10 @@ function save_patch() {
     git -C "$SRC" rev-parse -q --verify refs/heads/dock-base >/dev/null ||
         { echo "$SCRIPT_NAME: vendor/ghostty has no dock-base branch" >&2; exit 1; }
     local only=(. ':(exclude)macos' ':(exclude)zig-out' ':(exclude).zig-cache' ':(exclude,glob)**/.omc/**')
-    git -C "$SRC" add -N -- "${only[@]}" || exit 1
+    # Intent-to-add puts new files in the diff. git add refuses a pathspec
+    # that names an ignored path (zig-out, .zig-cache), so it gets only the
+    # excludes that are not ignored; ignored files are never added anyway.
+    git -C "$SRC" add -N -- . ':(exclude)macos' ':(exclude,glob)**/.omc/**' || exit 1
     git -C "$SRC" diff --binary dock-base -- "${only[@]}" >"$GTK_PATCH.tmp" || exit 1
     mv "$GTK_PATCH.tmp" "$GTK_PATCH" || exit 1
     echo "== saved $(grep -c '^diff --git' "$GTK_PATCH") file(s) to ${GTK_PATCH#"$ROOT"/}"
