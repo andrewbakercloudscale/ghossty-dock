@@ -23,7 +23,8 @@ reachable from Ghostty's own test root through `src/apprt/gtk.zig`):
 | `dock/autostart.zig`, `dock/shortcuts.zig` | The XDG autostart entry (open at login); what Settings → Shortcuts calls each window action. |
 | `dock/rows.zig` | (rows) Answer buttons and the keys they type (Return allows, Escape denies, down arrows + Return picks a choice; only for the same `since`), step-in widths, ring looks, the header title, undocked sessions, the resume argv. |
 | `dock/resume.zig` | Port of Sources/DockCore/Resume.swift: claude's flags with `--resume <id>` (shared API with `restore`), `/proc/<pid>/cmdline` split. |
-| `dock/prompts.zig` | (rows) View Prompts: the prompts you typed, from a transcript (DockPrompts.swift). |
+| `dock/prompts.zig` | (rows) View Prompts: the prompts you typed, from a transcript (DockPrompts.swift); `parseFile` reads it a line at a time (`dock_rows.zig` on a worker thread). |
+| `dock/num.zig` | Whole numbers from JSON floats (`toInt`, `count`): every float read from a file, curl or a request goes through it, never a bare `@intFromFloat`. |
 
 GTK classes (`class/`):
 
@@ -294,6 +295,12 @@ opener) and fallbacks for a missing `uuidgen` / `column`.
 | `notify` | Activates `app.dock-notify` `{"title","body","surface","urgent"}`; with no owner, a plain GNotification. |
 | `view` / `url` / `browser` | Activate `app.dock-view` / `app.dock-browse` with `<surface>\t<path or url>[\thidden]` (beside the caller's terminal, the CLI's `GHOSTTY_DOCK_SURFACE`; the bare payload with none): `view --hidden` loads without showing, `url` takes http(s) only, `browser` readies the pane beside the tab (hidden unless `--show`). The CLI's `browser` does not wait for a debugging port on Linux: the WebKit pane has none, and the dock-browser tools start their own Chromium on 9223 (`docs/linux-viewer.md`). "not in this build" when no package owns them. |
 | `open` | `{"cwd","command","name","window"}`: a new tab (or window) in `cwd` running `command` (closes when it ends) titled `name`; answers the new terminal's id. The same as `app.dock-open`, which this package registers. |
+
+`list` and `focus` copy their rows on the main thread and answer from a
+worker thread (one at a time): branch, ports and cost read `.git`, `/proc`
+and transcripts of hundreds of MB, which the main loop never waits for.
+Transcript paths are remembered between requests; the meter reads each one
+in 1 MB chunks from where it last stopped.
 
 Pure parts: `dock/api.zig` (file names, matching, `--next`, keys, last
 lines, row JSON, open/notify parameters) and `dock/api_facts.zig` (branch,
