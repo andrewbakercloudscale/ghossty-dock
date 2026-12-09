@@ -18182,10 +18182,10 @@ index 0000000..db91afc
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..843aa2e
+index 0000000..c7d26fc
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1463 @@
+@@ -0,0 +1,1502 @@
 +import Charts
 +import SwiftUI
 +
@@ -18422,17 +18422,19 @@ index 0000000..843aa2e
 +    @ViewBuilder let content: () -> Content
 +
 +    var body: some View {
-+        VStack(alignment: .leading, spacing: 8) {
-+            HStack(alignment: .firstTextBaseline) {
++        VStack(alignment: .leading, spacing: 9) {
++            HStack(alignment: .firstTextBaseline, spacing: 8) {
 +                Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(DockPalette.blue)
-+                Spacer()
++                    .lineLimit(1).truncationMode(.middle)
++                Spacer(minLength: 4)
 +                if !trailing.isEmpty {
-+                    Text(trailing).font(.system(size: 11)).foregroundStyle(DockPalette.grey)
++                    Text(trailing).font(.system(size: 11).monospacedDigit()).foregroundStyle(DockPalette.grey)
++                        .lineLimit(1).minimumScaleFactor(0.85)
 +                }
 +            }
 +            content()
 +        }
-+        .padding(10)
++        .padding(12)
 +        // Whatever a row inside would like, the card is the column's width:
 +        // a wider one was centred over it, its rounded corners cut off at
 +        // both edges. What still overflows is clipped inside the border.
@@ -18457,6 +18459,45 @@ index 0000000..843aa2e
 +                .lineLimit(1).minimumScaleFactor(0.85)
 +        }
 +        .frame(maxWidth: .infinity, alignment: .leading)
++    }
++}
++
++/// A small heading inside a card, for a part of it.
++private struct UsageSubhead: View {
++    let text: String
++    var trailing: String = ""
++    var body: some View {
++        HStack(alignment: .firstTextBaseline, spacing: 6) {
++            Text(text).font(.system(size: 11, weight: .semibold)).foregroundStyle(DockPalette.blue)
++            if !trailing.isEmpty { Text(trailing).font(.system(size: 11)).foregroundStyle(DockPalette.grey) }
++        }
++        .padding(.top, 4)
++    }
++}
++
++/// A grey footnote that wraps.
++private struct UsageNote: View {
++    let text: String
++    var body: some View {
++        Text(text).font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
++            .fixedSize(horizontal: false, vertical: true)
++    }
++}
++
++/// A tinted box with an icon, for something to notice.
++private struct UsageCallout: View {
++    let icon: String
++    let color: Color
++    let text: String
++    var body: some View {
++        HStack(alignment: .firstTextBaseline, spacing: 6) {
++            Image(systemName: icon).font(.system(size: 10, weight: .semibold))
++            Text(text).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
++            Spacer(minLength: 0)
++        }
++        .foregroundStyle(color)
++        .padding(.horizontal, 8).padding(.vertical, 6)
++        .background(RoundedRectangle(cornerRadius: 6).fill(color.opacity(0.12)))
 +    }
 +}
 +
@@ -18603,26 +18644,27 @@ index 0000000..843aa2e
 +                }
 +            }
 +            .frame(height: 20)
-+            if !parts.isEmpty {
-+                FlowRow(items: parts.map { ($0.name + " " + tokens($0.tokens), UsageColor.part($0.name)) }
-+                        + [("Free " + tokens(max(0, window - context)), UsageColor.free)])
++            VStack(alignment: .leading, spacing: 6) {
++                if !parts.isEmpty {
++                    FlowRow(items: parts.map { ($0.name + " " + tokens($0.tokens), UsageColor.part($0.name)) }
++                            + [("Free " + tokens(max(0, window - context)), UsageColor.free)])
++                }
++                FlowRow(items: [("expensive from \(tokens(expensive))", UsageColor.yellow),
++                                ("wasteful from \(tokens(wasteful))", UsageColor.red)]
++                        + (limit > 0 && limit < window
++                           ? [(burst != nil ? "Burst compacts at \(tokens(limit))"
++                               : guess ? "compacts at about \(tokens(limit))" : "compacts at \(tokens(limit))", DockPalette.mauve)] : []))
 +            }
-+            FlowRow(items: [("expensive from \(tokens(expensive))", UsageColor.yellow),
-+                            ("wasteful from \(tokens(wasteful))", UsageColor.red)]
-+                    + (limit > 0 && limit < window
-+                       ? [(guess ? "compacts at about \(tokens(limit))" : "compacts at \(tokens(limit))", DockPalette.mauve)] : []))
-+            if limit > 0 {
-+                Text(guess ? "Compacts at about \(tokens(limit)) (≈95%, none seen here yet)."
-+                     : burst == nil ? "Compacts at about \(tokens(limit)), as it has here." : "Claude Burst compacts it at \(tokens(limit)).")
-+                    .font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
++            if limit > 0, burst == nil {
++                UsageNote(text: guess ? "Compacts at about \(tokens(limit)) (≈95%, none seen here yet)."
++                          : "Compacts at about \(tokens(limit)), as it has here.")
 +            }
 +            if let b = burst, b.raw > Int(Double(b.context) * 1.1) {
-+                Text("Claude Code still holds \(tokens(b.raw)): Burst sends a compacted \(tokens(b.context)).")
-+                    .font(.system(size: 11)).foregroundStyle(UsageColor.yellow)
++                UsageCallout(icon: "arrow.down.right.and.arrow.up.left", color: UsageColor.yellow,
++                             text: "Claude Code holds \(tokens(b.raw)); Burst sends a compacted \(tokens(b.context)).")
 +            }
 +            if burst == nil, !parts.isEmpty {
-+                Text("The total is exact; the split is estimated from the transcript. Claude Burst gives exact figures when it runs here.")
-+                    .font(.system(size: 10)).foregroundStyle(DockPalette.grey)
++                UsageNote(text: "The total is exact; the split is estimated from the transcript. Claude Burst gives exact figures when it runs here.")
 +            }
 +        }
 +    }
@@ -18680,7 +18722,7 @@ index 0000000..843aa2e
 +            .chartOverlay { proxy in hover(proxy, turns) { hoverGrowth = $0 } }
 +            .frame(height: 120)
 +            if turns.contains(where: \.compacted) {
-+                Text("● compacted").font(.system(size: 10)).foregroundStyle(DockPalette.mauve)
++                FlowRow(items: [("compacted", DockPalette.mauve)])
 +            }
 +        }
 +    }
@@ -18719,7 +18761,7 @@ index 0000000..843aa2e
 +        let expensive = Int(Double(window) * DockUsage.expensiveShare)
 +        let wasteful = Int(Double(window) * DockUsage.wastefulShare)
 +        return UsageCard(title: "What stands out") {
-+            VStack(alignment: .leading, spacing: 5) {
++            VStack(alignment: .leading, spacing: 7) {
 +                // How full the context is and what to do: Burst's to manage
 +                // when it runs, else the person's.
 +                if burst == nil, window > 0, context >= wasteful {
@@ -18764,7 +18806,7 @@ index 0000000..843aa2e
 +                              "\(top.name) are \(Int(Double(top.tokens) * 100 / Double(b.context)))% of the context sent.")
 +                }
 +                if turns.isEmpty {
-+                    Text("Nothing yet: it has not replied.").font(.system(size: 11)).foregroundStyle(DockPalette.grey)
++                    UsageNote(text: "Nothing yet: it has not replied.")
 +                }
 +            }
 +        }
@@ -18867,17 +18909,20 @@ index 0000000..843aa2e
 +            let before = Dictionary(zip(list.dropFirst().map(\.n), list.dropLast()), uniquingKeysWith: { a, _ in a })
 +            UsageCard(title: "Turns", trailing: trailing) {
 +                VStack(spacing: 0) {
-+                    turnRow(nil, rag: nil).padding(.bottom, 4)
-+                    ForEach(shown, id: \.n) { t in
++                    turnRow(nil, rag: nil).padding(.vertical, 3)
++                    Divider().padding(.bottom, 2)
++                    ForEach(Array(shown.enumerated()), id: \.element.n) { i, t in
 +                        let rag = DockTurnRAG.of(t, prev: before[t.n], averageWritten: average, window: window)
 +                        turnRow(t, rag: rag)
-+                            .padding(.vertical, 2)
-+                            .background(rag.compaction ? DockPalette.blue.opacity(0.10) : Color.clear)
++                            .padding(.vertical, 3)
++                            .background(RoundedRectangle(cornerRadius: 4).fill(
++                                rag.compaction ? DockPalette.blue.opacity(0.12)
++                                : i % 2 == 1 ? DockPalette.surface.opacity(0.45) : Color.clear))
++                            .help("Turn \(t.n) · \(DockUsage.modelName(t.model)) · \(money(t.cost)) · \(tokens(t.context)) sent")
 +                        if rag.replayed > 0 {
-+                            Text("*** Replayed in full: \(tokens(rag.replayed)) sent again ***")
-+                                .foregroundStyle(UsageColor.yellow)
-+                                .frame(maxWidth: .infinity, alignment: .leading)
-+                                .padding(.leading, 12).padding(.bottom, 2)
++                            UsageCallout(icon: "arrow.clockwise", color: UsageColor.yellow,
++                                         text: "Replayed in full: \(tokens(rag.replayed)) sent again")
++                                .padding(.vertical, 2)
 +                        }
 +                    }
 +                }
@@ -18937,22 +18982,22 @@ index 0000000..843aa2e
 +            : rag?.row.map(Self.color)
 +        let contextColor = whole ?? rag.map { Self.color($0.context) } ?? DockPalette.text
 +        let cacheColor = whole ?? rag.map { Self.color($0.cache) } ?? DockPalette.text
-+        // Fixed columns come to 270 pt with their gaps, what the narrowest
-+        // pane (320) leaves inside its card: wider pushed every card past
-+        // the pane's right edge. Model takes what is left, or nothing.
-+        return HStack(spacing: 4) {
-+            // Turn numbers reach five digits and times "12:45 PM": one line
-+            // each, scaled down a little if need be.
-+            Text(head ? "Turn" : "\(t!.n)").frame(width: 38, alignment: .trailing)
-+            Text(head ? "Time" : t!.date.formatted(date: .omitted, time: .shortened)).minimumScaleFactor(0.7).frame(width: 40, alignment: .leading)
-+            Text(head ? "Model" : DockUsage.modelName(t!.model)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-+            Text(head ? "Cost" : money(t!.cost)).frame(width: 44, alignment: .trailing)
-+            Text(head ? "Input" : tokens(t!.context)).foregroundStyle(contextColor).frame(width: 40, alignment: .trailing)
-+            Text(head ? "+" : t!.delta > 0 ? "+" + tokens(t!.delta) : t!.compacted ? "cmp" : "")
++        // The model is in each row's tooltip: a column for it was too
++        // narrow to read. The figures share the width left of Turn and Time.
++        return HStack(spacing: 6) {
++            Text(head ? "Turn" : "\(t!.n)").frame(width: 38, alignment: .leading)
++            Text(head ? "Time" : t!.date.formatted(date: .omitted, time: .shortened)).minimumScaleFactor(0.7)
++                .frame(width: 48, alignment: .leading)
++            Text(head ? "Cost" : money(t!.cost)).frame(minWidth: 40, maxWidth: .infinity, alignment: .trailing)
++            Text(head ? "Input" : tokens(t!.context)).foregroundStyle(contextColor)
++                .frame(minWidth: 36, maxWidth: .infinity, alignment: .trailing)
++            Text(head ? "Added" : t!.delta > 0 ? "+" + tokens(t!.delta) : t!.compacted ? "cmp" : "–")
 +                .foregroundStyle(whole ?? DockPalette.grey)
-+                .frame(width: 36, alignment: .trailing)
-+            Text(head ? "Cache" : "\(Int((hit * 100).rounded()))%").foregroundStyle(cacheColor).frame(width: 36, alignment: .trailing)
++                .frame(minWidth: 36, maxWidth: .infinity, alignment: .trailing)
++            Text(head ? "Cache" : "\(Int((hit * 100).rounded()))%").foregroundStyle(cacheColor)
++                .frame(minWidth: 36, maxWidth: .infinity, alignment: .trailing)
 +        }
++        .padding(.horizontal, 4)
 +        .lineLimit(1)
 +        .minimumScaleFactor(0.8)
 +        .foregroundStyle(whole ?? DockPalette.text)
@@ -19020,7 +19065,7 @@ index 0000000..843aa2e
 +                    .font(.system(size: 11)).foregroundStyle(s.lostToday >= 0.01 ? UsageColor.yellow : DockPalette.grey)
 +                    .help("Turns after a pause of over 5 minutes, when the prompt cache had gone and was written again.")
 +            }
-+            Text("By hour").font(.system(size: 11, weight: .semibold)).foregroundStyle(DockPalette.blue).padding(.top, 2)
++            UsageSubhead(text: "By hour")
 +            Chart {
 +                ForEach(0..<24, id: \.self) { h in
 +                    BarMark(x: .value("Hour", h), y: .value("Typical", s.typicalHours[h]))
@@ -19043,7 +19088,7 @@ index 0000000..843aa2e
 +            .frame(height: 90)
 +            FlowRow(items: [("gone", DockPalette.blue), ("this hour", DockPalette.teal), ("to come", DockPalette.grey.opacity(0.55)),
 +                            ("today", DockPalette.peach)])
-+            Text("Bars: the 30-day average for each hour.").font(.system(size: 10)).foregroundStyle(DockPalette.grey)
++            UsageNote(text: "Bars: the 30-day average for each hour.")
 +            if let b = s.block { block(b) }
 +            VStack(alignment: .leading, spacing: 5) {
 +                if let pace, pace >= 1.5 {
@@ -19071,11 +19116,8 @@ index 0000000..843aa2e
 +        let left = max(0, b.end.timeIntervalSinceNow)
 +        let used = min(1, max(0, 1 - left / (5 * 3600)))
 +        let level = Self.burn(b.perHour)
-+        return VStack(alignment: .leading, spacing: 4) {
-+            HStack {
-+                Text("5h block").font(.system(size: 11, weight: .semibold)).foregroundStyle(DockPalette.blue)
-+                Text("\(DockUsage.pause(left)) left").font(.system(size: 11)).foregroundStyle(DockPalette.grey)
-+            }
++        return VStack(alignment: .leading, spacing: 6) {
++            UsageSubhead(text: "5h block", trailing: "\(DockUsage.pause(left)) left")
 +            GeometryReader { g in
 +                ZStack(alignment: .leading) {
 +                    RoundedRectangle(cornerRadius: 3).fill(UsageColor.free)
@@ -19091,11 +19133,11 @@ index 0000000..843aa2e
 +                Text("resets \(b.end.formatted(date: .omitted, time: .shortened))").foregroundStyle(DockPalette.grey)
 +            }
 +            .font(.system(size: 11).monospacedDigit())
++            .lineLimit(1).minimumScaleFactor(0.85)
 +            if level.0 == "high" || level.0 == "very high" {
 +                usageLine("flame", level.1, "Burning \(money(b.perHour))/hr (\(level.0)); the block resets in \(DockUsage.pause(left)).")
 +            }
 +        }
-+        .padding(.top, 4)
 +    }
 +
 +    /// How hot an hourly burn is.
@@ -19113,7 +19155,8 @@ index 0000000..843aa2e
 +                ForEach(Array(list.enumerated()), id: \.element.id) { i, x in
 +                    HStack(spacing: 6) {
 +                        Text(sessionName(x.id)).font(.system(size: 11, weight: x.id == mine ? .semibold : .regular))
-+                            .foregroundStyle(UsageColor.series(i)).lineLimit(1).frame(width: 110, alignment: .leading)
++                            .foregroundStyle(UsageColor.series(i)).lineLimit(1).truncationMode(.middle)
++                            .frame(minWidth: 70, maxWidth: 120, alignment: .leading)
 +                            .help(x.project)
 +                        Text(money(x.dollars)).font(.system(size: 11, weight: x.id == mine ? .semibold : .regular).monospacedDigit())
 +                            .frame(width: 52, alignment: .trailing)
@@ -19130,21 +19173,21 @@ index 0000000..843aa2e
 +                }
 +            }
 +            if !s.dearToday.isEmpty {
-+                Text("Costliest turns today").font(.system(size: 11, weight: .semibold)).foregroundStyle(DockPalette.blue).padding(.top, 4)
-+                VStack(alignment: .leading, spacing: 4) {
++                UsageSubhead(text: "Costliest turns today")
++                VStack(alignment: .leading, spacing: 7) {
 +                    ForEach(s.dearToday) { t in
-+                        VStack(alignment: .leading, spacing: 1) {
-+                            HStack(spacing: 6) {
-+                                Text(sessionName(t.sid)).lineLimit(1).frame(width: 90, alignment: .leading)
++                        VStack(alignment: .leading, spacing: 2) {
++                            HStack(alignment: .firstTextBaseline, spacing: 6) {
++                                Text(sessionName(t.sid)).font(.system(size: 11, weight: .medium)).lineLimit(1)
 +                                    .foregroundStyle(t.sid == mine ? DockPalette.teal : DockPalette.text)
-+                                Text("#\(t.n)").foregroundStyle(DockPalette.grey).frame(width: 46, alignment: .leading)
-+                                Text(money(t.dollars)).fontWeight(.semibold).frame(width: 46, alignment: .trailing)
-+                                Text(tokens(t.context)).foregroundStyle(DockPalette.grey).frame(width: 40, alignment: .trailing)
-+                                Text(t.at.formatted(date: .omitted, time: .shortened)).foregroundStyle(DockPalette.grey)
-+                                Text(t.project).foregroundStyle(DockPalette.grey).lineLimit(1).truncationMode(.head)
++                                Text("turn \(t.n)").foregroundStyle(DockPalette.grey)
++                                Spacer(minLength: 6)
++                                Text(money(t.dollars)).font(.system(size: 11, weight: .semibold).monospacedDigit())
 +                            }
++                            Text("\(t.at.formatted(date: .omitted, time: .shortened)) · \(tokens(t.context)) sent · \(t.project)")
++                                .foregroundStyle(DockPalette.grey).lineLimit(1).truncationMode(.middle)
 +                            if !t.why.isEmpty {
-+                                Text("↳ " + t.why).foregroundStyle(DockPalette.grey).padding(.leading, 12)
++                                Text(t.why).foregroundStyle(DockPalette.grey).fixedSize(horizontal: false, vertical: true)
 +                            }
 +                        }
 +                        .font(.system(size: 10.5).monospacedDigit())
@@ -19242,7 +19285,7 @@ index 0000000..843aa2e
 +                }
 +            }
 +            .frame(height: 130)
-+            HStack(spacing: 12) {
++            HStack(spacing: 14) {
 +                if let peak, peak.total > 0 {
 +                    pair("peak", "\(money(peak.total)) \(peak.date.formatted(.dateTime.day().month(.abbreviated)))")
 +                }
@@ -19342,7 +19385,7 @@ index 0000000..843aa2e
 +                    HStack(spacing: 6) {
 +                        Text(p.name).font(.system(size: 11, weight: p.name == mine ? .semibold : .regular))
 +                            .foregroundStyle(p.name == mine ? DockPalette.teal : DockPalette.text)
-+                            .lineLimit(1).truncationMode(.head).frame(width: 140, alignment: .leading)
++                            .lineLimit(1).truncationMode(.middle).frame(minWidth: 80, maxWidth: 140, alignment: .leading)
 +                        GeometryReader { g in
 +                            RoundedRectangle(cornerRadius: 2).fill(UsageColor.series(i))
 +                                .frame(width: max(2, g.size.width * p.dollars / max(top, 0.0001)))
@@ -19408,8 +19451,7 @@ index 0000000..843aa2e
 +                .help("Park a Claude session idle for \(DockSessions.parkMinutes) minutes to free its memory; a key in its tab resumes it.")
 +            let parked = sessions.rows.filter(\.parked)
 +            if !parked.isEmpty {
-+                Text("Parked: " + parked.map(\.name).joined(separator: ", "))
-+                    .font(.system(size: 11)).foregroundStyle(DockPalette.grey)
++                UsageNote(text: "Parked: " + parked.map(\.name).joined(separator: ", "))
 +            }
 +        }
 +        sessionsCard(m)
@@ -19425,15 +19467,15 @@ index 0000000..843aa2e
 +                    let b = m.sessions[r.sessionId!] ?? 0
 +                    HStack(spacing: 6) {
 +                        Circle().fill(DockPalette.color(r.status)).frame(width: 6, height: 6)
-+                        Text(r.name).font(.system(size: 11)).lineLimit(1)
-+                        Spacer()
++                        Text(r.name).font(.system(size: 11)).lineLimit(1).truncationMode(.middle)
++                        Spacer(minLength: 6)
 +                        Text(r.parked ? "parked" : b > 0 ? bytes(b) : "—")
 +                            .font(.system(size: 11).monospacedDigit()).foregroundStyle(DockPalette.grey)
 +                        GeometryReader { g in
 +                            RoundedRectangle(cornerRadius: 2).fill(DockPalette.blue)
 +                                .frame(width: max(1, g.size.width * Double(b) / Double(max(top, 1))))
 +                        }
-+                        .frame(width: 60, height: 5)
++                        .frame(width: 60, height: 6)
 +                    }
 +                }
 +            }
@@ -19479,8 +19521,7 @@ index 0000000..843aa2e
 +                }
 +            } else {
 +                labelled("Proxy", "Claude Burst is not running here", DockPalette.grey)
-+                Text("A control plane for Claude Code: compaction without the pause, alerts, and exact figures here.")
-+                    .font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
++                UsageNote(text: "A control plane for Claude Code: compaction without the pause, alerts, and exact figures here.")
 +                Link("Set up Claude Burst on GitHub ↗", destination: URL(string: "https://github.com/andrewbakercloudscale/claude-burst")!)
 +                    .font(.system(size: 11))
 +            }
@@ -19491,6 +19532,7 @@ index 0000000..843aa2e
 +        HStack(alignment: .firstTextBaseline) {
 +            Text(label).font(.system(size: 11)).foregroundStyle(DockPalette.grey).frame(width: 110, alignment: .leading)
 +            Text(value).font(.system(size: 11.5, weight: .medium)).foregroundStyle(color)
++                .lineLimit(1).truncationMode(.middle)
 +        }
 +    }
 +}
@@ -19547,8 +19589,7 @@ index 0000000..843aa2e
 +        // cards for each session.
 +        UsageCard(title: "All sessions", trailing: list.isEmpty ? "" : "Summary") {
 +            if list.isEmpty {
-+                Text("No Claude session is running a command.")
-+                    .font(.system(size: 11)).foregroundStyle(DockPalette.grey)
++                UsageNote(text: "No Claude session is running a command.")
 +            } else {
 +                let total = list.reduce(0) { $0 + $1.cpu }
 +                HStack(alignment: .top) {
@@ -19560,8 +19601,7 @@ index 0000000..843aa2e
 +                              color: total >= 80 ? UsageColor.red : total >= 25 ? UsageColor.yellow : DockPalette.text)
 +                    UsageStat(label: "memory", value: bytes(list.reduce(0) { $0 + $1.rss }))
 +                }
-+                Text("CPU is a share of one core: 100% is one core flat out, and this Mac has \(Self.cores), so \(Self.cores * 100)% is all of it. A command counts everything it started.")
-+                    .font(.system(size: 10.5)).foregroundStyle(DockPalette.grey)
++                UsageNote(text: "CPU is a share of one core: 100% is one core flat out, and this Mac has \(Self.cores), so \(Self.cores * 100)% is all of it. A command counts everything it started.")
 +            }
 +        }
 +        ForEach(owners, id: \.self) { owner in
@@ -19571,14 +19611,13 @@ index 0000000..843aa2e
 +            if first || (owners.first == row?.pid && owner == owners.dropFirst().first) {
 +                Text(owner == row?.pid ? "This session" : (owners.first == row?.pid ? "Other sessions" : "Sessions, newest command first"))
 +                    .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(DockPalette.grey)
-+                    .textCase(.uppercase).padding(.top, first ? 0 : 4)
++                    .textCase(.uppercase).padding(.top, first ? 2 : 6).padding(.leading, 4)
 +            }
 +            UsageCard(title: name(owner),
 +                      // One command's figures are on its own line; only a total of several here.
 +                      trailing: procs.count < 2 ? "" : "\(procs.count) commands · \(cpu(procs.reduce(0) { $0 + $1.cpu })) · \(bytes(procs.reduce(0) { $0 + $1.rss }))") {
 +                if let r, r.scripting {
-+                    Text("Its turn is over; these were left running.")
-+                        .font(.system(size: 10.5)).foregroundStyle(DockPalette.peach)
++                    UsageCallout(icon: "hourglass", color: DockPalette.peach, text: "Its turn is over; these were left running.")
 +                }
 +                VStack(alignment: .leading, spacing: 8) {
 +                    ForEach(procs) { p in line(p, session: name(owner)) }
