@@ -345,8 +345,8 @@ reports each session's status.
   each Claude session, on until you hide it (× asks first; ⌘⇧I brings it
   back; shell tabs hide it, and ⌘⇧I on one shows it there too). » folds it
   to a slim strip of cost, context and $/hour; drag its edge by the grip to
-  widen it. The moon button in its header switches its look: **Dark** (the
-  default), **Light**, or **Match the sidebar's theme**. Each card has its
+  widen it. It follows the app's theme; the moon/sun button in its header switches
+  the whole app between light and dark (see [Themes](#themes)). Each card has its
   own colour and icon. Three tabs:
   - *This Session*: what it has spent (agents too), its $/hour and turns.
     **Context** shows the size once, large, with the share of the window in
@@ -568,6 +568,12 @@ to run commands.
 
 While the sidebar is hidden, ⌘1–9 and the next/previous keys are Ghostty's
 own again (tab order). Everything else in Ghostty (⌘T, ⌘W, splits) is unchanged.
+
+**Change any of them** in Settings → Shortcuts: click a shortcut and press the
+new keys (Esc cancels, Delete removes it, ↺ puts it back). A key already used
+by another shortcut moves to the new one, and the page says which lost it.
+**Reset All** restores the defaults; **Export…** and **Import…** save and load
+them as a JSON file. ⌘1–⌘9 are fixed.
 Double-clicking the title bar zooms the window; ⌥-double-click a tab to rename
 it, or use its right-click menu.
 
@@ -684,13 +690,22 @@ in your Ghostty config. Your Ghostty config is never edited: the choice is
 written to `~/.local/state/ghostty-dock/theme.conf`, which only Ghostty Dock
 loads.
 
+**Appearance** (Settings → Theme): **As the theme is** (the default: a light
+theme makes the app light, a dark one dark), **Light**, **Dark** or **Follow
+macOS**. With Light, Dark or Follow macOS you pick a **Light theme** and a
+**Dark theme**, and everything (terminal, sidebar, Usage pane, menus and
+windows) switches together; with Follow macOS it changes when macOS does.
+Picking a theme by hand sets the appearance to its side. The moon/sun button
+in the Usage pane's header flips between the two.
+
 ## Settings (Cmd-,)
 
 <img src="docs/settings.png" width="420" alt="Ghostty Dock Settings">
 
-Seven tabs: **Sidebar** (session colours, selected row border, Usage,
-Compaction), **Theme**, **Alerts**, **Bell**, **Shortcuts**, **App** (with
-Permissions and Agents Using the Screen) and **About**.
+Eight tabs: **Sidebar** (session colours, selected row border, Usage,
+Compaction), **Theme** (with Appearance), **Alerts**, **Bell**, **Shortcuts**
+(rebindable), **App** (with Permissions and Agents Using the Screen), **Logs**
+(logs and where updates come from) and **About**.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -861,6 +876,16 @@ when a newer Ghostty is out that the patch does not apply to yet.
 - The scripts log to `~/.local/state/ghostty-dock/` (`restart-dock.log`,
   `update.log`, `move-to-dock.log`). A few minutes after the app starts these
   are cut to their last 2000 lines, and notes older than a week are removed.
+- **Settings → Logs** shows where they are, opens each log, and **Save
+  Logs…** zips them with the crash notes and the last hour of the app's own
+  log for a bug report. Home folder and user names are replaced unless you
+  turn on **Include names and paths when saving**. **Report on GitHub…** opens
+  a new issue.
+- **Updates** on the same tab: from GitHub (the default) or **your
+  organisation's mirror** (an `https://` or `s3://` address, written to
+  `~/.config/ghostty-dock/update.conf`). **Save & Check** checks at once. If
+  IT has set `/Library/Application Support/Ghostty Dock/update.conf`, that
+  wins and is shown read-only.
 
 ## When it crashes
 
