@@ -13841,10 +13841,10 @@ index 0000000..1fb8226
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..63cac9b
+index 0000000..a73cd15
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,1851 @@
+@@ -0,0 +1,1915 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -13974,6 +13974,7 @@ index 0000000..63cac9b
 +                }
 +                .padding(.horizontal, 6)
 +                .padding(.vertical, 4)
++                .background(DockScrollKeeper())
 +            }
 +            DockImageStrip()
 +            DockHistoryPanel()
@@ -15694,6 +15695,69 @@ index 0000000..63cac9b
 +        .padding(.vertical, 8)
 +        .background(RoundedRectangle(cornerRadius: 9).fill(tint.opacity(0.14)))
 +        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(tint.opacity(0.45), lineWidth: 1))
++    }
++}
++
++/// Every tab is its own window with its own sidebar, so clicking a row
++/// showed that tab's sidebar scrolled to the top. One scroll position,
++/// shared: the sidebar you scroll records it, and each one takes it up
++/// when its window comes to the front.
++struct DockScrollKeeper: NSViewRepresentable {
++    @MainActor static var offset: CGFloat = 0
++
++    func makeNSView(context: Context) -> KeeperView { KeeperView() }
++    func updateNSView(_ nsView: KeeperView, context: Context) {}
++
++    final class KeeperView: NSView {
++        private var observers: [NSObjectProtocol] = []
++        private weak var clip: NSClipView?
++        private var restoring = false
++
++        override func viewDidMoveToWindow() {
++            super.viewDidMoveToWindow()
++            observers.forEach(NotificationCenter.default.removeObserver)
++            observers = []
++            guard let window, let scroll = enclosingScrollView else { return }
++            let clip = scroll.contentView
++            self.clip = clip
++            clip.postsBoundsChangedNotifications = true
++            observers.append(NotificationCenter.default.addObserver(
++                forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak self] _ in
++                    MainActor.assumeIsolated { self?.record() }
++                })
++            observers.append(NotificationCenter.default.addObserver(
++                forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
++                    MainActor.assumeIsolated { self?.restore() }
++                })
++            restore()
++        }
++
++        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
++
++        /// Only the window in front records: a hidden tab's sidebar laying
++        /// itself out must not move everyone else's.
++        private func record() {
++            guard !restoring, let clip, window?.isKeyWindow == true else { return }
++            DockScrollKeeper.offset = clip.bounds.origin.y
++        }
++
++        /// Again after a moment, as the rows lay out lazily.
++        private func restore() {
++            apply()
++            DispatchQueue.main.async { [weak self] in self?.apply() }
++            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.apply() }
++        }
++
++        private func apply() {
++            guard let clip, let doc = clip.documentView else { return }
++            let maxY = max(0, doc.frame.height - clip.bounds.height)
++            let y = min(DockScrollKeeper.offset, maxY)
++            guard abs(clip.bounds.origin.y - y) > 0.5 else { return }
++            restoring = true
++            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
++            clip.enclosingScrollView?.reflectScrolledClipView(clip)
++            restoring = false
++        }
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockStaleLogin.swift b/macos/Sources/Features/Dock/DockStaleLogin.swift
