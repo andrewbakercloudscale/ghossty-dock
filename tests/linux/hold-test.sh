@@ -32,8 +32,8 @@ export TMPDIR="$DOCK_TMP/tmp"
 mkdir -p "$TMPDIR"
 COUNT="$DOCK_TMP/count"
 cat >>"$XDG_CONFIG_HOME/ghostty/config" <<'EOF'
-keybind = ctrl+alt+h=write_scrollback_file:copy
-keybind = ctrl+alt+j=write_screen_file:copy
+keybind = ctrl+alt+shift+h=write_scrollback_file:copy
+keybind = ctrl+alt+shift+j=write_screen_file:copy
 EOF
 
 # Holders outlive the app by design: end every one this test started.
@@ -83,9 +83,9 @@ function launch() {
 # The terminal's text as Ghostty has it (scrollback and screen).
 function terminal_text() {
     rm -rf "${TMPDIR:?}"/*
-    xdotool key ctrl+alt+h
+    xdotool key ctrl+alt+shift+h
     sleep 0.5
-    xdotool key ctrl+alt+j
+    xdotool key ctrl+alt+shift+j
     for _ in $(seq 25); do
         [ -n "$(find "$TMPDIR" -name 'screen.txt' 2>/dev/null)" ] && break
         sleep 0.2
@@ -191,10 +191,18 @@ xdotool key ctrl+shift+w
 wait_for 10 n_holders 1 && ok "closing a tab ends its holder" || fail "closing a tab ends its holder ($(holders))"
 [ "$(holders | cut -f1)" = "$NAME" ] && ok "and only its own" || fail "and only its own ($(holders))"
 wait_for 5 counting && ok "the other tab's counter runs on" || fail "the other tab's counter runs on"
+CHILD=$(holders | cut -f6)
+CSID=$(ps -o sid= -p "$CHILD" 2>/dev/null | tr -d ' ')
 xdotool key ctrl+shift+w
 wait_for 10 n_holders 0 && ok "closing the counter's tab ends it" || fail "closing the counter's tab ends it ($(holders))"
 sleep 1
-counting && fail "the counter stopped" || ok "the counter stopped"
+# The program the holder started is hung up. The loop itself runs in a job
+# bash forked (Ghostty starts "/bin/sh -c /bin/bash --posix"), which outlives
+# the hangup with plain Ghostty and no holder too, so it is not checked here;
+# the test ends that session so nothing is left running.
+[ -n "$CHILD" ] && ! kill -0 "$CHILD" 2>/dev/null && ok "the program in the tab ended" ||
+    fail "the program in the tab ended ($CHILD)"
+[ -n "$CSID" ] && [ "$CSID" -gt 1 ] && pkill -KILL -s "$CSID" 2>/dev/null
 for _ in $(seq 50); do kill -0 "$DOCK_PID" 2>/dev/null || break; sleep 0.2; done
 kill "$DOCK_PID" 2>/dev/null
 wait "$DOCK_PID" 2>/dev/null
