@@ -148,8 +148,9 @@ xdotool mousemove $((WX + 120)) $((WY + WH - 305)) click 1
 sleep 0.3
 xdotool key ctrl+a BackSpace
 
-# Fewer than three letters: names and folders only.
-xdotool key Escape
+# Fewer than three letters: names and folders only. (No Esc here: on an
+# empty search it folds the list.)
+check_hist "the search is empty, the list still open" 5 '.panels[0].query == "" and .open == true'
 xdotool type --delay 30 "wh"
 
 check_hist "two letters do not search what was said" 5 '.panels[0].query == "wh" and .panels[0].openNow == 0'
