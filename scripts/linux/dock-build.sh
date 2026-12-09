@@ -75,6 +75,13 @@ function main() {
                 -p "$tree/zig-out"
     )
     rc=$?
+    # The agent catalogue (Find Agents) goes with the app:
+    # <prefix>/share/ghostty-dock/agent-catalog, found next to bin/ghostty.
+    if [ $rc -eq 0 ] && [ -d "$ROOT/Resources/agent-catalog" ]; then
+        mkdir -p "$tree/zig-out/share/ghostty-dock" &&
+            rm -rf "$tree/zig-out/share/ghostty-dock/agent-catalog" &&
+            cp -R "$ROOT/Resources/agent-catalog" "$tree/zig-out/share/ghostty-dock/agent-catalog" || rc=1
+    fi
     if [ $rc -eq 0 ]; then echo "== build ok in $((SECONDS - start))s"; else echo "== build FAILED ($rc) after $((SECONDS - start))s" >&2; fi
     exit $rc
 }
