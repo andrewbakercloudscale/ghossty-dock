@@ -710,7 +710,8 @@ encore, one of thirty acts picked at random: fireworks, flowers, streamers,
 fairies, pixie dust, a moonwalk, a dancing elephant, a cat conga, a UFO
 beaming up a cow, a stomping dinosaur, a unicorn dash, pizza rain and more. **Be
 Dazzled ✨** in Settings → Theme switches Dazzle on with that show; **Dazzle me!**
-plays it again, with a random encore. It holds
+plays it again, with a random encore. Until you try it, a **Try Bedazzled Mode**
+banner at the top of the sidebar offers it (× hides it for good). It holds
 still with Reduce Motion on and while another app is in front. The button in
 the Usage pane's header goes light → dark → Dazzle → light.
 

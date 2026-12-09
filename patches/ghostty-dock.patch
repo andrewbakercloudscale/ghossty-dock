@@ -4977,10 +4977,10 @@ index 0000000..bd72c22
 +}
 diff --git a/macos/Sources/Features/Dock/DockDazzle.swift b/macos/Sources/Features/Dock/DockDazzle.swift
 new file mode 100644
-index 0000000..83fcd73
+index 0000000..0875f81
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockDazzle.swift
-@@ -0,0 +1,263 @@
+@@ -0,0 +1,308 @@
 +import SwiftUI
 +
 +/// Dazzle, the bling appearance: an Electric theme, and neon on top. The
@@ -5241,6 +5241,51 @@ index 0000000..83fcd73
 +            if let m = moments.moments[key] {
 +                DockDazzleBurst(moment: m).id(m.seed)
 +            }
++        }
++    }
++}
++
++// MARK: - The banner
++
++/// At the top of the sidebar until you try Dazzle or close it: an invite,
++/// in neon, to Bedazzled Mode.
++struct DockDazzleBanner: View {
++    static let dismissedKey = "dock.dazzle.bannerDismissed"
++    @AppStorage(Self.dismissedKey) private var dismissed = false
++    @AppStorage(DockSettings.appearanceKey) private var appearance = DockTheme.Appearance.theme.rawValue
++
++    var body: some View {
++        if !dismissed, appearance != DockTheme.Appearance.dazzle.rawValue {
++            HStack(spacing: 8) {
++                Text("✨").font(.system(size: 18))
++                VStack(alignment: .leading, spacing: 1) {
++                    Text("Try Bedazzled Mode")
++                        .font(.system(size: 12, weight: .heavy, design: .rounded))
++                        .foregroundStyle(LinearGradient(colors: DockDazzle.neon, startPoint: .leading, endPoint: .trailing))
++                    Text("Neon, fireworks and a show when things happen.")
++                        .font(.system(size: 10.5)).foregroundStyle(DockPalette.text.opacity(0.8))
++                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
++                }
++                Spacer(minLength: 4)
++                Button("Dazzle me!") {
++                    dismissed = true
++                    DockTheme.setAppearance(.dazzle)
++                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { DockDazzleSplash.show() }
++                }
++                .controlSize(.small)
++                .keyboardShortcut(.defaultAction)
++                Button { dismissed = true } label: {
++                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
++                }
++                .buttonStyle(.plain)
++                .foregroundStyle(DockPalette.grey)
++                .help("Hide this. Dazzle is in Settings → Theme → Appearance.")
++            }
++            .padding(8)
++            .background(RoundedRectangle(cornerRadius: 8).fill(DockDazzle.neon[1].opacity(0.14)))
++            .overlay(DockDazzleRing(cornerRadius: 8, lineWidth: 1.2, moving: true))
++            .padding(.horizontal, 6)
++            .padding(.bottom, 4)
 +        }
 +    }
 +}
@@ -15971,10 +16016,10 @@ index 0000000..0a3ead7
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..9f065af
+index 0000000..ec63217
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,1930 @@
+@@ -0,0 +1,1931 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -16067,6 +16112,7 @@ index 0000000..9f065af
 +        VStack(spacing: 0) {
 +            header.zIndex(1)
 +            DockPermissionsBanner()
++            DockDazzleBanner()
 +            if !model.missing.isEmpty { missingBanner }
 +            ScrollView {
 +                LazyVStack(spacing: 2) {
