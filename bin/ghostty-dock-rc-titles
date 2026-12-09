@@ -60,6 +60,9 @@ def log(msg):
 LINUX = sys.platform.startswith("linux")
 CREDENTIALS = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude"), ".credentials.json")
 LOGIN_STORE = CREDENTIALS if LINUX else "the Keychain"
+if LINUX:
+    # The log and seen files are yours alone (0700 folders, 0600 files).
+    os.umask(0o077)
 
 
 def credentials():

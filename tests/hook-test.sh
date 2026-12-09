@@ -44,6 +44,12 @@ function main() {
     check "the home folder is called Home" "$f" '.name' "Home"
     fire '{"hook_event_name":"SessionStart","session_id":"s1","cwd":"/x/my-proj","source":"startup"}'
     check "pids recorded" "$f" '"\(.claude_pid) \(.ghostty_pid) \(.tty)"' "111 4999999 ttys009"
+    if [[ $OSTYPE == linux* ]]; then
+        # Yours alone even before the app first runs (umask 077 in the hook).
+        local modes
+        modes="$(stat -c %a "$state/sessions") $(stat -c %a "$f")"
+        if [ "$modes" = "700 600" ]; then pass "sessions folder 0700, files 0600"; else fail "sessions folder 0700, files 0600 (got '$modes')"; fi
+    fi
 
     fire '{"hook_event_name":"UserPromptSubmit","session_id":"s1","cwd":"/x/my-proj"}'
     check "prompt is running" "$f" '.status' "running"
