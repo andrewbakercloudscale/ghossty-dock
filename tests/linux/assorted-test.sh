@@ -148,6 +148,9 @@ fi
 grep -q -- "--since=@" "$FAKE_COREDUMPCTL_LOG" && grep -q "^info --no-pager -1 --until=@[0-9]* 4242$" "$FAKE_COREDUMPCTL_LOG" &&
     ok "coredumpctl is asked since the last day, then for each crash" ||
     { fail "coredumpctl is asked since the last day, then for each crash"; sed 's/^/      /' "$FAKE_COREDUMPCTL_LOG"; }
+grep -q -- " _UID=$(id -u)$" "$FAKE_COREDUMPCTL_LOG" && ! grep -q " 8181$" "$FAKE_COREDUMPCTL_LOG" &&
+    ok "only this user's crashes (another user's is never asked about)" ||
+    { fail "only this user's crashes (another user's is never asked about)"; sed 's/^/      /' "$FAKE_COREDUMPCTL_LOG"; }
 check "the last crash shown is remembered (dock.crash.lastSeen)" 5 \
     jq -e '."dock.crash.lastSeen" > 0' "$XDG_CONFIG_HOME/ghostty-dock/settings.json"
 dock_shot assorted-crash

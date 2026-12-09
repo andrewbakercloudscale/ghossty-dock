@@ -2,7 +2,8 @@
 
 # Stands in for systemd's coredumpctl in tests (GHOSTTY_DOCK_COREDUMPCTL):
 # `list --json=short` prints list.json with its times a minute and half a
-# minute ago, `info ... <pid>` prints info-<pid>.txt. Each call is appended
+# minute ago (and this user's uid; one entry is another user's, which the
+# app must skip), `info ... <pid>` prints info-<pid>.txt. Each call is appended
 # to $FAKE_COREDUMPCTL_LOG when set. The real output formats are systemd
 # 255's (Ubuntu 24.04).
 
@@ -11,7 +12,8 @@ DIR=$(cd "$(dirname "$0")" && pwd)
 case "${1:-}" in
 list)
     now=$(date +%s)
-    sed -e "s/@T1@/$(((now - 60) * 1000000))/g" -e "s/@T2@/$(((now - 30) * 1000000))/g" "$DIR/list.json"
+    uid=$(id -u)
+    sed -e "s/@UID@/$uid/g" -e "s/@OTHER@/$((uid + 1))/g" -e "s/@T1@/$(((now - 60) * 1000000))/g" -e "s/@T2@/$(((now - 30) * 1000000))/g" "$DIR/list.json"
     ;;
 info)
     pid="${*: -1}"
