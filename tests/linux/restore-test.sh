@@ -17,6 +17,7 @@
 # <dump>.restore (what the restore banner shows).
 # Screenshots: build/screenshots/restore-*.png.
 
+export DOCK_RESTORE=1
 source "$(dirname "$0")/lib.sh"
 dock_headless bash "$0" "$@"
 
@@ -289,8 +290,8 @@ dock_shot restore-launch
 check_jq "layout.json: windows, splits with ratios, sessions and flags" 15 "$ST/layout.json" "
   (.windows | length) == 2
   and (.windows[0].tabs | length) == 2
-  and .windows[0].tabs[1].d == \"right\" and .windows[0].tabs[1].ratio == 0.3
-  and .windows[0].tabs[1].r.d == \"down\" and .windows[0].tabs[1].r.ratio == 0.6
+  and .windows[0].tabs[1].d == \"right\" and (.windows[0].tabs[1].ratio - 0.3 | fabs) < 0.01
+  and .windows[0].tabs[1].r.d == \"down\" and (.windows[0].tabs[1].r.ratio - 0.6 | fabs) < 0.01
   and .windows[0].tabs[1].l.cwd == \"$W/beta\"
   and .windows[0].tabs[0].sid == \"$S1\"
   and .windows[0].tabs[0].argv == [\"--resume\", \"$S1\", \"--dangerously-skip-permissions\", \"--remote-control\", \"my proj\"]

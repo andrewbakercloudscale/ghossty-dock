@@ -235,6 +235,7 @@ r.settingsPage(.{
 | `GHOSTTY_DOCK_DEBUG_ACTIONS=<file or folder>` | A folder: each `*.act` file in it (`action<TAB>param`) is activated, then deleted (assorted package, every 0.3 s). A file: (restore) each second, lines `<app action> [<string parameter>]` in the file are activated on the application, then the file is removed: headless tests reach `app.dock-*` actions without D-Bus (a `--gtk-single-instance=false` app owns no bus name). Also adds `app.dock-debug-fail <surface>`, which puts a terminal in Ghostty's error state. |
 | `<dump>.restore` | (restore) With the dump on, what the restore banner and Restart show: `{restored, missing, stale, waiting, clean, wait_text, leaving, failed, closed, pending}`. |
 | `GHOSTTY_DOCK_RESTORE_CHECK_SECS=<n>` | (restore) Seconds before a reopened session is checked (20). |
+| `GHOSTTY_DOCK_NO_RESTORE=1` | (restore) No reopening from layout.json at launch (a restart's layout-restart.json still is). `tests/linux/lib.sh` sets it unless the test sets `DOCK_RESTORE=1`, so tests that relaunch the app do not get the last run's tabs back. |
 
 `tests/linux/core-test.sh` shows the pattern: launch with `lib.sh`, read real
 surface ids from the surfaces file, write `srf-<id>.json` with

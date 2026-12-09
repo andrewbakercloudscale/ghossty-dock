@@ -200,10 +200,11 @@ xdotool type --delay 15 "clear; printf %s $WORK/docs/sub/inner.txt; sleep 30"
 xdotool key Return
 sleep 1.5
 eval "$(xdotool getwindowgeometry --shell "$WID")"
-# The first terminal row, a little in from the sidebar (320 px); a Debug
-# build's "debug build" banner (~40 px) pushes it down to ~105.
+# The first terminal row, in from the sidebar (~365 px with every header
+# button merged); a Debug build's "debug build" banner (~40 px) pushes it
+# down to ~105.
 for dy in 60 70 80 50 90 105 115 125; do
-    xdotool mousemove --window "$WID" 380 "$dy"
+    xdotool mousemove --window "$WID" 480 "$dy"
     sleep 0.2
     xdotool keydown ctrl
     sleep 0.2

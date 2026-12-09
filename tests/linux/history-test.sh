@@ -218,6 +218,9 @@ xdotool type --delay 40 "Site head"
 check_hist "closed sessions are in Find" 5 '.find.hits[0] == {"kind": "closed", "name": "Site header"}'
 xdotool key Return
 check_hist "Return on a closed one reopens it (app.dock-resume)" 5 '.find.open == false and (.actions | index("resume sid-site") != null)'
+# With restore merged, app.dock-resume opens a tab: let its terminal take
+# the focus before Find opens again (else Esc goes to that terminal).
+sleep 2
 xdotool key ctrl+p
 check_hist "Find opens again" 5 '.find.open == true'
 xdotool key Escape

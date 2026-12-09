@@ -41,6 +41,9 @@ function dock_sandbox() {
     # 40 s) and takes the clicks meant for it; only assorted-test.sh, which
     # tests it, sets DOCK_LOADING=1.
     [ -n "${DOCK_LOADING:-}" ] || export GHOSTTY_DOCK_NO_LOADING=1
+    # A relaunch reopens the last run's tabs from layout.json (restore);
+    # only the tests of that set DOCK_RESTORE=1.
+    [ -n "${DOCK_RESTORE:-}" ] || export GHOSTTY_DOCK_NO_RESTORE=1
     trap 'dock_cleanup' EXIT
 }
 

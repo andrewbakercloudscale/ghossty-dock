@@ -241,8 +241,9 @@ sleep 0.3
 xdotool key Escape
 check_ov "Escape closes the Recap" 5 '.recap.open == false'
 
-# The header buttons are there.
-check_dump "the sidebar still works" 5 '.windows[0].rows | length == 3'
+# The header buttons are there. (app.dock-resume sid-gone above opened a
+# tab of its own once restore is merged: the three sessions are still there.)
+check_dump "the sidebar still works" 5 '[.windows[0].rows[].name] | (index("alpha") != null and index("mid") != null and index("zeta") != null)'
 
 kill "$DOCK_PID" 2>/dev/null
 wait "$DOCK_PID" 2>/dev/null

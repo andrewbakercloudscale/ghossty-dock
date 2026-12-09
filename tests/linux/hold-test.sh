@@ -24,6 +24,7 @@ HOLD="$(dirname "$DOCK_BIN")/ghostty-dock-hold"
 [ -x "$HOLD" ] || { echo "no holder at $HOLD: run scripts/linux/dock-build.sh <tree>" >&2; exit 1; }
 
 DOCK_HOLD=1 # this test is the one that runs tabs in holders (lib.sh)
+DOCK_RESTORE=1 # relaunches with layout.json on, as for real: held tabs must not come back twice
 dock_sandbox
 export GHOSTTY_DOCK_DEBUG_SURFACES="$DOCK_TMP/surfaces.tsv"
 export GHOSTTY_DOCK_DEBUG_DUMP="$DOCK_TMP/dump.json"
