@@ -19717,10 +19717,10 @@ index 0000000..aeacc35
 +}
 diff --git a/src/apprt/gtk/class/dock_restore.zig b/src/apprt/gtk/class/dock_restore.zig
 new file mode 100644
-index 0000000..639e9de
+index 0000000..7ba356a
 --- /dev/null
 +++ b/src/apprt/gtk/class/dock_restore.zig
-@@ -0,0 +1,2488 @@
+@@ -0,0 +1,2531 @@
 +//! Ghostty Dock: tabs and sessions come back (the Linux port of DockLayout,
 +//! DockSaveSchedule, DockCleanRestart, DockLogin's old-login check,
 +//! DockStaleLogin, DockStallWatch, DockSurfaceError and restart-dock.sh's
@@ -20459,10 +20459,53 @@ index 0000000..639e9de
 +                var f2 = std.mem.tokenizeScalar(u8, tb[close + 4 .. n], ' ');
 +                if (f2.next()) |pp| if (std.fmt.parseInt(i32, pp, 10) catch null) |ppid| if (ppid == me) continue;
 +            }
++            // Only an app that uses the same state folder is "another" one:
++            // another user's, or one with its own HOME or state folder (a
++            // test sandbox), never restores our sessions.
++            if (!sharesState(pid)) continue;
 +            return true;
 +        }
 +    }
 +    return false;
++}
++
++/// The environment settings that pick the state folder (dock/paths.zig).
++const state_env = [_][]const u8{ "HOME", "GHOSTTY_DOCK_STATE", "XDG_STATE_HOME" };
++
++/// Whether process `pid` would use the same state folder as this app: the
++/// same values for every setting in state_env. A process whose environment
++/// cannot be read (another user's) does not share it.
++fn sharesState(pid: i32) bool {
++    var pb: [64]u8 = undefined;
++    const p = std.fmt.bufPrint(&pb, "/proc/{d}/environ", .{pid}) catch return false;
++    const f = std.fs.openFileAbsolute(p, .{}) catch return false;
++    defer f.close();
++    var eb: [64 * 1024]u8 = undefined;
++    const n = f.readAll(&eb) catch return false;
++    for (state_env) |name| {
++        const mine = std.posix.getenv(name) orelse "";
++        if (!std.mem.eql(u8, envValue(eb[0..n], name) orelse "", mine)) return false;
++    }
++    return true;
++}
++
++/// The value of `name` in a /proc/<pid>/environ block (NUL-separated
++/// NAME=value entries), or null if it is not set.
++fn envValue(block: []const u8, name: []const u8) ?[]const u8 {
++    var it = std.mem.splitScalar(u8, block, 0);
++    while (it.next()) |entry| {
++        if (entry.len > name.len and entry[name.len] == '=' and
++            std.mem.eql(u8, entry[0..name.len], name)) return entry[name.len + 1 ..];
++    }
++    return null;
++}
++
++test "envValue" {
++    const b = "HOME=/home/a\x00XDG_STATE_HOME=\x00GHOSTTY_DOCK_STATE=/s\x00HOMEX=no\x00";
++    try std.testing.expectEqualStrings("/home/a", envValue(b, "HOME").?);
++    try std.testing.expectEqualStrings("", envValue(b, "XDG_STATE_HOME").?);
++    try std.testing.expectEqualStrings("/s", envValue(b, "GHOSTTY_DOCK_STATE").?);
++    try std.testing.expect(envValue(b, "PATH") == null);
 +}
 +
 +fn runRestore() void {
@@ -52319,10 +52362,10 @@ index 0000000..c601e7a
 +{"type":"custom-title","customTitle":"Site header v2","sessionId":"22222222-bbbb"}
 diff --git a/src/apprt/gtk/dock/theme.zig b/src/apprt/gtk/dock/theme.zig
 new file mode 100644
-index 0000000..a5d317a
+index 0000000..1a6e02b
 --- /dev/null
 +++ b/src/apprt/gtk/dock/theme.zig
-@@ -0,0 +1,484 @@
+@@ -0,0 +1,494 @@
 +//! Ghostty Dock's themes (port of DockTheme.swift), the pure half: the 43
 +//! themes in their three groups, reading a Ghostty theme file, the sidebar
 +//! colours a theme gives (Catppuccin Mocha by hand, as the sidebar was
@@ -52577,12 +52620,22 @@ index 0000000..a5d317a
 +        \\.dock-sidebar .dock-list > row:hover {{ background-color: alpha({f}, 0.6); }}
 +        \\.dock-sidebar .dock-counter.active {{ background-color: {f}; }}
 +        \\.dock-hb-red image {{ color: {f}; }}
++        \\.dock-hb-gold image {{ color: {f}; }}
++        \\@define-color rows_row_bg {f};
++        \\@define-color rows_card_bg {f};
++        \\.dock-sidebar .dock-row .dock-row-prompt {{ color: {f}; }}
++        \\.dock-sidebar .rows-undocked-row {{ border-color: {f}; color: {f}; }}
 +        \\
 +    , .{
 +        c.peach,   c.green,  c.blue,    c.mauve, c.teal,
 +        c.base,    c.mantle, c.surface, c.text,  c.grey,
 +        c.mantle,  c.text,   c.surface, c.grey,  c.blue,
 +        c.surface, c.surface, c.red,
++        // A light theme's yellow (its palette 3) reads on its background;
++        // the Mocha gold does not.
++        if (c.dark) RGB.hex(0xf9e2af) else c.peach,
++        c.mantle.mix(c.text, 0.04), c.surface,
++        c.text, c.grey_line, c.grey,
 +    });
 +}
 +

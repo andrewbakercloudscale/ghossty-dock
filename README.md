@@ -284,15 +284,12 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
 
 #### Known limitations
 
-- **Only one Ghostty Dock restores at a time.** At launch the app skips
-  restoring sessions when another copy of the same binary is running, even
-  one with its own `GHOSTTY_DOCK_STATE`. `tests/linux/run-all.sh` runs three
-  tests at once by default, so `restore-test`, `e2e-test` and
-  `overview-test` fail there and pass on their own (`RUN_ALL_JOBS=1`).
-- **The light theme is hard to read.** With Catppuccin Latte the selected
-  row is a dark card with dark text, a waiting row's prompt is white on
-  white, the header bell is almost invisible and the Usage pane stays dark:
-  some sidebar colours still follow the dark Adwaita palette.
+- **The Usage pane does not follow a light theme.** With a light terminal
+  theme (Catppuccin Latte, for one) the sidebar follows it, but the Usage
+  pane stays dark.
+- An intermittent crash was seen once in four runs, right after closing the
+  Overview and opening the Daily Recap. It has not happened again since and
+  has no known cause yet.
 - Small visual faults: the Agents Activity "Needs you" card sits about 7 px
   lower than the other three; the Settings tab labels are cut off
   ("Notificat…", "Viewer …", "Automat…"); the Usage and Viewer settings
