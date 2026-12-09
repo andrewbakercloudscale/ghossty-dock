@@ -161,10 +161,17 @@ check "app.dock-next-waiting goes to the session that needs you" 5 \
 
 # The row menu has Mute / Unmute Notifications (a picture: the menu's
 # place depends on the theme). quiet is muted: Unmute.
-xdotool mousemove 120 330 click 3
+# quiet is the third row; a Debug build's banner (blue, across the top)
+# pushes the rows down (as in cost-test.sh).
+eval "$(xdotool getwindowgeometry --shell "$WID")"
+ROWY=$((Y + 288))
+PIX=$(convert "$DOCK_SHOTS/notify-muted.png" -format '%[pixel:p{800,112}]' info: 2>/dev/null)
+B=$(echo "$PIX" | sed -n 's/^srgb(\([0-9]*\),\([0-9]*\),\([0-9]*\))$/\3 \1/p')
+[ -n "$B" ] && [ "${B% *}" -gt $((${B#* } + 30)) ] && ROWY=$((ROWY + 42))
+xdotool mousemove $((X + 120)) "$ROWY" click 3
 sleep 0.8
 dock_shot notify-row-menu
-xdotool mousemove 120 353 click 1
+xdotool mousemove $((X + 120)) $((ROWY + 23)) click 1
 check "Unmute Notifications clears the row's muted flag" 5 event 'any(.ev == "mute" and .key == "sid-quiet" and (.muted | not))'
 check "and saves it" 5 jq -e '(.["dock.rowMeta"]["sid-quiet"].muted // false) == false' "$XDG_CONFIG_HOME/ghostty-dock/settings.json"
 xdotool key Escape
