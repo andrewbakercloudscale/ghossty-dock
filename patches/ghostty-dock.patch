@@ -8421,10 +8421,10 @@ index 0000000..52a1cd5
 +}
 diff --git a/macos/Sources/Features/Dock/DockPermissions.swift b/macos/Sources/Features/Dock/DockPermissions.swift
 new file mode 100644
-index 0000000..779f85b
+index 0000000..c1da824
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockPermissions.swift
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,362 @@
 +import AppKit
 +import SwiftUI
 +import UserNotifications
@@ -8445,13 +8445,18 @@ index 0000000..779f85b
 +        let title: String
 +        let why: String
 +        var state: State
++        var symbol = "lock.shield"
++        /// Shown beside the title, as on Easy FTP's sheet.
++        var tag: String? = nil
++        /// A folder Full Disk Access already covers: never nags on its own.
++        var covered = false
 +    }
 +
 +    @Published private(set) var items: [Item] = []
 +    /// "Not now" hides the banner for a week; then it asks again if anything is still missing.
 +    @AppStorage("dock.permissionsDismissedAt") var dismissedAt = 0.0
 +    var dismissed: Bool { Date().timeIntervalSince1970 - dismissedAt < 7 * 86_400 }
-+    var missing: [Item] { items.filter { $0.state != .granted } }
++    var missing: [Item] { items.filter { $0.state != .granted && !$0.covered } }
 +    private var timer: Timer?
 +
 +    private init() {
@@ -8464,14 +8469,20 @@ index 0000000..779f85b
 +
 +    func refresh() {
 +        let old = items.first { $0.id == "notifications" }?.state ?? .notAsked
++        let fda = Self.hasFullDiskAccess()
 +        let list = [
 +            Item(id: "fda", title: "Full Disk Access",
 +                 why: "Lets your sessions read your Desktop, Documents, Downloads and other drives without macOS asking folder by folder, at every restart.",
-+                 state: Self.hasFullDiskAccess() ? .granted : .notAsked),
++                 state: fda ? .granted : .notAsked, symbol: "internaldrive", tag: "RECOMMENDED"),
++            folderItem("desktop", "Desktop folder", "Sessions and scripts can read and write files on your Desktop.",
++                       "menubar.dock.rectangle", fda),
++            folderItem("documents", "Documents folder", "Sessions and scripts can work in Documents.", "doc.on.doc", fda),
++            folderItem("downloads", "Downloads folder", "Sessions and scripts can pick up and save files in Downloads.",
++                       "arrow.down.circle", fda),
 +            // Answers asynchronously: keep the last known state until it does.
 +            Item(id: "notifications", title: "Notifications",
 +                 why: "Tells you when a session finishes or is waiting on you, with Allow and Deny on the banner.",
-+                 state: old),
++                 state: old, symbol: "bell.badge"),
 +        ]
 +        if list != items { items = list }
 +        UNUserNotificationCenter.current().getNotificationSettings { settings in
@@ -8488,14 +8499,46 @@ index 0000000..779f85b
 +        }
 +    }
 +
++    /// Desktop, Documents and Downloads: granted with Full Disk Access, else
++    /// read once asked (reading an answered folder never prompts again).
++    private func folderItem(_ id: String, _ title: String, _ why: String, _ symbol: String, _ fda: Bool) -> Item {
++        let state: State
++        if fda { state = .granted }
++        else if UserDefaults.standard.bool(forKey: "dock.perm.asked.\(id)"), let u = Self.folder(id) {
++            state = Self.canList(u) ? .granted : .denied
++        } else { state = .notAsked }
++        return Item(id: id, title: title, why: why, state: state, symbol: symbol, covered: true)
++    }
++
++    private static func folder(_ id: String) -> URL? {
++        let fm = FileManager.default
++        switch id {
++        case "desktop": return fm.urls(for: .desktopDirectory, in: .userDomainMask).first
++        case "documents": return fm.urls(for: .documentDirectory, in: .userDomainMask).first
++        case "downloads": return fm.urls(for: .downloadsDirectory, in: .userDomainMask).first
++        default: return nil
++        }
++    }
++
++    private static func canList(_ u: URL) -> Bool { (try? FileManager.default.contentsOfDirectory(atPath: u.path)) != nil }
++
 +    /// Asks for notifications in place, then opens Full Disk Access, the one
-+    /// macOS only grants in System Settings.
++    /// macOS only grants in System Settings (it covers the folders too).
 +    func requestAll() {
 +        if let n = items.first(where: { $0.id == "notifications" }), n.state != .granted { request(n) }
 +        if !Self.hasFullDiskAccess() { Self.showSettings("Privacy_AllFiles") }
 +    }
 +
 +    func request(_ item: Item) {
++        if let u = Self.folder(item.id) {
++            // The first touch shows the macOS prompt; after a no, only Settings can change it.
++            let key = "dock.perm.asked.\(item.id)"
++            let had = UserDefaults.standard.bool(forKey: key)
++            UserDefaults.standard.set(true, forKey: key)
++            if !Self.canList(u) && (had || item.state == .denied) { Self.showSettings("Privacy_FilesAndFolders") }
++            refresh()
++            return
++        }
 +        switch item.id {
 +        case "notifications" where item.state == .notAsked:
 +            // macOS can answer without showing anything; not granted then
@@ -8602,6 +8645,7 @@ index 0000000..779f85b
 +/// At the top of the sidebar until everything is granted or put off.
 +struct DockPermissionsBanner: View {
 +    @ObservedObject var permissions = DockPermissions.shared
++    @State private var showing = false
 +
 +    var body: some View {
 +        let missing = permissions.missing
@@ -8615,10 +8659,12 @@ index 0000000..779f85b
 +                HStack(spacing: 6) {
 +                    Button("Grant All") { permissions.requestAll() }
 +                        .keyboardShortcut(.defaultAction)
++                    Button("Details…") { showing = true }
 +                    Button("Not now") { permissions.dismissedAt = Date().timeIntervalSince1970 }
 +                }
 +                .controlSize(.small)
 +            }
++            .sheet(isPresented: $showing) { DockPermissionsSheet() }
 +            .foregroundStyle(DockPalette.text)
 +            .padding(8)
 +            .frame(maxWidth: .infinity, alignment: .leading)
@@ -8635,6 +8681,7 @@ index 0000000..779f85b
 +/// Settings: each permission, whether it is granted, and a button to fix it.
 +struct DockPermissionsSection: View {
 +    @ObservedObject var permissions = DockPermissions.shared
++    @State private var showing = false
 +
 +    var body: some View {
 +        Section("Permissions") {
@@ -8650,7 +8697,7 @@ index 0000000..779f85b
 +                    }
 +                    Spacer(minLength: 8)
 +                    if p.state != .granted {
-+                        Button(p.id == "notifications" && p.state == .notAsked ? "Allow" : "Open Settings") {
++                        Button(p.id != "fda" && p.state == .notAsked ? "Allow" : "Open Settings") {
 +                            permissions.request(p)
 +                        }
 +                    }
@@ -8660,10 +8707,84 @@ index 0000000..779f85b
 +                Text("Turn on Ghostty Dock in Full Disk Access, then restart it. Sessions it starts after that are covered.")
 +                    .font(.callout).foregroundStyle(.secondary)
 +                Spacer()
++                Button("Show All…") { permissions.refresh(); showing = true }
 +                if !permissions.missing.isEmpty { Button("Grant All") { permissions.requestAll() } }
 +            }
 +        }
 +        .onAppear { permissions.refresh() }
++        .sheet(isPresented: $showing) { DockPermissionsSheet() }
++    }
++}
++
++/// Every permission on one screen, laid out like Easy FTP's: a card per
++/// permission with its state, and Grant All. macOS shows each prompt; the
++/// app can only ask.
++struct DockPermissionsSheet: View {
++    @Environment(\.dismiss) private var dismiss
++    @ObservedObject var permissions = DockPermissions.shared
++
++    var body: some View {
++        VStack(alignment: .leading, spacing: 0) {
++            HStack(spacing: 10) {
++                Image(systemName: "lock.shield.fill").font(.system(size: 26)).foregroundStyle(Color.accentColor)
++                VStack(alignment: .leading, spacing: 2) {
++                    Text("Permissions").font(.title3.weight(.semibold))
++                    Text("macOS asks for each one; Ghostty Dock never gets more than you allow.")
++                        .font(.callout).foregroundStyle(.secondary)
++                }
++            }
++            .padding(18)
++            Divider()
++            VStack(spacing: 10) {
++                ForEach(permissions.items) { row($0) }
++            }
++            .padding(18)
++            Divider()
++            HStack {
++                Button("Open Privacy Settings") { DockPermissions.showSettings("Privacy") }
++                Spacer()
++                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
++                Button("Grant All") { permissions.requestAll() }
++                    .keyboardShortcut(.defaultAction)
++                    .disabled(permissions.missing.isEmpty)
++            }
++            .padding(14)
++        }
++        .frame(width: 560)
++        .onAppear { permissions.refresh() }
++        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
++            permissions.refresh()
++        }
++    }
++
++    private func row(_ p: DockPermissions.Item) -> some View {
++        HStack(alignment: .center, spacing: 12) {
++            Image(systemName: p.symbol).font(.system(size: 16)).foregroundStyle(Color.accentColor).frame(width: 26)
++            VStack(alignment: .leading, spacing: 2) {
++                HStack(spacing: 6) {
++                    Text(p.title).font(.body.weight(.semibold))
++                    if let tag = p.tag {
++                        Text(tag).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
++                            .padding(.horizontal, 5).padding(.vertical, 1)
++                            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.5)))
++                    }
++                }
++                Text(p.why).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
++            }
++            Spacer(minLength: 8)
++            switch p.state {
++            case .granted:
++                Label("Allowed", systemImage: "checkmark.circle.fill")
++                    .foregroundStyle(.green).font(.callout.weight(.medium))
++            case .denied:
++                Button("Fix in Settings") { permissions.request(p) }.controlSize(.small)
++            case .notAsked:
++                Button(p.id == "fda" ? "Open Settings" : "Allow") { permissions.request(p) }.controlSize(.small)
++            }
++        }
++        .padding(12)
++        .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
++        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.18)))
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockPrompts.swift b/macos/Sources/Features/Dock/DockPrompts.swift
