@@ -28,7 +28,7 @@ SURF="$GHOSTTY_DOCK_DEBUG_SURFACES"
 DUMP="$GHOSTTY_DOCK_DEBUG_DUMP"
 CH="$GHOSTTY_DOCK_DEBUG_CHANGES"
 PIDS=()
-trap 'for p in "${PIDS[@]}"; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; pkill -f "shell-snapshots/snapshot-bash-1.sh" 2>/dev/null; dock_cleanup' EXIT
+trap 'kill -- -"${FAKE_CLAUDE:-0}" 2>/dev/null; for p in "${PIDS[@]}"; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; dock_cleanup' EXIT
 
 function wait_json() {
     local file=$1 secs=$2 expr=$3 i
@@ -98,7 +98,8 @@ done
 
 # A stand-in for claude: its child is a Bash-tool shell left running.
 # (Not ending in a plain command: bash would exec it and lose the cmdline.)
-bash -c "bash -c 'source $HOME/.claude/shell-snapshots/snapshot-bash-1.sh 2>/dev/null; sleep 600; exit 0' & wait" 8>&- &
+# Its own session and no hold on our output: the trap ends the whole group.
+setsid bash -c "bash -c 'source $HOME/.claude/shell-snapshots/snapshot-bash-1.sh 2>/dev/null; sleep 600; exit 0' & wait" </dev/null >/dev/null 2>&1 8>&- &
 FAKE_CLAUDE=$!
 PIDS+=("$FAKE_CLAUDE")
 

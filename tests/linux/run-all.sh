@@ -81,8 +81,20 @@ function main() {
         echo "=== $base"
         start=$SECONDS
         # --kill-after: a test that ignores TERM (or its app) still goes.
-        timeout --kill-after=20 "$LIMIT" bash "$f" </dev/null 2>&1 | tee "$log"
-        rc=${PIPESTATUS[0]}
+        # Each test runs in its own session, and whatever it leaves running
+        # is ended with it: a leftover holding the output pipe used to keep
+        # the run waiting until it exited on its own (10 minutes, once).
+        : >"$log"
+        tail -n +1 -f "$log" &
+        local tailer=$!
+        setsid timeout --kill-after=20 "$LIMIT" bash "$f" </dev/null >>"$log" 2>&1 &
+        local leader=$!
+        wait "$leader"
+        rc=$?
+        kill -- -"$leader" 2>/dev/null
+        sleep 0.3
+        kill "$tailer" 2>/dev/null
+        wait "$tailer" 2>/dev/null
         secs=$((SECONDS - start))
         if [ "$rc" -eq 0 ]; then
             summary+=("ok    $base (${secs}s)")
