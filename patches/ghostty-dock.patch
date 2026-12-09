@@ -17183,10 +17183,10 @@ index 0000000..10e9f43
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsage.swift b/macos/Sources/Features/Dock/DockUsage.swift
 new file mode 100644
-index 0000000..0dd286d
+index 0000000..cf61c4a
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsage.swift
-@@ -0,0 +1,839 @@
+@@ -0,0 +1,846 @@
 +import Foundation
 +
 +/// Ghostty Dock: the figures behind the Usage pane (⌘⇧I), read from Claude
@@ -17839,13 +17839,15 @@ index 0000000..0dd286d
 +        s.inode = inode
 +        let assistant = Data("\"assistant\"".utf8)
 +        let auto = Data("\"auto\"".utf8)
-+        let used = DockUsage.lines(data) { line in
++        // Types spelt out: CI's compiler gave up inferring this closure.
++        let used = DockUsage.lines(data) { (line: Data) -> Void in
 +            if line.range(of: DockUsage.compactKey) != nil, line.range(of: auto) != nil,
 +               let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
 +               let m = d["compactMetadata"] as? [String: Any], m["trigger"] as? String == "auto",
 +               let pre = (m["preTokens"] as? NSNumber)?.intValue, pre > 0,
 +               let date = (d["timestamp"] as? String).flatMap({ DockUsage.date(iso: Substring($0)) }) {
-+                s.autos = (s.autos ?? []) + [[date.timeIntervalSince1970, Double(pre)]]
++                let point: [Double] = [date.timeIntervalSince1970, Double(pre)]
++                s.autos = (s.autos ?? []) + [point]
 +                return
 +            }
 +            guard line.range(of: DockUsage.usageKey) != nil, line.range(of: assistant) != nil,
@@ -17873,15 +17875,19 @@ index 0000000..0dd286d
 +            let gap = s.lastAt.map { t - $0 }
 +            let prev = s.lastContext ?? (turn == 1 ? 0 : nil)
 +            if dollars >= Self.dearFloor {
-+                s.dear = (s.dear ?? []) + [[t, dollars, Double(context), Double(turn), gap ?? -1,
-+                                             Double(prev ?? -1), Double(written), Double(n("output_tokens"))]]
++                let gapOr: Double = gap ?? -1
++                let prevOr = Double(prev ?? -1)
++                let dear: [Double] = [t, dollars, Double(context), Double(turn), gapOr,
++                                      prevOr, Double(written), Double(n("output_tokens"))]
++                s.dear = (s.dear ?? []) + [dear]
 +            }
 +            if let gap, gap > DockUsage.pauseSeconds, let prev, prev > 0, context * 10 >= prev * 6,
 +               let (pin, _) = DockCost.prices[model] {
 +                let again = written - max(0, context - prev)
 +                if again * 10 >= context * 3, again >= 5000 {
 +                    let read = DockCost.cacheRead[model] ?? pin * 0.1
-+                    s.lost = (s.lost ?? []) + [[t, Double(again) * (pin * 1.25 - read) / 1e6]]
++                    let lost: [Double] = [t, Double(again) * (pin * 1.25 - read) / 1e6]
++                    s.lost = (s.lost ?? []) + [lost]
 +                }
 +            }
 +            s.replies = turn
@@ -17901,7 +17907,8 @@ index 0000000..0dd286d
 +    /// the last 30 days.
 +    func compactions(now: Date = Date()) -> [Int] {
 +        let since = now.addingTimeInterval(-Double(Self.days) * 86400).timeIntervalSince1970
-+        return files.values.flatMap { $0.autos ?? [] }.filter { $0.count == 2 && $0[0] >= since }.map { Int($0[1]) }
++        let all: [[Double]] = files.values.flatMap { (f: FileState) -> [[Double]] in f.autos ?? [] }
++        return all.filter { $0.count == 2 && $0[0] >= since }.map { Int($0[1]) }
 +    }
 +
 +    func summary(now: Date = Date()) -> DockSpend {
