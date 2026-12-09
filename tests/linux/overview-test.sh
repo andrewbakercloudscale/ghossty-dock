@@ -182,8 +182,11 @@ export WANT="dock-focus	$S1"
 check_ov "clicking a name asks app.dock-focus" 5 '.actions | index($ENV.WANT) != null'
 check_dump "and its tab is selected" 5 '[.windows[0].rows[] | select(.selected) | .tab] == [1]'
 
-# Escape closes it.
+# Escape closes it. Going to the tab raised the main window; with no window
+# manager under Xvfb the Overview has to be raised by hand.
+xdotool windowraise "$OWID" 2>/dev/null
 xdotool windowactivate --sync "$OWID" 2>/dev/null || xdotool windowfocus "$OWID"
+xdotool mousemove --window "$OWID" 5 5 click 1
 sleep 0.3
 xdotool key Escape
 check_ov "Escape closes the Overview" 5 '.overview.open == false'
@@ -205,7 +208,9 @@ dock_shot overview-recap
 
 RWID=$(xdotool search --name '^Daily Recap$' 2>/dev/null | head -1)
 [ -n "$RWID" ] && ok "the Recap is a window of its own" || fail "the Recap is a window of its own"
-function click_recap() { click_at "$RWID" "$1"; }
+# Going to a tab raises the main window; with no window manager under Xvfb the
+# Recap has to be raised again before clicking it.
+function click_recap() { xdotool windowraise "$RWID" 2>/dev/null; sleep 0.2; click_at "$RWID" "$1"; }
 click_recap '.recap.projects[0].sessions[] | select(.id == "sid-gone") | .at'
 check_ov "a closed session reopens through app.dock-resume" 5 '.actions | index("dock-resume\tsid-gone") != null'
 click_recap '.recap.projects[0].sessions[] | select(.id == "sid-alpha") | .at'
@@ -229,7 +234,9 @@ dock_shot overview-recap-yesterday
 click_recap '.recap.next_at'
 check_ov "› comes back to today" 10 '.recap.today == true and .recap.shown == "day"'
 
+xdotool windowraise "$RWID" 2>/dev/null
 xdotool windowactivate --sync "$RWID" 2>/dev/null || xdotool windowfocus "$RWID"
+xdotool mousemove --window "$RWID" 5 5 click 1
 sleep 0.3
 xdotool key Escape
 check_ov "Escape closes the Recap" 5 '.recap.open == false'
