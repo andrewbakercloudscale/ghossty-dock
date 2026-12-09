@@ -182,6 +182,19 @@ reports each session's status.
 - Under "Sessions", a counter per state (needs you, running, finished, idle,
   shell, and undocked when there are any) shows how many tabs are in it.
 - Click a row to switch to it; ✕ closes it; the terminal button in the header (⌘T) opens a new tab.
+- **New Claude session** (the green **+** in the header): the folders Claude
+  was used in lately, newest first (from `~/.claude.json`), with a filter box
+  (type, then Return starts the first). **Choose Folder…** starts one anywhere;
+  **Clone Repo…** takes a git URL (https, ssh or `git@`; the clipboard's, if it
+  is one), clones it into a new folder of its own named after the repo
+  (`repo-2` if that is taken) and starts Claude there, the clone showing in
+  the new tab. Sessions start with the same flags as any other (permissions,
+  Remote Control, caffeinate).
+- **New rows glow** green with a "New" tag for 8 seconds where they appear
+  (not the ones coming back at launch). Nothing moves.
+- **Remote Control on a row**: a small antenna beside the name when it is
+  on; orange and slashed when it dropped, and pointing at it says why and
+  whether it will be typed back in by itself.
 - Each row shows its status, how long it has been in it, and **context size**
   (e.g. `168k ctx`: the tokens its last reply read, so you can see which
   sessions are near compaction).
@@ -821,6 +834,10 @@ The Usage pane (see [Sidebar](#sidebar)) is built in and does what the
 did, inside Ghostty Dock: cost, $/hour, context by part, cost per turn,
 today, the long term and the plan. The Cost Sidebar is still the one to use
 in other terminals.
+
+On This Mac, the **Claude sessions** card lists every open session with what
+it has spent, the tokens its context holds now and its Claude process's
+memory (RSS), with the totals at the top.
 
 ## Pairs well with: Claude Burst
 
