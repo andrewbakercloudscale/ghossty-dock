@@ -154,14 +154,20 @@ i = rest.index(b"\0")
 while rest[i] == 0:
     i += 1
 args = [a.decode("utf-8", "replace") for a in rest[i:].split(b"\0")[:argc]][1:]
-out, skip = [], False
-for a in args:
-    if skip:
-        skip = False
-    elif a in ("--resume", "--session-id", "-r"):
-        skip = True
-    elif a not in ("--continue", "-c"):
+# Also without the Remote Control debug flags rcdebug adds: they are added
+# afresh at each resume, so carried over they piled up, four deep.
+out, n = [], 0
+while n < len(args):
+    a = args[n]
+    if a in ("--resume", "--session-id", "-r"):
+        n += 2
+    elif a == "--debug-file" and n + 1 < len(args) and "/ghostty-dock/rc-debug/" in args[n + 1]:
+        n += 2
+    elif a in ("--continue", "-c") or a.startswith("--debug=bridge"):
+        n += 1
+    else:
         out.append(a)
+        n += 1
 print(shlex.join(out))
 PY
 }
@@ -214,7 +220,7 @@ function session_of() {
         flags=$(sed -E 's/^[^ ]*claude ?//; s/--continue ?//' <<<"$args")
     else
         sid=$(sed -E 's/.*--(session-id|resume) ([^ ]+).*/\2/' <<<"$args")
-        flags=$(sed -E 's/^[^ ]*claude ?//; s/--(session-id|resume) [^ ]+ ?//' <<<"$args")
+        flags=$(sed -E 's/^[^ ]*claude ?//; s/--(session-id|resume) [^ ]+ ?//; s/ ?--debug=bridge[^ ]*//g; s/ ?--debug-file [^ ]*\/ghostty-dock\/rc-debug\/[^ ]*//g' <<<"$args")
     fi
     local quoted
     quoted=$(claude_flags "$cpid") && flags="$quoted"
