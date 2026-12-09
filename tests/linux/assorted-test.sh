@@ -27,7 +27,7 @@ for cmd in jq xdotool import journalctl; do
 done
 [ -x "$DOCK_BIN" ] || { echo "no app at $DOCK_BIN: run scripts/linux/dock-build.sh <tree>" >&2; exit 1; }
 
-dock_sandbox
+DOCK_LOADING=1 dock_sandbox
 START=$(date +%s)
 export GHOSTTY_DOCK_DEBUG_SURFACES="$DOCK_TMP/surfaces.tsv"
 export GHOSTTY_DOCK_DEBUG_DUMP="$DOCK_TMP/dump.json"

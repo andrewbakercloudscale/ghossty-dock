@@ -37,6 +37,10 @@ function dock_sandbox() {
     # a test that kills and relaunches the app would get its old tabs back.
     # Only a test of that sets DOCK_HOLD=1; the others run without a holder.
     [ -n "${DOCK_HOLD:-}" ] || export GHOSTTY_DOCK_HOLD_BIN="$DOCK_TMP/no-holder"
+    # Loading… covers each window at startup until the sessions settle (up to
+    # 40 s) and takes the clicks meant for it; only assorted-test.sh, which
+    # tests it, sets DOCK_LOADING=1.
+    [ -n "${DOCK_LOADING:-}" ] || export GHOSTTY_DOCK_NO_LOADING=1
     trap 'dock_cleanup' EXIT
 }
 
