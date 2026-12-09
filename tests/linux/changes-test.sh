@@ -28,7 +28,7 @@ SURF="$GHOSTTY_DOCK_DEBUG_SURFACES"
 DUMP="$GHOSTTY_DOCK_DEBUG_DUMP"
 CH="$GHOSTTY_DOCK_DEBUG_CHANGES"
 PIDS=()
-trap 'for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; dock_cleanup' EXIT
+trap 'for p in "${PIDS[@]}"; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; pkill -f "shell-snapshots/snapshot-bash-1.sh" 2>/dev/null; dock_cleanup' EXIT
 
 function wait_json() {
     local file=$1 secs=$2 expr=$3 i
@@ -56,6 +56,9 @@ function cmd() {
     for ((i = 0; i < 25; i++)); do [ -e "$GHOSTTY_DOCK_DEBUG_CHANGES_CMD" ] || break; sleep 0.2; done
     printf '%s\n' "$@" >"$GHOSTTY_DOCK_DEBUG_CHANGES_CMD.tmp" && mv "$GHOSTTY_DOCK_DEBUG_CHANGES_CMD.tmp" "$GHOSTTY_DOCK_DEBUG_CHANGES_CMD"
 }
+
+# Keyboard focus to a window (no window manager here: --sync could wait forever).
+function focus() { timeout 5 xdotool windowfocus --sync "$1" 2>/dev/null || xdotool windowfocus "$1" 2>/dev/null; sleep 0.3; }
 
 function iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%S.000Z; }
 
@@ -94,26 +97,29 @@ for n in 1 2 3; do
 done
 
 # A stand-in for claude: its child is a Bash-tool shell left running.
-bash -c "bash -c 'source $HOME/.claude/shell-snapshots/snapshot-bash-1.sh 2>/dev/null; sleep 600' & wait" &
+# (Not ending in a plain command: bash would exec it and lose the cmdline.)
+bash -c "bash -c 'source $HOME/.claude/shell-snapshots/snapshot-bash-1.sh 2>/dev/null; sleep 600; exit 0' & wait" 8>&- &
 FAKE_CLAUDE=$!
 PIDS+=("$FAKE_CLAUDE")
 
-function session() { # status
+function session() { # status [claude pid]
     local now
     now=$(date +%s)
-    jq -nc --arg k "srf-$S0" --arg st "$1" --arg cwd "$REPO" --argjson now "$now" --argjson created "$START" --argjson pid "$FAKE_CLAUDE" \
+    jq -nc --arg k "srf-$S0" --arg st "$1" --arg cwd "$REPO" --argjson now "$now" --argjson created "$START" --argjson pid "${2:-null}" \
         '{key:$k,status:$st,since:$now,updated:$now,created:$created,session_id:"sid-proj",project:$cwd,cwd:$cwd,
           name:"proj",claude_pid:$pid,event:"Stop"}' >"$GHOSTTY_DOCK_STATE/sessions/srf-$S0.json.tmp" &&
         mv "$GHOSTTY_DOCK_STATE/sessions/srf-$S0.json.tmp" "$GHOSTTY_DOCK_STATE/sessions/srf-$S0.json"
 }
 
+# The terminals start here, never in a real repository.
+cd "$DOCK_TMP" || exit 1
 dock_launch "$DOCK_BIN"
 WID=$(dock_wait_window 30) || { fail "the window opens"; cat "$DOCK_TMP/app.log"; finish; exit 1; }
 ok "the window opens"
 for _ in $(seq 50); do [ -s "$SURF" ] && break; sleep 0.2; done
 S0=$(awk -F'\t' '$1 == 0 && $2 == 0 { print $3; exit }' "$SURF")
 [ -n "$S0" ] && ok "the first terminal has an id" || fail "the first terminal has an id"
-session idle
+session idle "$FAKE_CLAUDE"
 wait_json "$DUMP" 10 '.windows[0].rows[0].status == "idle"' && ok "the session is idle" || fail "the session is idle"
 
 # --- Images ---------------------------------------------------------------
@@ -136,8 +142,8 @@ cmd "img-more"
 check "More opens the grid" 5 '.images.strips[0].grid'
 sleep 1
 dock_shot changes-images-more
-xdotool key Escape
-sleep 0.5
+cmd "img-less"
+check "and it closes" 5 '.images.strips[0].grid == false'
 cmd "img-open 0"
 check "clicking a tile opens it" 5 '.images.viewer and (.images.viewer_file | test("^sid-proj-1111111.-0[.]png$"))'
 sleep 1
@@ -150,7 +156,7 @@ cmd "img-toggle"
 check "and unfolds it" 5 '.images.strips[0].open == true'
 
 # --- The shell badge --------------------------------------------------------
-xdotool windowactivate --sync "$WID" 2>/dev/null || xdotool windowfocus "$WID"
+focus "$WID"
 check "a script still running shows the badge" 10 \
     '.badges | length == 1 and .[0].label == "A script is still running"'
 sleep 1
@@ -159,8 +165,9 @@ xdotool type --delay 15 "clear; echo 'x 2 shells still running'"
 xdotool key Return
 check "Claude Code's own count wins: 2 shells still running" 10 '[.badges[].label] == ["2 shells still running"]'
 dock_shot changes-badge-shells
-session running
+session running "$FAKE_CLAUDE"
 check "a running session has no badge" 10 '.badges | length == 0'
+# The fake claude goes; a file with a dead claude_pid would be pruned.
 session idle
 kill "$FAKE_CLAUDE" 2>/dev/null
 xdotool type --delay 15 "clear"
@@ -174,10 +181,11 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gtk, Gdk, GLib
 Gtk.init()
 cb = Gdk.Display.get_default().get_clipboard()
+# As a screenshot tool offers it: image/png only, or text only.
 if sys.argv[1] == "image":
-    cb.set_texture(Gdk.Texture.new_from_filename(sys.argv[2]))
+    cb.set_content(Gdk.ContentProvider.new_for_bytes("image/png", GLib.Bytes.new(open(sys.argv[2], "rb").read())))
 else:
-    cb.set(sys.argv[2])
+    cb.set_content(Gdk.ContentProvider.new_for_bytes("text/plain;charset=utf-8", GLib.Bytes.new(sys.argv[2].encode())))
 GLib.MainLoop().run()
 EOF
 GDK_BACKEND=x11 python3 "$DOCK_TMP/clip.py" image "$DOCK_TMP/img1.png" >"$DOCK_TMP/clip.log" 2>&1 &
@@ -186,7 +194,7 @@ PIDS+=("$CLIP")
 check "an image on the clipboard comes first in the strip" 10 '.images.clip == true'
 sleep 1
 dock_shot changes-clipboard
-xdotool windowactivate --sync "$WID" 2>/dev/null || xdotool windowfocus "$WID"
+focus "$WID"
 xdotool type --delay 15 "stty raw -echo; head -c 1 | od -An -tx1 > $DOCK_TMP/key; stty sane"
 xdotool key Return
 sleep 1
@@ -215,6 +223,15 @@ kill "$CLIP" 2>/dev/null
 
 # --- View Changes -------------------------------------------------------------
 cmd "view $S0"
+# Never commit or discard anywhere but the test's own repository.
+export REPO
+if ! wait_json "$CH" 10 '.diff.folder == $ENV.REPO'; then
+    fail "View Changes is on the test repository (got $(jq -r .diff.folder "$CH"))"
+    cmd close
+    kill "$DOCK_PID" 2>/dev/null
+    finish
+    exit 1
+fi
 check "View Changes opens, since the session started" 10 \
     '.diff | .open and .scope == "session" and .scopes_shown and (.loading | not) and .branch == "main"'
 check "it lists the commits since (another session's too)" 5 '.diff.commits == ["Another session'"'"'s commit"]'
@@ -222,21 +239,21 @@ check "and every file changed since, committed ones marked" 5 \
     '[.diff.files[] | {(.path): [.code, .uncommitted]}] | add == {"mod1.txt":["M",true],"mod2.txt":["M",true],"new.txt":["N",true],"other.txt":["A",false],"staged.txt":["M",true]}'
 check "the summary counts them" 5 '.diff.summary == "main · 5 changed · 1 commit · 4 uncommitted"'
 check "the first file's diff is shown" 5 '.diff.diff_path == "mod1.txt" and (.diff.diff_head | contains("+more"))'
-DWID=$(xdotool search --name "Changes in proj" 2>/dev/null | head -1)
+DWID=$(xdotool search --onlyvisible --name "Changes in proj" 2>/dev/null | head -1)
 sleep 1
 dock_shot changes-diff
 cmd "select new.txt"
 check "a new file's diff is all added" 5 '.diff.diff_path == "new.txt" and (.diff.diff_head | contains("+new"))'
 cmd "scope uncommitted"
 check "Uncommitted lists only what is open" 10 \
-    '.diff.scope == "uncommitted" and ([.diff.files[].path] == ["mod1.txt","mod2.txt","new.txt","staged.txt"]) and .diff.commits == [] and .diff.summary == "main · 4 changed"'
+    '.diff.scope == "uncommitted" and ([.diff.files[].path] | sort == ["mod1.txt","mod2.txt","new.txt","staged.txt"]) and .diff.commits == [] and .diff.summary == "main · 4 changed"'
 cmd "scope session"
 check "back to Since It Started" 10 '.diff.scope == "session" and (.diff.files | length == 5)'
 
 cmd "untick staged.txt" "untick mod2.txt" "message Keep mod1 and new"
 check "the button counts the ticked files" 5 '.diff.commit_label == "Commit 2 Files"'
 if [ -n "$DWID" ]; then
-    xdotool windowactivate --sync "$DWID" 2>/dev/null || xdotool windowfocus "$DWID"
+    focus "$DWID"
     sleep 0.5
     xdotool key ctrl+Return
 else
@@ -254,6 +271,7 @@ check "the message box is cleared" 5 '.diff.message == "" and .diff.commit_label
 cmd "discard mod2.txt"
 sleep 1.5
 dock_shot changes-discard-ask
+focus "$DWID"
 xdotool key Escape
 sleep 0.5
 [ "$(cat "$REPO/mod2.txt")" = "$(printf 'c\nmore')" ] && ok "Cancel keeps the changes" || fail "Cancel keeps the changes"
