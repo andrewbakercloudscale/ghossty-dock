@@ -13841,7 +13841,7 @@ index 0000000..1fb8226
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..11b2d47
+index 0000000..63cac9b
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
 @@ -0,0 +1,1851 @@
@@ -14208,13 +14208,13 @@ index 0000000..11b2d47
 +    /// Type part of a session's name or folder: the rows narrow to it.
 +    /// Return goes to the first, Esc clears.
 +    private var search: some View {
-+        HStack(spacing: 3) {
++        HStack(spacing: 6) {
 +            Image(systemName: "magnifyingglass")
-+                .font(.system(size: 10, weight: .semibold))
++                .font(.system(size: 13, weight: .semibold))
 +                .foregroundStyle(searching || !model.query.isEmpty ? DockPalette.blue : DockPalette.grey)
 +            TextField("Find", text: $model.query)
 +                .textFieldStyle(.plain)
-+                .font(.system(size: 11))
++                .font(.system(size: 14))
 +                .focused($searching)
 +                .onSubmit {
 +                    if let row = model.visibleRows.first {
@@ -14228,15 +14228,15 @@ index 0000000..11b2d47
 +                }
 +            if !model.query.isEmpty {
 +                Button { model.query = "" } label: {
-+                    Image(systemName: "xmark.circle.fill").font(.system(size: 10))
++                    Image(systemName: "xmark.circle.fill").font(.system(size: 13))
 +                        .foregroundStyle(DockPalette.grey)
 +                }
 +                .buttonStyle(.plain)
 +                .help("Clear the search")
 +            }
 +        }
-+        .padding(.horizontal, 6)
-+        .padding(.vertical, 4)
++        .padding(.horizontal, 10)
++        .padding(.vertical, 7)
 +        .background(Capsule().fill(DockPalette.base))
 +        .overlay(Capsule().strokeBorder(searching ? DockPalette.blue : DockPalette.grey.opacity(0.35),
 +                                        lineWidth: searching ? 1.5 : 1))
