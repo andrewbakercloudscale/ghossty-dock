@@ -13,6 +13,10 @@
 // making as type "other", "page" only a moment later, and Puppeteer keeps
 // the type a target first had, so it never saw a page opened after it
 // connected, new_page's own included. The relay announces those as pages.
+//
+// On Linux there is no Chromium inside the app (WebKitGTK speaks no
+// DevTools protocol): prepareLinux() starts a real Chromium on the same port
+// instead. See docs/linux-viewer.md.
 
 const { spawn, execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
@@ -58,9 +62,65 @@ function hasPage() {
   }
 }
 
+// Linux: the browser beside a tab is WebKitGTK, which has no DevTools
+// protocol, so the tools drive a real Chromium (or Chrome, Brave, Edge) of
+// their own instead, started here on the same port with a profile of its own
+// (GHOSTTY_DOCK_CHROMIUM names the binary). Its window is separate from the
+// app; the WebKit browser beside the tab stays yours to look at pages.
+function chromiumUp() {
+  try {
+    execFileSync('curl', ['-fs', '--max-time', '1', `http://${BROWSER}/json/version`], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function findChromium() {
+  const names = [process.env.GHOSTTY_DOCK_CHROMIUM, 'chromium', 'chromium-browser', 'google-chrome',
+    'google-chrome-stable', 'brave-browser', 'microsoft-edge'].filter(Boolean);
+  for (const name of names) {
+    try {
+      const found = execFileSync('sh', ['-c', 'command -v -- "$1"', 'sh', name]).toString().trim();
+      if (found) return found;
+    } catch {}
+  }
+  return null;
+}
+
+function prepareLinux() {
+  if (chromiumUp()) return;
+  const bin = findChromium();
+  if (!bin) {
+    process.stderr.write('ghostty-dock-browser-mcp: no Chromium or Chrome found for the browser tools ' +
+      '(install chromium, or set GHOSTTY_DOCK_CHROMIUM)\n');
+    return;
+  }
+  const fs = require('node:fs');
+  // A snap's Chromium may not write to hidden folders of $HOME.
+  let real = bin;
+  try { real = fs.realpathSync(bin); } catch {}
+  const state = process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local/state');
+  const profile = real.includes('/snap/') || bin.startsWith('/snap/')
+    ? path.join(os.homedir(), 'snap/chromium/common/ghostty-dock-browser')
+    : path.join(state, 'ghostty-dock/chromium');
+  try {
+    fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
+    fs.chmodSync(profile, 0o700);
+  } catch {}
+  const [host, port] = BROWSER.split(':');
+  const child = spawn(bin, [`--remote-debugging-port=${port}`, `--remote-debugging-address=${host}`,
+    `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', 'about:blank'],
+  { detached: true, stdio: 'ignore' });
+  child.on('error', e => process.stderr.write(`could not start ${bin}: ${e.message}\n`));
+  child.unref();
+  for (let i = 0; i < 75 && !chromiumUp(); i++) execFileSync('sleep', ['0.2']);
+}
+
 // Errors go to stderr, Claude Code's log for the server; the tool call then
 // fails with chrome-devtools-mcp's own message, which Claude sees.
 function prepare() {
+  if (process.platform === 'linux') return prepareLinux();
   try {
     execFileSync(DOCK, ['browser'], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 20000 });
   } catch (e) {

@@ -87,6 +87,13 @@ function main() {
         cc -O2 -Wall -Werror -Wno-format-truncation -Wno-unused-result \
             -o "$tree/zig-out/bin/ghostty-dock-hold" "$ROOT/hold/ghostty-dock-hold.c" || rc=$?
     fi
+    # The file viewer's page (Resources/viewer), where the app looks for it:
+    # share/ghostty-dock/viewer beside bin/ (class/dock_viewer.zig).
+    if [ $rc -eq 0 ] && [ -d "$ROOT/Resources/viewer" ] && [ -d "$tree/zig-out/bin" ]; then
+        mkdir -p "$tree/zig-out/share/ghostty-dock" &&
+            rm -rf "$tree/zig-out/share/ghostty-dock/viewer" &&
+            cp -R "$ROOT/Resources/viewer" "$tree/zig-out/share/ghostty-dock/viewer" || rc=$?
+    fi
     if [ $rc -eq 0 ]; then echo "== build ok in $((SECONDS - start))s"; else echo "== build FAILED ($rc) after $((SECONDS - start))s" >&2; fi
     exit $rc
 }

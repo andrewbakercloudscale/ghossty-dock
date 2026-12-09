@@ -9,6 +9,11 @@
 # Google refuses sign-in from an embedded browser. Every page goes to the
 # system browser when Settings has "Open links from sessions in the browser
 # beside the tab" off, or with GHOSTTY_DOCK_BROWSE=external.
+#
+# On Linux the page goes to the app's app.dock-browse action over D-Bus
+# ("<surface>\t<url>", so it opens beside this terminal's tab), else through
+# `ghostty-dock url`, else xdg-open (without this $BROWSER, so it never comes
+# back here).
 
 GHOSTTY_DOCK="${GHOSTTY_DOCK_BIN:-$HOME/.local/bin}/ghostty-dock"
 
@@ -17,7 +22,63 @@ function usage() {
     exit 1
 }
 
+# A GVariant string literal of $1.
+function gvariant_string() {
+    local s=$1
+    s=${s//\\/\\\\}
+    s=${s//\'/\\\'}
+    s=${s//$'\t'/\\t}
+    s=${s//$'\n'/\\n}
+    printf "'%s'" "$s"
+}
+
+# Activates app.<action> with a string parameter on the running app (release
+# or debug id; GHOSTTY_DOCK_APP_ID first). Only an app already on the bus:
+# never starts one.
+function activate_action() {
+    local action=$1 param=$2 id path
+    command -v gdbus >/dev/null 2>&1 || return 1
+    for id in ${GHOSTTY_DOCK_APP_ID:-} consulting.cloudscale.ghosttydock consulting.cloudscale.ghosttydock-debug; do
+        gdbus call --session --timeout 2 --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+            --method org.freedesktop.DBus.NameHasOwner "$id" 2>/dev/null | grep -q true || continue
+        path="/${id//./\/}"
+        path=${path//-/_}
+        gdbus call --session --timeout 5 --dest "$id" --object-path "$path" \
+            --method org.freedesktop.Application.ActivateAction "$action" "[<$(gvariant_string "$param")>]" '{}' \
+            >/dev/null 2>&1 && return 0
+    done
+    return 1
+}
+
+function linux_external() {
+    env -u BROWSER xdg-open "$1" >/dev/null 2>&1
+}
+
+function linux_main() {
+    local status=0 mode=${GHOSTTY_DOCK_BROWSE:-} url settings
+    settings="${XDG_CONFIG_HOME:-$HOME/.config}/ghostty-dock/settings.json"
+    if [ -z "$mode" ] && [ -r "$settings" ] && command -v jq >/dev/null 2>&1 &&
+        [ "$(jq -r '.openLinksBeside == false' "$settings" 2>/dev/null)" = true ]; then
+        mode=external
+    fi
+    for url in "$@"; do
+        case $url in
+        *://*/oauth/* | *://*/oauth2/* | *://*/login/device*) ;;
+        http://* | https://*)
+            [ "$mode" = external ] && { linux_external "$url" || status=1; continue; }
+            activate_action dock-browse "${GHOSTTY_DOCK_SURFACE:-}"$'\t'"$url" && continue
+            [ -x "$GHOSTTY_DOCK" ] && "$GHOSTTY_DOCK" url "$url" >/dev/null 2>&1 && continue ;;
+        esac
+        linux_external "$url" || status=1
+    done
+    return $status
+}
+
 [ $# -gt 0 ] || usage
+if [ "$(uname)" != Darwin ]; then
+    linux_main "$@"
+    exit $?
+fi
 status=0
 mode=${GHOSTTY_DOCK_BROWSE:-}
 if [ -z "$mode" ] && [ "$(defaults read consulting.cloudscale.ghosttydock openLinksBeside 2>/dev/null)" = 0 ]; then
