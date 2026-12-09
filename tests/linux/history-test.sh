@@ -184,8 +184,10 @@ xdotool mousemove $((WX + 60)) $((WY + WH - 280 - 34 - 14)) click 1
 check_hist "clicking the bar again folds it" 5 '.open == false'
 sleep 0.6
 
-# Find: the magnifier in the header (left of the +), then Ctrl+P.
-xdotool mousemove $((WX + 264)) $((WY + 155)) click 1
+# Find: the magnifier in the header (left of the ⚙ and the +), then Ctrl+P.
+# Ghostty's tab bar is hidden while the sidebar shows (Settings), so the
+# header sits right under the debug banner.
+xdotool mousemove $((WX + 232)) $((WY + 116)) click 1
 check_hist "the magnifier opens Find" 5 '.find.open == true'
 xdotool key Escape
 check_hist "Esc closes it" 5 '.find.open == false'

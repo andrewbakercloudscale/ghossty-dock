@@ -32,7 +32,7 @@ GTK classes (`class/`):
 | `dock_row.zig` + `ui/1.5/dock-row.blp` | The row widget: status icon and colour, name, status text, waiting prompt, and the slots registry parts go in. Right-click opens the row menu. |
 | `dock_registry.zig` | The extension registry (below). |
 | `dock_extensions.zig` | The one registration file: one line per feature package. |
-| `dock_settings.zig` | The Settings window (`Adw.PreferencesWindow`, one page per registered settings page: Sidebar 10, Theme 20, Notifications 30, Shortcuts 40, App 50, About 90), the ⚙ header button, `app.dock-settings "<page>"`, `app.dock-setting "<name>\t<value>"` (sets a setting through its widget), `app.dock-jump` (the GNOME ⌃⌥J), Ctrl+, (Ghostty's `open_config`, redirected in `application.zig`), hiding Ghostty's tab bar while the sidebar shows (`window.zig` asks `hidesTabBar`). |
+| `dock_settings.zig` | The Settings window (`Adw.PreferencesWindow`, one page per registered settings page: Sidebar 10, Theme 20, Notifications 30, Bell 35 (`notify.page`), Shortcuts 40, Usage 45 (`usage.page`), App 50, Automation 60 (`assorted.automation`), Viewer & Browser 60 (`viewer.page`), About 90; a setting lives on one page only, so cost, personal and compact register no page of their own: their switches are on Sidebar and Notifications, as on the Mac), the ⚙ header button, `app.dock-settings "<page>"`, `app.dock-setting "<name>\t<value>"` (sets a setting through its widget), `app.dock-jump` (the GNOME ⌃⌥J), Ctrl+, (Ghostty's `open_config`, redirected in `application.zig`), hiding Ghostty's tab bar while the sidebar shows (`window.zig` asks `hidesTabBar`). |
 | `dock_theme.zig` | Settings → Theme; `apply` writes `<state>/theme.conf` and reloads the config; `loadConfig` (used by `application.zig` in place of `Config.load`) reads `theme.conf` last; the sidebar's theme stylesheet. |
 | `dock_about.zig` | Settings → About, the version from `<prefix>/share/ghostty-dock/version.env` (`scripts/linux/stamp-version.sh`, run by `dock-build.sh`), the update check (`update.sh --check` 5 s after launch, then daily), the update banner (a footer section moved to the top of the sidebar). |
 | `dock_core.zig` | The core's own registrations: row ✕, header +, Mark as Read / Unread, Close Tab, `win.dock-next-waiting` (Ctrl+Alt+J). Read it as the worked example. |
@@ -269,8 +269,9 @@ for each action the API activates. Test: `tests/linux/api-test.sh`.
 DockWorkspace.swift. Each row's status line ends with `168k ctx · $3.02`
 (the $ only with `dock.showCost`; subagents included), and a line under the
 row shows branch, PR and ports (`feat ↑1 ●1 · #42 · :38123`). The row menu
-gets "Open Pull Request #N" and "Open localhost:PORT"; Settings gets a
-"Spend" page (`cost.page`). Alerts (warning, cap, today) go through
+gets "Open Pull Request #N" and "Open localhost:PORT"; its settings (show
+cost, git line, Spend) are on Settings → Sidebar and → Notifications
+(`dock_settings.zig`). Alerts (warning, cap, today) go through
 `app.dock-notify`; the cap presses Escape in the running session's surface.
 
 A 1 s registry tick starts a pass every 15 s (or at once when a session
@@ -352,7 +353,7 @@ you, then finished), `app.dock-jump-hotkey` (the same, only if
 `dock.jumpHotKey`: what the GNOME shortcut should run, e.g.
 `gapplication action consulting.cloudscale.ghosttydock dock-jump-hotkey`),
 `app.dock-bell` (open the 🔔 list), `app.dock-raise`. Settings page id
-`notify.page`. Mute Notifications (row menu ids `notify.mute` /
+`notify.page` (Bell; the alert switches are on Settings → Notifications). Mute Notifications (row menu ids `notify.mute` /
 `notify.unmute`, `dock.rowMeta.<key>.muted`) belongs to notify, not meta.
 Once cost is merged, a finished notification, its 🔔 line and the raise
 heads-up add " · $1.23 so far" (`dock_cost.dollarsOf`, as on the Mac).
