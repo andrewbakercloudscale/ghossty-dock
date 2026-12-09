@@ -38,7 +38,8 @@ in `Resources/viewer`, installed to `share/ghostty-dock/viewer`):
 back, forward, reload, an address bar (`localhost:3000` is http), × to close
 it and its tabs; Ctrl+Shift+B hides and shows it, keeping its pages. Links a
 page opens in a new window open as a tab after it; `mailto:` and the like go
-to their app. Right-click → Inspect Element opens WebKit's inspector.
+to their app only from a click of yours and after an "Open in another app?"
+dialog (a page's script alone never starts another app). Right-click → Inspect Element opens WebKit's inspector.
 
 Ctrl-clicking a web link follows Settings → Viewer & Browser (`linkClick`):
 ask with a menu, the browser beside the tab, or your usual browser.
