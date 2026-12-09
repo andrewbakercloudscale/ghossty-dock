@@ -4977,10 +4977,10 @@ index 0000000..bd72c22
 +}
 diff --git a/macos/Sources/Features/Dock/DockDazzle.swift b/macos/Sources/Features/Dock/DockDazzle.swift
 new file mode 100644
-index 0000000..5134ae4
+index 0000000..6cffe79
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockDazzle.swift
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,254 @@
 +import SwiftUI
 +
 +/// Dazzle, the bling appearance: an Electric theme, and neon on top. The
@@ -5042,6 +5042,196 @@ index 0000000..5134ae4
 +            content.overlay(DockDazzleRing(cornerRadius: cornerRadius, lineWidth: lineWidth, moving: moving))
 +        } else {
 +            content
++        }
++    }
++}
++
++// MARK: - Moments
++
++/// Dazzle's celebrations: something important happened to a row, and with
++/// Dazzle on it gets a show. Drawn over the row only, never moving it.
++@MainActor
++final class DockDazzleMoments: ObservableObject {
++    static let shared = DockDazzleMoments()
++
++    enum Kind: Equatable {
++        /// A turn finished: confetti and a "Done!" pop.
++        case finished
++        /// It needs you: a ripple of neon and a waving hand.
++        case waiting
++        /// A new session: a shower of sparkles.
++        case born
++        /// The last running session stopped: fireworks over the sidebar.
++        case allDone
++    }
++
++    struct Moment: Equatable {
++        var kind: Kind
++        var at: Date
++        var seed: UInt64
++    }
++
++    /// By row key; "" is the whole sidebar.
++    @Published private(set) var moments: [String: Moment] = [:]
++
++    func fire(_ kind: Kind, key: String = "") {
++        guard DockDazzle.on else { return }
++        let m = Moment(kind: kind, at: Date(), seed: UInt64.random(in: 1...UInt64.max))
++        moments[key] = m
++        DispatchQueue.main.asyncAfter(deadline: .now() + DockDazzleBurst.length(kind) + 0.2) { [weak self] in
++            if self?.moments[key] == m { self?.moments[key] = nil }
++        }
++    }
++}
++
++/// One moment, played once.
++struct DockDazzleBurst: View {
++    var moment: DockDazzleMoments.Moment
++    @Environment(\.accessibilityReduceMotion) private var reduceMotion
++
++    static func length(_ k: DockDazzleMoments.Kind) -> Double {
++        switch k {
++        case .finished: return 1.8
++        case .waiting: return 2.2
++        case .born: return 1.4
++        case .allDone: return 3.0
++        }
++    }
++
++    var body: some View {
++        TimelineView(.animation(minimumInterval: 1.0 / 60)) { ctx in
++            let t = ctx.date.timeIntervalSince(moment.at)
++            let len = Self.length(moment.kind)
++            if t < len {
++                Canvas { g, size in
++                    let p = t / len
++                    switch moment.kind {
++                    case .finished: confetti(g, size, t, p, count: reduceMotion ? 0 : 36)
++                    case .born: sparkles(g, size, t, p)
++                    case .waiting: ripples(g, size, t, p)
++                    case .allDone: fireworks(g, size, t, p)
++                    }
++                }
++                .overlay { label(t: t, p: t / len) }
++            }
++        }
++        .allowsHitTesting(false)
++    }
++
++    /// The word that pops: big, bouncy, then away.
++    @ViewBuilder private func label(t: Double, p: Double) -> some View {
++        let text: String? = switch moment.kind {
++        case .finished: "Done! 🎉"
++        case .waiting: "👋 Your turn!"
++        case .born: nil
++        case .allDone: "All done! ✨"
++        }
++        if let text {
++            // Overshoots to 1.25, settles at 1, fades out over the last third.
++            let pop = t < 0.18 ? t / 0.18 * 1.25 : t < 0.32 ? 1.25 - (t - 0.18) / 0.14 * 0.25 : 1.0
++            Text(text)
++                .font(.system(size: moment.kind == .allDone ? 22 : 13, weight: .heavy, design: .rounded))
++                .foregroundStyle(LinearGradient(colors: DockDazzle.neon, startPoint: .leading, endPoint: .trailing))
++                .shadow(color: DockDazzle.neon[0].opacity(0.9), radius: 6)
++                .scaleEffect(reduceMotion ? 1 : pop)
++                .opacity(p > 0.66 ? (1 - p) / 0.34 : 1)
++                .offset(y: reduceMotion ? 0 : -p * 6)
++        }
++    }
++
++    /// A tiny deterministic random from the moment's seed, so each frame
++    /// draws the same particles in their new places.
++    private func rnd(_ i: Int, _ salt: UInt64) -> Double {
++        var x = moment.seed &+ UInt64(i) &* 0x9E3779B97F4A7C15 &+ salt &* 0xBF58476D1CE4E5B9
++        x ^= x >> 31; x = x &* 0x94D049BB133111EB; x ^= x >> 29
++        return Double(x % 10_000) / 10_000
++    }
++
++    private func neon(_ i: Int) -> Color { DockDazzle.neon[i % (DockDazzle.neon.count - 1)] }
++
++    private func confetti(_ g: GraphicsContext, _ size: CGSize, _ t: Double, _ p: Double, count: Int) {
++        let origin = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
++        for i in 0..<count {
++            let angle = rnd(i, 1) * .pi * 2
++            let speed = 60 + rnd(i, 2) * 110
++            let x = origin.x + cos(angle) * speed * t
++            let y = origin.y + sin(angle) * speed * t * 0.55 + 90 * t * t   // gravity
++            let spin = Angle.radians(t * (4 + rnd(i, 3) * 10))
++            var c = g
++            c.opacity = 1 - p
++            c.translateBy(x: x, y: y)
++            c.rotate(by: spin)
++            let w = 3 + rnd(i, 4) * 4
++            c.fill(Path(roundedRect: CGRect(x: -w / 2, y: -1.5, width: w, height: 3), cornerRadius: 1), with: .color(neon(i)))
++        }
++    }
++
++    private func sparkles(_ g: GraphicsContext, _ size: CGSize, _ t: Double, _ p: Double) {
++        for i in 0..<18 {
++            let x = rnd(i, 5) * size.width
++            let y = rnd(i, 6) * size.height
++            let born = rnd(i, 7) * 0.5
++            let local = max(0, min(1, (p - born) / 0.5))
++            let s = sin(local * .pi) * (4 + rnd(i, 8) * 4)
++            guard s > 0.1 else { continue }
++            var star = Path()
++            star.move(to: CGPoint(x: x, y: y - s)); star.addLine(to: CGPoint(x: x + s * 0.25, y: y - s * 0.25))
++            star.addLine(to: CGPoint(x: x + s, y: y)); star.addLine(to: CGPoint(x: x + s * 0.25, y: y + s * 0.25))
++            star.addLine(to: CGPoint(x: x, y: y + s)); star.addLine(to: CGPoint(x: x - s * 0.25, y: y + s * 0.25))
++            star.addLine(to: CGPoint(x: x - s, y: y)); star.addLine(to: CGPoint(x: x - s * 0.25, y: y - s * 0.25))
++            star.closeSubpath()
++            g.fill(star, with: .color(neon(i)))
++        }
++    }
++
++    private func ripples(_ g: GraphicsContext, _ size: CGSize, _ t: Double, _ p: Double) {
++        let rect = CGRect(origin: .zero, size: size)
++        for k in 0..<3 {
++            let local = (p * 3 - Double(k) * 0.5).truncatingRemainder(dividingBy: 1.5)
++            guard local > 0, local < 1 else { continue }
++            let grow = local * 7
++            var c = g
++            c.opacity = (1 - local) * (1 - p * 0.5)
++            c.stroke(Path(roundedRect: rect.insetBy(dx: -grow, dy: -grow), cornerRadius: 7 + grow),
++                     with: .color(neon(k * 2)), lineWidth: 2)
++        }
++    }
++
++    private func fireworks(_ g: GraphicsContext, _ size: CGSize, _ t: Double, _ p: Double) {
++        for b in 0..<5 {
++            let start = Double(b) * 0.35
++            let lt = t - start
++            guard lt > 0, lt < 1.6 else { continue }
++            let centre = CGPoint(x: (0.15 + rnd(b, 9) * 0.7) * size.width, y: (0.1 + rnd(b, 10) * 0.5) * size.height)
++            for i in 0..<28 {
++                let angle = Double(i) / 28 * .pi * 2 + rnd(b, 11)
++                let r = 70 * (1 - pow(1 - min(lt / 1.0, 1), 3))
++                let x = centre.x + cos(angle) * r
++                let y = centre.y + sin(angle) * r + 20 * lt * lt
++                var c = g
++                c.opacity = max(0, 1 - lt / 1.6)
++                c.fill(Path(ellipseIn: CGRect(x: x - 2, y: y - 2, width: 4, height: 4)), with: .color(neon(b + i % 2)))
++            }
++        }
++    }
++}
++
++extension View {
++    /// Plays the row's (or, with "", the sidebar's) Dazzle moments over it.
++    func dockDazzleMoments(key: String) -> some View {
++        modifier(DockDazzleMomentsOverlay(key: key))
++    }
++}
++
++private struct DockDazzleMomentsOverlay: ViewModifier {
++    var key: String
++    @ObservedObject private var moments = DockDazzleMoments.shared
++
++    func body(content: Content) -> some View {
++        content.overlay {
++            if let m = moments.moments[key] {
++                DockDazzleBurst(moment: m).id(m.seed)
++            }
 +        }
 +    }
 +}
@@ -10971,10 +11161,10 @@ index 0000000..2667587
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..ef3cfc8
+index 0000000..0f50c72
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2463 @@
+@@ -0,0 +1,2487 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -13225,6 +13415,7 @@ index 0000000..ef3cfc8
 +        // You only just switched away: a sound, not the window coming back.
 +        let justLeft = !appActive && leftAt.map { Date().timeIntervalSince($0) < Self.justLeftSecs } == true
 +        var next: [String: Status] = [:]
++        if DockDazzle.on && !first { dazzle(now) }
 +        for row in now {
 +            next[row.key] = row.status
 +            guard !first, let before = lastStatus[row.key], before != row.status,
@@ -13249,6 +13440,29 @@ index 0000000..ef3cfc8
 +            }
 +        }
 +        lastStatus = next
++    }
++
++    /// Dazzle's moments, seen or not: a turn done, a session that needs
++    /// you, a new one, and the last one at work going quiet.
++    private func dazzle(_ now: [Row]) {
++        var fire: [(DockDazzleMoments.Kind, String)] = []
++        for row in now {
++            guard let before = lastStatus[row.key] else {
++                fire.append((.born, row.key))
++                continue
++            }
++            guard before != row.status else { continue }
++            if row.status == .waiting { fire.append((.waiting, row.key)) }
++            else if row.status == .unread, before == .running || before == .waiting { fire.append((.finished, row.key)) }
++        }
++        let wasBusy = lastStatus.values.contains(.running)
++        if wasBusy, !now.contains(where: { $0.status == .running }) { fire.append((.allDone, "")) }
++        guard !fire.isEmpty else { return }
++        DispatchQueue.main.async {
++            MainActor.assumeIsolated {
++                for (kind, key) in fire { DockDazzleMoments.shared.fire(kind, key: key) }
++            }
++        }
 +    }
 +
 +    /// Sessions waiting to come to the front until you stop typing.
@@ -13440,10 +13654,10 @@ index 0000000..ef3cfc8
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 0000000..6da4bd5
+index 0000000..dbf3f61
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,717 @@
+@@ -0,0 +1,718 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -13789,6 +14003,7 @@ index 0000000..6da4bd5
 +                        set: { DockTheme.chooseDazzle($0) })) {
 +                        ForEach(DockTheme.electric, id: \.self) { Text($0).tag($0) }
 +                    }
++                    Button("Show Me the Fireworks 🎆") { DockDazzleMoments.shared.fire(.allDone) }
 +                } else if appearance != DockTheme.Appearance.theme.rawValue {
 +                    Picker("Light theme", selection: Binding(
 +                        get: { lightTheme.isEmpty ? DockTheme.slot(dark: false) : lightTheme },
@@ -13801,7 +14016,7 @@ index 0000000..6da4bd5
 +                        ForEach(DockTheme.names(dark: true), id: \.self) { Text($0).tag($0) }
 +                    }
 +                }
-+                Text("Dark makes everything dark: the terminal, the sidebar, the Usage pane and Ghostty Dock's own windows. Light makes it all light. Follow macOS switches with the Mac. Dazzle goes dark on an Electric theme and adds neon: a turning ring round the tab you are in, and glowing Usage cards.")
++                Text("Dark makes everything dark: the terminal, the sidebar, the Usage pane and Ghostty Dock's own windows. Light makes it all light. Follow macOS switches with the Mac. Dazzle goes dark on an Electric theme and adds neon: a turning ring round the tab you are in, glowing Usage cards, and a show when something happens: confetti when a session finishes, a neon ripple when one needs you, sparkles for a new one, and fireworks when the last one stops.")
 +                    .font(.callout).foregroundStyle(.secondary)
 +                    .fixedSize(horizontal: false, vertical: true)
 +            }
@@ -14519,10 +14734,10 @@ index 0000000..0a3ead7
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..ab84746
+index 0000000..d7ccec5
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,1916 @@
+@@ -0,0 +1,1917 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -14608,7 +14823,7 @@ index 0000000..ab84746
 +    static let widthRange: ClosedRange<Double> = 240...520
 +
 +    var body: some View {
-+        if show { sidebar }
++        if show { sidebar.dockDazzleMoments(key: "") }
 +    }
 +
 +    private var sidebar: some View {
@@ -15493,6 +15708,7 @@ index 0000000..ab84746
 +            }
 +        }
 +        .dockDazzle(cornerRadius: 7, moving: true, lineWidth: 2, when: row.selected)
++        .dockDazzleMoments(key: row.key)
 +        .overlay(alignment: .leading) {
 +            if row.tag != nil {
 +                RoundedRectangle(cornerRadius: 2).fill(accent).frame(width: 4, height: 28).offset(x: -4)

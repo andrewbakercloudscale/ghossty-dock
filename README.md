@@ -698,7 +698,12 @@ windows) switches together; with Follow macOS it changes when macOS does.
 Picking a theme by hand sets the appearance to its side. **Dazzle** is the
 bling mode: dark, on an Electric theme (**Dazzle theme**, Synthwave unless you
 pick another), with neon on top: a ring of neon turns slowly round the tab
-you are in, and the Usage pane's cards are edged in glowing neon. It holds
+you are in, and the Usage pane's cards are edged in glowing neon. And it celebrates, over
+the row and never moving it: **confetti and "Done! 🎉"** when a session
+finishes, **a neon ripple and "👋 Your turn!"** when one needs you,
+**sparkles** for a new session, and **fireworks with "All done! ✨"** over the
+sidebar when the last running session stops (**Show Me the Fireworks 🎆** in
+Settings plays them now). It holds
 still with Reduce Motion on and while another app is in front. The button in
 the Usage pane's header goes light → dark → Dazzle → light.
 
