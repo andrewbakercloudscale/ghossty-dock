@@ -17,7 +17,10 @@
 #
 # The app is built from this clone (scripts/linux/build.sh), or copied from a
 # ready-built tree: --app-tree DIR, or app/ beside install.sh in a release.
-# --uninstall removes all of it. The Mac's LaunchAgent, Finder Quick Actions
+# --uninstall removes all of it, the login item and the Chromium profile of
+# the browser tools too, and stops detached tabs; it asks (or --purge says
+# yes) before removing the pasted-image cache and get.sh's source tree. The
+# Mac's LaunchAgent, Finder Quick Actions
 # and "One Dock icon" (macos-hidden) have no Linux counterpart and are skipped.
 
 LINUX_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -59,7 +62,10 @@ options:
     --skip-app        Install scripts, hooks and the launcher only; do not build the app
     --app-tree DIR    Install this ready-built tree (with bin/ghostty) instead of building
     --no-build        Install vendor/ghostty/zig-out as it is, without building again
-    --uninstall       Remove the app, scripts, hooks, launcher and keybinding
+    --uninstall       Remove the app, scripts, hooks, launcher, keybinding, login item and
+                      browser profile, and stop detached tabs
+    --purge           With --uninstall: also remove the image cache and get.sh's source tree
+                      without asking
     -h|--help         Show this help message
 
 Installs into $APP_DIR (the app), $BIN_DIR (scripts) and
@@ -73,11 +79,12 @@ EOM
 }
 
 function linux_main() {
-    local skip_app=false uninstall=false no_build=false tree="${GHOSTTY_DOCK_APP_TREE:-}"
+    local skip_app=false uninstall=false purge=false no_build=false tree="${GHOSTTY_DOCK_APP_TREE:-}"
     while [ $# -gt 0 ]; do
         case "$1" in
         --skip-app) skip_app=true ;;
         --uninstall) uninstall=true ;;
+        --purge) purge=true ;;
         --no-build) no_build=true ;;
         --app-tree)
             [ -n "${2:-}" ] || linux_usage
@@ -94,7 +101,7 @@ function linux_main() {
     done
 
     if $uninstall; then
-        linux_uninstall
+        linux_uninstall "$purge"
         return
     fi
     check_needs "${NEEDS[@]}" || exit 1
@@ -382,14 +389,34 @@ function remove_keybinding() {
     return 0
 }
 
+# Yes when $1 (--purge) is true; else asks on a terminal; else no.
+function ask_remove() {
+    local purge="$1" what="$2" reply
+    $purge && return 0
+    [ -t 0 ] || return 1
+    read -r -p "  Remove $what? [y/N] " reply || return 1
+    [[ $reply =~ ^[Yy] ]]
+}
+
 function linux_uninstall() {
-    local f
+    local purge="${1:-false}" f kept=()
+    local state="${GHOSTTY_DOCK_STATE:-$HOME/.local/state/ghostty-dock}"
+    local cache="${XDG_CACHE_HOME:-$HOME/.cache}/ghostty-dock"
+    local src="$DATA_DIR/ghostty-dock-src"
+    # Tabs no window shows any more (their holders and scopes) end now, while
+    # the holder is still installed; a running app's own tabs end when you
+    # quit it.
+    [ -x "$APP_DIR/bin/ghostty-dock-hold" ] &&
+        timeout 20 "$APP_DIR/bin/ghostty-dock-hold" kill-detached >/dev/null 2>&1
     rm -rf "$APP_DIR" "$APP_DIR.old" "$APP_DIR".new.*
     for f in "${SCRIPTS[@]}" ghostty-dock-move ghostty-dock-restart; do
         rm -f "$BIN_DIR/$f"
     done
     rm -f "$DESKTOP_DIR/$APP_ID.desktop" "$DESKTOP_DIR/$APP_ID-debug.desktop" "$DBUS_DIR/$APP_ID.service" "$DBUS_DIR/$APP_ID-debug.service" \
         "$UNIT_DIR/app-$APP_ID.service" "$UNIT_DIR/app-$APP_ID-debug.service"
+    # Settings > Open at login (dock/autostart.zig): it would start a
+    # deleted app at every login.
+    rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$APP_ID.desktop"
     for f in "$DATA_DIR"/icons/hicolor/*/apps/"$APP_ID".png; do
         [ -f "$f" ] && rm -f "$f"
     done
@@ -408,7 +435,27 @@ function linux_uninstall() {
             mv -f "$SETTINGS.ghostty-dock.tmp" "$SETTINGS"
     fi
     rm -f "$HOME/.claude/themes/ghostty-dock-light.json" "$HOME/.claude/themes/ghostty-dock-dark.json"
-    print_success "removed the app, scripts, hooks, launcher and keybinding (a running Ghostty Dock keeps going until you quit it)"
+    # The browser tools' Chromium profile (bin/ghostty-dock-browser-mcp):
+    # its cookies and signed-in sessions.
+    rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/ghostty-dock/chromium" "$HOME/snap/chromium/common/ghostty-dock-browser"
+    print_success "removed the app, scripts, hooks, launcher, keybinding, login item and browser profile (a running Ghostty Dock keeps going until you quit it)"
+    if [ -d "$cache" ]; then
+        if ask_remove "$purge" "the pasted-image cache ($cache)"; then
+            rm -rf "$cache" && print_success "removed $cache"
+        else
+            kept+=("$cache (pasted images)")
+        fi
+    fi
+    if [ -d "$src" ]; then
+        if ask_remove "$purge" "get.sh's source tree and build cache ($src)"; then
+            rm -rf "$src" "$src.new" && print_success "removed $src"
+        else
+            kept+=("$src (get.sh's source tree and build cache)")
+        fi
+    fi
+    kept+=("$state (session history and logs)" "${XDG_CONFIG_HOME:-$HOME/.config}/ghostty-dock (settings)")
+    echo "  - Kept (remove by hand; --uninstall --purge also removes the image cache and source tree):"
+    for f in "${kept[@]}"; do echo "      $f"; done
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then

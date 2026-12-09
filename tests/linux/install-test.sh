@@ -211,8 +211,24 @@ if [ -f "$tgz" ]; then
 fi
 
 # ---- uninstall ----
-out=$(bash "$DOCK_ROOT/install.sh" --uninstall 2>&1)
+# What the app and the browser tools leave behind: the login item, the
+# Chromium profile, pasted images, and get.sh's source tree.
+AUTOSTART="$XDG_CONFIG_HOME/autostart/consulting.cloudscale.ghosttydock.desktop"
+mkdir -p "$(dirname "$AUTOSTART")" "$XDG_STATE_HOME/ghostty-dock/chromium/Default" "$HOME/.cache/ghostty-dock/images" \
+    "$XDG_DATA_HOME/ghostty-dock-src/vendor"
+printf '[Desktop Entry]\nExec=%s\n' "$APP/bin/ghostty" >"$AUTOSTART"
+echo cookie >"$XDG_STATE_HOME/ghostty-dock/chromium/Default/Cookies"
+echo png >"$HOME/.cache/ghostty-dock/images/a.png"
+out=$(bash "$DOCK_ROOT/install.sh" --uninstall 2>&1 </dev/null)
 check "uninstall succeeds" "$?" 0
+check "the login item is gone" "$([ -e "$AUTOSTART" ] && echo left || echo gone)" gone
+check "the browser profile is gone" "$([ -e "$XDG_STATE_HOME/ghostty-dock/chromium" ] && echo left || echo gone)" gone
+check "without a terminal the image cache and source tree are kept" \
+    "$(ls -d "$HOME/.cache/ghostty-dock/images" "$XDG_DATA_HOME/ghostty-dock-src" 2>/dev/null | wc -l)" 2
+grep -q "ghostty-dock-src (get.sh" <<<"$out" && ok "uninstall says what it kept" || fail "uninstall says what it kept: $out"
+out=$(bash "$DOCK_ROOT/install.sh" --uninstall --purge 2>&1 </dev/null)
+check "--purge removes them" \
+    "$(ls -d "$HOME/.cache/ghostty-dock" "$XDG_DATA_HOME/ghostty-dock-src" 2>/dev/null | wc -l)" 0
 check "the app is gone" "$(ls -d "$APP"* 2>/dev/null | wc -l)" 0
 check "the scripts are gone" "$(ls "$HOME/.local/bin" 2>/dev/null | grep -c ghostty-dock)" 0
 check "the launcher, icons and services are gone" \
