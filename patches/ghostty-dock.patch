@@ -4975,6 +4975,76 @@ index 0000000..bd72c22
 +        .frame(minWidth: 520, minHeight: 360)
 +    }
 +}
+diff --git a/macos/Sources/Features/Dock/DockDazzle.swift b/macos/Sources/Features/Dock/DockDazzle.swift
+new file mode 100644
+index 0000000..5134ae4
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockDazzle.swift
+@@ -0,0 +1,64 @@
++import SwiftUI
++
++/// Dazzle, the bling appearance: an Electric theme, and neon on top. The
++/// tab you are in wears a ring of neon that turns slowly; the Usage pane's
++/// cards are edged in neon and glow. It holds still with Reduce Motion on,
++/// and while Ghostty Dock is not the app in front (no frames spent then).
++enum DockDazzle {
++    /// Hot pink, violet, cyan, lime, gold and back: the ring's colours.
++    static let neon: [Color] = [
++        Color(red: 1.00, green: 0.18, blue: 0.62), Color(red: 0.62, green: 0.30, blue: 1.00),
++        Color(red: 0.10, green: 0.85, blue: 1.00), Color(red: 0.40, green: 1.00, blue: 0.45),
++        Color(red: 1.00, green: 0.84, blue: 0.20), Color(red: 1.00, green: 0.18, blue: 0.62),
++    ]
++
++    static var on: Bool { DockTheme.appearance == .dazzle }
++}
++
++/// A neon ring that turns, with a soft glow under it.
++struct DockDazzleRing: View {
++    var cornerRadius: CGFloat
++    var lineWidth: CGFloat = 1.5
++    var moving = true
++    @Environment(\.accessibilityReduceMotion) private var reduceMotion
++    @Environment(\.controlActiveState) private var active
++
++    var body: some View {
++        let still = !moving || reduceMotion || active == .inactive
++        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { ctx in
++            let turn = still ? 0 : ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 6) / 6 * 360
++            let gradient = AngularGradient(colors: DockDazzle.neon, center: .center, angle: .degrees(turn))
++            ZStack {
++                RoundedRectangle(cornerRadius: cornerRadius)
++                    .strokeBorder(gradient, lineWidth: lineWidth + 2)
++                    .blur(radius: 4).opacity(0.75)
++                RoundedRectangle(cornerRadius: cornerRadius)
++                    .strokeBorder(gradient, lineWidth: lineWidth)
++            }
++        }
++        .allowsHitTesting(false)
++    }
++}
++
++extension View {
++    /// Neon edging when Dazzle is on; nothing otherwise.
++    func dockDazzle(cornerRadius: CGFloat, moving: Bool = false, lineWidth: CGFloat = 1.5, when: Bool = true) -> some View {
++        modifier(DockDazzleEdge(cornerRadius: cornerRadius, moving: moving, lineWidth: lineWidth, when: when))
++    }
++}
++
++private struct DockDazzleEdge: ViewModifier {
++    var cornerRadius: CGFloat
++    var moving: Bool
++    var lineWidth: CGFloat
++    var when: Bool
++    @AppStorage(DockSettings.appearanceKey) private var appearance = DockTheme.Appearance.theme.rawValue
++
++    func body(content: Content) -> some View {
++        if when, appearance == DockTheme.Appearance.dazzle.rawValue {
++            content.overlay(DockDazzleRing(cornerRadius: cornerRadius, lineWidth: lineWidth, moving: moving))
++        } else {
++            content
++        }
++    }
++}
 diff --git a/macos/Sources/Features/Dock/DockDiff.swift b/macos/Sources/Features/Dock/DockDiff.swift
 new file mode 100644
 index 0000000..81543fe
@@ -13370,10 +13440,10 @@ index 0000000..ef3cfc8
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 0000000..6f9898b
+index 0000000..6da4bd5
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,710 @@
+@@ -0,0 +1,717 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -13424,6 +13494,7 @@ index 0000000..6f9898b
 +    static let appearanceKey = "dock.appearance"
 +    static let lightThemeKey = "dock.theme.light"
 +    static let darkThemeKey = "dock.theme.dark"
++    static let dazzleThemeKey = "dock.theme.dazzle"
 +    static let groupingKey = "dock.grouping"
 +    static let manualOrderKey = "dock.manualOrder"
 +    static let newOnTopKey = "dock.newOnTop"
@@ -13712,7 +13783,13 @@ index 0000000..6f9898b
 +                    set: { DockTheme.setAppearance(DockTheme.Appearance(rawValue: $0) ?? .theme) })) {
 +                    ForEach(DockTheme.Appearance.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
 +                }
-+                if appearance != DockTheme.Appearance.theme.rawValue {
++                if appearance == DockTheme.Appearance.dazzle.rawValue {
++                    Picker("Dazzle theme", selection: Binding(
++                        get: { DockTheme.dazzleSlot },
++                        set: { DockTheme.chooseDazzle($0) })) {
++                        ForEach(DockTheme.electric, id: \.self) { Text($0).tag($0) }
++                    }
++                } else if appearance != DockTheme.Appearance.theme.rawValue {
 +                    Picker("Light theme", selection: Binding(
 +                        get: { lightTheme.isEmpty ? DockTheme.slot(dark: false) : lightTheme },
 +                        set: { DockTheme.choose($0) })) {
@@ -13724,7 +13801,7 @@ index 0000000..6f9898b
 +                        ForEach(DockTheme.names(dark: true), id: \.self) { Text($0).tag($0) }
 +                    }
 +                }
-+                Text("Dark makes everything dark: the terminal, the sidebar, the Usage pane and Ghostty Dock's own windows. Light makes it all light. Follow macOS switches with the Mac.")
++                Text("Dark makes everything dark: the terminal, the sidebar, the Usage pane and Ghostty Dock's own windows. Light makes it all light. Follow macOS switches with the Mac. Dazzle goes dark on an Electric theme and adds neon: a turning ring round the tab you are in, and glowing Usage cards.")
 +                    .font(.callout).foregroundStyle(.secondary)
 +                    .fixedSize(horizontal: false, vertical: true)
 +            }
@@ -14442,10 +14519,10 @@ index 0000000..0a3ead7
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..a73cd15
+index 0000000..ab84746
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,1915 @@
+@@ -0,0 +1,1916 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -15415,6 +15492,7 @@ index 0000000..a73cd15
 +                DockAttentionRing()
 +            }
 +        }
++        .dockDazzle(cornerRadius: 7, moving: true, lineWidth: 2, when: row.selected)
 +        .overlay(alignment: .leading) {
 +            if row.tag != nil {
 +                RoundedRectangle(cornerRadius: 2).fill(accent).frame(width: 4, height: 28).offset(x: -4)
@@ -16667,10 +16745,10 @@ index 0000000..aed53d8
 +}
 diff --git a/macos/Sources/Features/Dock/DockTheme.swift b/macos/Sources/Features/Dock/DockTheme.swift
 new file mode 100644
-index 0000000..4a797c5
+index 0000000..7848dd8
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockTheme.swift
-@@ -0,0 +1,318 @@
+@@ -0,0 +1,343 @@
 +import AppKit
 +import SwiftUI
 +
@@ -16706,13 +16784,14 @@ index 0000000..4a797c5
 +    /// Usage pane and Ghostty Dock's own windows all go light or dark
 +    /// together. Each side remembers its own theme.
 +    enum Appearance: String, CaseIterable {
-+        case theme, light, dark, system
++        case theme, light, dark, system, dazzle
 +        var label: String {
 +            switch self {
 +            case .theme: return "As the theme is"
 +            case .light: return "Light"
 +            case .dark: return "Dark"
 +            case .system: return "Follow macOS"
++            case .dazzle: return "Dazzle ✨"
 +            }
 +        }
 +    }
@@ -16747,6 +16826,13 @@ index 0000000..4a797c5
 +        return dark ? "Catppuccin Mocha" : "Catppuccin Latte"
 +    }
 +
++    /// Dazzle's theme: one of the Electric ones, Synthwave unless chosen.
++    static var electric: [String] { groups.first { $0.title == "Electric" }?.names ?? [] }
++    static var dazzleSlot: String {
++        let s = UserDefaults.standard.string(forKey: DockSettings.dazzleThemeKey) ?? ""
++        return electric.contains(s) ? s : "Synthwave"
++    }
++
 +    /// Whether the Mac itself is in dark mode, whatever the app is set to.
 +    private static var macIsDark: Bool {
 +        UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
@@ -16768,9 +16854,10 @@ index 0000000..4a797c5
 +        case .light: dark = false
 +        case .dark: dark = true
 +        case .system: dark = macIsDark
++        case .dazzle: dark = true
 +        }
 +        NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-+        let want = slot(dark: dark)
++        let want = a == .dazzle ? dazzleSlot : slot(dark: dark)
 +        if want != selected {
 +            UserDefaults.standard.set(want, forKey: DockSettings.themeKey)
 +            apply()
@@ -16781,6 +16868,11 @@ index 0000000..4a797c5
 +    /// or Dark on, the app goes to that side.
 +    static func picked() {
 +        guard appearance != .theme, !selected.isEmpty else { return }
++        // Dazzle keeps an Electric pick as its own; anything else leaves it.
++        if appearance == .dazzle, electric.contains(selected) {
++            UserDefaults.standard.set(selected, forKey: DockSettings.dazzleThemeKey)
++            return
++        }
 +        let dark = colours(for: selected).dark
 +        UserDefaults.standard.set(selected, forKey: dark ? DockSettings.darkThemeKey : DockSettings.lightThemeKey)
 +        let side: Appearance = dark ? .dark : .light
@@ -16796,9 +16888,20 @@ index 0000000..4a797c5
 +        applyAppearance()
 +    }
 +
-+    /// The Usage pane's moon: the whole app to the other side.
++    /// Dazzle's picker of the Electric themes.
++    static func chooseDazzle(_ name: String) {
++        UserDefaults.standard.set(name, forKey: DockSettings.dazzleThemeKey)
++        applyAppearance()
++    }
++
++    /// The Usage pane's button: light, then dark, then Dazzle, then light.
++    static var nextLook: Appearance {
++        if appearance == .dazzle { return .light }
++        return colours.dark ? .dazzle : .dark
++    }
++
 +    static func toggleDark() {
-+        setAppearance(colours.dark ? .light : .dark)
++        setAppearance(nextLook)
 +    }
 +
 +    private static var appearanceObserver: NSObjectProtocol?
@@ -18965,10 +19068,10 @@ index 0000000..db91afc
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..1b75bfd
+index 0000000..862f52d
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1611 @@
+@@ -0,0 +1,1615 @@
 +import Charts
 +import SwiftUI
 +
@@ -19227,11 +19330,14 @@ index 0000000..1b75bfd
 +                }
 +                .padding(.top, 6)
 +                Button { DockTheme.toggleDark() } label: {
-+                    Image(systemName: DockTheme.colours.dark ? "sun.max.fill" : "moon.fill")
++                    Image(systemName: DockTheme.nextLook == .light ? "sun.max.fill"
++                          : DockTheme.nextLook == .dazzle ? "sparkles" : "moon.fill")
 +                }
 +                    .buttonStyle(.borderless)
-+                    .help(DockTheme.colours.dark
++                    .help(DockTheme.nextLook == .light
 +                          ? "Make everything light: the terminal, the sidebar, this pane and Ghostty Dock's windows"
++                          : DockTheme.nextLook == .dazzle
++                          ? "Be dazzled: an Electric theme with neon everywhere"
 +                          : "Make everything dark: the terminal, the sidebar, this pane and Ghostty Dock's windows")
 +                Button { model.collapsed = true } label: { Image(systemName: "chevron.right.2") }
 +                    .buttonStyle(.borderless)
@@ -19334,6 +19440,7 @@ index 0000000..1b75bfd
 +                .clipShape(RoundedRectangle(cornerRadius: 10))
 +                .shadow(color: .black.opacity(UsagePalette.dark ? 0.35 : 0.08), radius: 4, x: 0, y: 2))
 +        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(accent.opacity(UsagePalette.dark ? 0.22 : 0.18), lineWidth: 1))
++        .dockDazzle(cornerRadius: 10, lineWidth: 1)
 +    }
 +}
 +

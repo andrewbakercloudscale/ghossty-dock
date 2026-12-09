@@ -345,8 +345,8 @@ reports each session's status.
   each Claude session, on until you hide it (× asks first; ⌘⇧I brings it
   back; shell tabs hide it, and ⌘⇧I on one shows it there too). » folds it
   to a slim strip of cost, context and $/hour; drag its edge by the grip to
-  widen it. It follows the app's theme; the moon/sun button in its header switches
-  the whole app between light and dark (see [Themes](#themes)). Each card has its
+  widen it. It follows the app's theme; the sun/moon/sparkles button in its header
+  switches the whole app between light, dark and Dazzle (see [Themes](#themes)). Each card has its
   own colour and icon. Three tabs:
   - *This Session*: what it has spent (agents too), its $/hour and turns.
     **Context** shows the size once, large, with the share of the window in
@@ -691,12 +691,16 @@ written to `~/.local/state/ghostty-dock/theme.conf`, which only Ghostty Dock
 loads.
 
 **Appearance** (Settings → Theme): **As the theme is** (the default: a light
-theme makes the app light, a dark one dark), **Light**, **Dark** or **Follow
-macOS**. With Light, Dark or Follow macOS you pick a **Light theme** and a
+theme makes the app light, a dark one dark), **Light**, **Dark**, **Follow
+macOS** or **Dazzle ✨**. With Light, Dark or Follow macOS you pick a **Light theme** and a
 **Dark theme**, and everything (terminal, sidebar, Usage pane, menus and
 windows) switches together; with Follow macOS it changes when macOS does.
-Picking a theme by hand sets the appearance to its side. The moon/sun button
-in the Usage pane's header flips between the two.
+Picking a theme by hand sets the appearance to its side. **Dazzle** is the
+bling mode: dark, on an Electric theme (**Dazzle theme**, Synthwave unless you
+pick another), with neon on top: a ring of neon turns slowly round the tab
+you are in, and the Usage pane's cards are edged in glowing neon. It holds
+still with Reduce Motion on and while another app is in front. The button in
+the Usage pane's header goes light → dark → Dazzle → light.
 
 ## Settings (Cmd-,)
 
