@@ -103,6 +103,13 @@ Kinds: `rowPart`, `menuItem`, `headerButton`, `footerSection`,
 `listener` (status transitions after each refresh: notifications, bell,
 badges), `tick` (every N seconds, app-wide).
 
+A `windowAction` accelerator wins over a Ghostty menu accelerator on the
+same keys: `DockState` takes the keys off the other action at startup and
+again after each config reload (Ctrl+Shift+O is the Overview, not Ghostty's
+split-right). Keybinds Ghostty handles inside the terminal without a menu
+accelerator (e.g. select_all on Ctrl+Shift+A) are already behind app
+accelerators.
+
 ### A row part
 
 Slots: `.leading`, `.badges` (after the name), `.status_line_end`, `.below`
