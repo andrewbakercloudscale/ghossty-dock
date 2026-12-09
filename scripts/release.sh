@@ -9,6 +9,15 @@
 # Beside the zip: Ghostty-Dock-src.tar.gz, the same commit's source for Macs
 # that build rather than download (get.sh --build), and latest.json, which
 # names the newest release for a mirror's readers (scripts/mirror.sh).
+#
+# On Linux it packages the installed GTK app tree (~/.local/share/ghostty-dock,
+# from install.sh) with the scripts into
+# Ghostty-Dock-linux-<arch>-<version>.tar.gz, beside the same source bundle.
+# No codesigning or notarizing there. --publish refuses on Linux unless
+# GHOSTTY_DOCK_ALLOW_PUBLISH=1 is set: Linux builds are not published without
+# the maintainer's say, and then only added to the Mac release of the same
+# version (a release of their own would become GitHub's "latest", which
+# get.sh on Macs downloads from).
 
 DEPENDENCIES=(ditto codesign git shasum jq tar)
 SCRIPT_NAME=$(basename "$0")
@@ -38,6 +47,10 @@ EOM
 }
 
 function main() {
+    if [ "$(uname -s)" = Linux ]; then
+        linux_release "$@"
+        return
+    fi
     local publish=false
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -128,6 +141,90 @@ function main() {
             --target "$(git -C "$ROOT" rev-parse HEAD)" \
             --title "Ghostty Dock $version" --notes "$(release_notes "$commit" "$signed" "$changes")" || exit 1
     fi
+}
+
+function linux_usage() {
+    cat <<EOM
+
+Packages Ghostty Dock for Linux into build/release/Ghostty-Dock-linux-<arch>-<version>.tar.gz.
+
+usage: ${SCRIPT_NAME} [options]
+
+options:
+    --publish      Add it to the GitHub release of the same version (needs gh,
+                   and GHOSTTY_DOCK_ALLOW_PUBLISH=1: never without the maintainer's say)
+    -h|--help      Show this help message
+
+EOM
+    exit 1
+}
+
+function linux_release() {
+    local publish=false cmd
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --publish) publish=true ;;
+        -h | --help) linux_usage ;;
+        *) echo "Unknown option: $1" >&2; linux_usage ;;
+        esac
+        shift
+    done
+    if $publish && [ "${GHOSTTY_DOCK_ALLOW_PUBLISH:-}" != 1 ]; then
+        echo "Error: --publish is off on Linux: Linux builds are published only with the maintainer's say." >&2
+        echo "       With it, run again with GHOSTTY_DOCK_ALLOW_PUBLISH=1." >&2
+        exit 1
+    fi
+    for cmd in git tar jq sha256sum; do
+        command -v "$cmd" >/dev/null 2>&1 || { echo "Error: $cmd is required" >&2; exit 1; }
+    done
+    local app="${XDG_DATA_HOME:-$HOME/.local/share}/ghostty-dock"
+    [ -x "$app/bin/ghostty" ] && [ -f "$app/version.env" ] ||
+        { echo "Error: $app missing; run ./install.sh first" >&2; exit 1; }
+    local version commit arch
+    version=$(sed -n 's/^version=//p' "$app/version.env")
+    commit=$(sed -n 's/^commit=//p' "$app/version.env")
+    arch=$(uname -m)
+    [ -n "$version" ] && [ "$version" != 1.0.0 ] || { echo "Error: the app has no version; reinstall it" >&2; exit 1; }
+    if [[ "$commit" == *+ ]] || [ "$commit" = unknown ]; then
+        echo "Error: the app was built from uncommitted changes ($commit); commit and reinstall" >&2
+        exit 1
+    fi
+    echo "== tests/leak-test.sh is macOS only; skipped"
+
+    local stage="$OUT/stage-linux"
+    rm -rf "$stage" && mkdir -p "$stage/Ghostty Dock/app" || exit 1
+    local dir="$stage/Ghostty Dock" part
+    for part in bin share lib version.env; do
+        [ -e "$app/$part" ] && { cp -a "$app/$part" "$dir/app/" || exit 1; }
+    done
+    # Its launch files name this machine's install; install.sh puts each
+    # machine's own back in place of @APP@.
+    local f
+    while IFS= read -r f; do
+        sed -i "s|$app/|@APP@/|g" "$f" || exit 1
+    done < <(grep -rlF "$app/" "$dir/app/share" 2>/dev/null)
+    cp -R "$ROOT/bin" "$ROOT/scripts" "$ROOT/linux" "$ROOT/hold" "$dir/" &&
+        mkdir -p "$dir/Resources" "$dir/docs" && cp "$ROOT/Resources/AppIcon.icns" "$dir/Resources/" &&
+        cp "$ROOT/docs/icon.png" "$dir/docs/" && cp "$ROOT/install.sh" "$ROOT/get.sh" "$ROOT/README.md" "$dir/" || exit 1
+    local tgz="$OUT/Ghostty-Dock-linux-$arch-$version.tar.gz"
+    rm -f "$tgz"
+    tar -czf "$tgz" -C "$stage" "Ghostty Dock" || exit 1
+    rm -rf "$stage"
+    (cd "$OUT" && sha256sum "$(basename "$tgz")" >"$tgz.sha256") || exit 1
+    echo "== $tgz (not codesigned: Linux)"
+    local src
+    src=$(source_bundle "$version" "${commit%+}") || exit 1
+    (cd "$OUT" && sha256sum "$(basename "$src")" >"$src.sha256") || exit 1
+    echo "== $src (source, for get.sh on Linux and Macs that build)"
+    $publish || return 0
+
+    command -v gh >/dev/null || { echo "Error: gh is required to publish" >&2; exit 1; }
+    gh release view "v$version" >/dev/null 2>&1 || {
+        echo "Error: GitHub has no release v$version; publish the Mac release first (a Linux-only one would become \"latest\")" >&2
+        exit 1
+    }
+    gh release upload "v$version" "$tgz" "$tgz.sha256" || exit 1
+    echo "== added to release v$version"
 }
 
 # Commit $2's tracked files as "Ghostty Dock/", plus source.env with its

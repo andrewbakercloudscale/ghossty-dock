@@ -19,6 +19,11 @@
 # ready-built app's signature must be intact and made by a trusted
 # certificate (SIGNERS below, or the config's signers) before anything is
 # unpacked. Downloaded with curl, the app carries no quarantine flag.
+#
+# On Linux there is no ready-built app: it downloads the release's source
+# (Ghostty-Dock-src.tar.gz, checked against its SHA-256), or clones a branch
+# with --git, into ~/.local/share/ghostty-dock-src, and its install.sh builds
+# and installs the GTK app (scripts/linux/install.sh). No codesigning there.
 
 DEPENDENCIES=(curl ditto shasum codesign tar)
 SCRIPT_NAME=$(basename "${0:-get.sh}")
@@ -77,6 +82,9 @@ function die() {
     printf '\033[0;31mError:\033[0m %s\n' "$*" >&2
     exit 1
 }
+
+# A managed config on Linux lives in /etc (the Mac's under /Library).
+[ "$(uname -s)" = Linux ] && : "${DOCK_MANAGED_CONF:=/etc/ghostty-dock/update.conf}"
 
 # ---- update-config (shared with get.sh) ----
 DOCK_MANAGED_CONF="${DOCK_MANAGED_CONF:-/Library/Application Support/Ghostty Dock/update.conf}"
@@ -274,7 +282,152 @@ function get_source() {
     return 0
 }
 
+# ---- Linux ----
+LINUX_SRC_DEST="${XDG_DATA_HOME:-$HOME/.local/share}/ghostty-dock-src"
+LINUX_APP_BIN="${XDG_DATA_HOME:-$HOME/.local/share}/ghostty-dock/bin/ghostty"
+
+function linux_usage() {
+    cat <<EOM
+
+Installs or updates Ghostty Dock on Linux, built from source.
+
+usage: ${SCRIPT_NAME} [options]
+
+options:
+    --url URL              Take releases from this mirror instead of GitHub
+                           (https://... or s3://bucket/prefix)
+    --github               Take releases from GitHub again
+    --git URL              Clone this repository instead of downloading a release
+    --branch NAME          With --git: the branch (default linux-gtk)
+    --aws-profile NAME     The AWS profile s3:// URLs are read with
+    --no-open              Do not open the app afterwards
+    -h|--help              Show this help message
+
+Options except --git and --branch are saved to ${DOCK_USER_CONF} for later updates.
+There is no ready-built Linux app: every install builds (several minutes the first time).
+
+environment:
+    GHOSTTY_DOCK_ZIP_URL   one release archive (.zip or .tar.gz) to install, from anywhere
+
+dependencies: curl tar jq sha256sum (and git with --git), plus the build's:
+    sudo apt install jq python3 git curl tar xz-utils pkg-config gettext libxml2-utils build-essential \\
+        python3-gi python3-venv gir1.2-gtk-4.0 gir1.2-adw-1 libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev
+
+EOM
+    exit 1
+}
+
+# File $2 (downloaded as $1) must match the SHA-256 published beside it.
+function linux_verify_checksum() {
+    local name="$1" file="$2" want got
+    if [ -n "${GHOSTTY_DOCK_ZIP_URL:-}" ]; then
+        if ! curl -fsSL --proto '=https' --tlsv1.2 -o "$file.sum" "$GHOSTTY_DOCK_ZIP_URL.sha256"; then
+            warn "no checksum beside $GHOSTTY_DOCK_ZIP_URL; not verified"
+            return 0
+        fi
+    else
+        dock_fetch "$name.sha256" "$file.sum" || die "could not download $name.sha256 from $(dock_update_source_name)"
+    fi
+    want=$(awk '{print $1; exit}' "$file.sum")
+    got=$(sha256sum "$file" | awk '{print $1}')
+    [[ "$want" =~ ^[0-9a-f]{64}$ ]] || die "$name.sha256 is not a SHA-256"
+    [ "$want" = "$got" ] || die "$name does not match its checksum. Nothing was installed."
+    say "Checksum matches ($got)"
+}
+
+# Unpacks archive $1 into $2 (.zip or .tar.gz).
+function linux_unpack() {
+    mkdir -p "$2" || return 1
+    if [ "$(head -c 2 "$1")" = PK ]; then
+        command -v unzip >/dev/null 2>&1 || die "unzip is needed for a .zip (sudo apt install unzip)"
+        unzip -q "$1" -d "$2"
+    else
+        tar -xzf "$1" -C "$2"
+    fi
+}
+
+function linux_main() {
+    local open=true git_url="" branch=linux-gtk cmd
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --no-open) open=false ;;
+        --url) [ -n "${2:-}" ] || linux_usage; save_setting url "${2%/}"; shift ;;
+        --github) save_setting url "" ;;
+        --build | --download) save_setting mode build ;;
+        --git) [ -n "${2:-}" ] || linux_usage; git_url="$2"; shift ;;
+        --branch) [ -n "${2:-}" ] || linux_usage; branch="$2"; shift ;;
+        --signer | --sign-identity) [ -n "${2:-}" ] || linux_usage
+            warn "$1 is for macOS codesigning; ignored on Linux"; shift ;;
+        --aws-profile) [ -n "${2:-}" ] || linux_usage; save_setting aws_profile "$2"; shift ;;
+        -h | --help) linux_usage ;;
+        *) echo "Unknown option: $1" >&2; linux_usage ;;
+        esac
+        shift
+    done
+    case "$(uname -m)" in
+    x86_64 | amd64 | aarch64 | arm64) ;;
+    *) die "Ghostty Dock builds on x86_64 and arm64 Linux, not $(uname -m)." ;;
+    esac
+    for cmd in curl tar jq sha256sum; do
+        command -v "$cmd" >/dev/null 2>&1 || die "$cmd is required (sudo apt install curl tar jq coreutils)"
+    done
+    [ -z "$git_url" ] || command -v git >/dev/null 2>&1 || die "git is required for --git (sudo apt install git)"
+    dock_update_config
+    local err
+    err=$(dock_update_config_error)
+    [ -z "$err" ] || die "update.conf: $err"
+
+    local tmp
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/ghostty-dock.XXXXXX") || die "could not make a temporary folder"
+    trap 'rm -rf "$tmp"' EXIT
+    local src="$tmp/unzipped/Ghostty Dock"
+    if [ -n "${GHOSTTY_DOCK_ZIP_URL:-}" ]; then
+        say "Downloading $GHOSTTY_DOCK_ZIP_URL"
+        curl -fL --proto '=https' --tlsv1.2 --progress-bar -o "$tmp/archive" "$GHOSTTY_DOCK_ZIP_URL" ||
+            die "could not download $GHOSTTY_DOCK_ZIP_URL"
+        linux_verify_checksum "$(basename "$GHOSTTY_DOCK_ZIP_URL")" "$tmp/archive"
+        linux_unpack "$tmp/archive" "$tmp/unzipped" || die "the download is not a valid archive"
+    elif [ -n "$git_url" ]; then
+        say "Cloning $git_url ($branch)"
+        mkdir -p "$tmp/unzipped" && git clone -q --branch "$branch" "$git_url" "$src" ||
+            die "could not clone $git_url (branch $branch)"
+    else
+        say "Downloading Ghostty Dock's source from $(dock_update_source_name)"
+        dock_fetch Ghostty-Dock-src.tar.gz "$tmp/src.tar.gz" ||
+            die "could not download Ghostty-Dock-src.tar.gz from $(dock_update_source_name)"
+        linux_verify_checksum Ghostty-Dock-src.tar.gz "$tmp/src.tar.gz"
+        linux_unpack "$tmp/src.tar.gz" "$tmp/unzipped" || die "the source is not a valid tar.gz"
+    fi
+    [ -f "$src/install.sh" ] || die "the download does not hold Ghostty Dock"
+    [ -f "$src/scripts/linux/install.sh" ] || [ -x "$src/app/bin/ghostty" ] ||
+        die "this Ghostty Dock has no Linux build (scripts/linux); try --git with the linux-gtk branch"
+
+    # Zig, Ghostty and the build cache from the last build: not fetched again.
+    [ -d "$LINUX_SRC_DEST/vendor" ] && [ ! -e "$src/vendor" ] && mv "$LINUX_SRC_DEST/vendor" "$src/vendor"
+    say "Unpacking into $LINUX_SRC_DEST"
+    mkdir -p "$(dirname "$LINUX_SRC_DEST")" || die "could not create $(dirname "$LINUX_SRC_DEST")"
+    rm -rf "$LINUX_SRC_DEST.new" && mv "$src" "$LINUX_SRC_DEST.new" || die "could not unpack"
+    rm -rf "$LINUX_SRC_DEST" && mv "$LINUX_SRC_DEST.new" "$LINUX_SRC_DEST" || die "could not replace $LINUX_SRC_DEST"
+
+    say "Building and installing (the first build takes several minutes)"
+    bash "$LINUX_SRC_DEST/install.sh" || die "install.sh failed (see above)"
+    if ! command -v claude >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/claude" ]; then
+        echo
+        echo "Ghostty Dock shows Claude Code sessions. Claude Code is not installed yet:"
+        echo "  curl -fsSL https://claude.ai/install.sh | bash"
+    fi
+    if $open && [ -x "$LINUX_APP_BIN" ] && { [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; }; then
+        say "Opening Ghostty Dock"
+        setsid -f "$LINUX_APP_BIN" --gtk-single-instance=true </dev/null >/dev/null 2>&1 || warn "could not open $LINUX_APP_BIN"
+    fi
+}
+# ---- end Linux ----
+
 function main() {
+    if [ "$(uname -s)" = Linux ]; then
+        linux_main "$@"
+        return
+    fi
     local open=true cmd
     for cmd in curl ditto shasum codesign tar; do
         command -v "$cmd" >/dev/null 2>&1 || die "$cmd is required"
