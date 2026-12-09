@@ -330,7 +330,11 @@ you, then finished), `app.dock-jump-hotkey` (the same, only if
 `dock.jumpHotKey`: what the GNOME shortcut should run, e.g.
 `gapplication action consulting.cloudscale.ghosttydock dock-jump-hotkey`),
 `app.dock-bell` (open the 🔔 list), `app.dock-raise`. Settings page id
-`notify.page`. Debug: `GHOSTTY_DOCK_DEBUG_NOTIFY=<file>` appends one JSON
+`notify.page`. Mute Notifications (row menu ids `notify.mute` /
+`notify.unmute`, `dock.rowMeta.<key>.muted`) belongs to notify, not meta.
+Once cost is merged, a finished notification, its 🔔 line and the raise
+heads-up add " · $1.23 so far" (`dock_cost.dollarsOf`, as on the Mac).
+Debug: `GHOSTTY_DOCK_DEBUG_NOTIFY=<file>` appends one JSON
 line per thing done. Test: `tests/linux/notify-test.sh` (fake
 notification server + idle monitor in `tests/linux/fake-notifyd.py`,
 `dbus-monitor` for the badge, `focus-thief.py` as "another app").
