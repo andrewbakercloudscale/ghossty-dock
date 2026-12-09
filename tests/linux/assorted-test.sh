@@ -154,7 +154,9 @@ dock_shot assorted-crash
 CW=$(xdotool search --name "^Ghostty Dock crashed$" | head -1)
 xdotool windowfocus "$CW" 2>/dev/null
 sleep 0.3
-xdotool key --window "$CW" Escape
+# Not --window: a key sent to a window (XSendEvent) that closes on the press
+# leaves its release undelivered, and GTK then drops the next Escape press.
+xdotool key Escape
 check_dbg "Escape closes it" 5 '.crash.window == false'
 focus_main
 

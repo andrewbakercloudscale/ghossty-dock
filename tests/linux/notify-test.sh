@@ -172,8 +172,9 @@ xdotool mousemove $((X + 120)) "$ROWY" click 3
 sleep 0.8
 dock_shot notify-row-menu
 # Unmute is the row section's third item (32 px each), after the personal
-# package's Rename… (order 10) and Pin to the Top (20).
-xdotool mousemove $((X + 120)) $((ROWY + 23 + 2 * 32)) click 1
+# package's Rename… (order 10) and Pin to the Top (20); above that section
+# sits the assorted package's Compact (Pauseless) and a separator (45 px).
+xdotool mousemove $((X + 120)) $((ROWY + 23 + 45 + 2 * 32)) click 1
 check "Unmute Notifications clears the row's muted flag" 5 event 'any(.ev == "mute" and .key == "sid-quiet" and (.muted | not))'
 check "and saves it" 5 jq -e '(.["dock.rowMeta"]["sid-quiet"].muted // false) == false' "$XDG_CONFIG_HOME/ghostty-dock/settings.json"
 xdotool key Escape
