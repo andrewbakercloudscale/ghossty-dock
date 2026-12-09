@@ -16,6 +16,7 @@ reachable from Ghostty's own test root through `src/apprt/gtk.zig`):
 | `dock/order.zig` | Port of DockOrdering.swift and the row rules of DockSessions.swift: sort orders, manual moves, grouping, folder names, `cleanTitle`, duplicate-name numbering, counters, the counter filter, `Seen` (finished vs looked-at, Mark as Unread), `bestOf` (most urgent session of a tab's surfaces), `ago`. Golden tests from OrderingTests.swift. |
 | `dock/settings.zig` | `settings.json` with every Mac key (`dock.*`) and its Mac default; unknown keys kept; atomic 0600 writes. |
 | `dock/registry.zig` | The registry's pure parts: slots, menu sections, `Ordered(T)`, status `transitions`. |
+| `dock/hold.zig` | Keep tabs running (DockHold.swift), pure part: `wrapExec` (called from `termio/Exec.zig` on Linux) takes `GHOSTTY_DOCK_HOLD_WRAP` / `GHOSTTY_DOCK_HOLD_ATTACH` out of the environment and puts `ghostty-dock-hold new [--shell <sh>] --` (or `attach <name>`) in front of Ghostty's own argv, so shell integration survives; `parseList` reads `ghostty-dock-hold list`. |
 
 GTK classes (`class/`):
 
@@ -28,6 +29,7 @@ GTK classes (`class/`):
 | `dock_registry.zig` | The extension registry (below). |
 | `dock_extensions.zig` | The one registration file: one line per feature package. |
 | `dock_core.zig` | The core's own registrations: row ✕, header +, Mark as Read / Unread, Close Tab, `win.dock-next-waiting` (Ctrl+Alt+J). Read it as the worked example. |
+| `dock_hold.zig` | Keep tabs running, GTK part: `prepareEnv` (from `surface.zig`'s env builder) asks for the holder beside the app (or `$GHOSTTY_DOCK_HOLD_BIN`) while `dock.holdSessions` is on; the app's first terminal reattaches the oldest holder the last app left detached and opens a tab running `ghostty-dock-hold attach <name>` for each other one; `quitting()` (from `Application.quitNow`) writes `hold/quitting`. The holder itself (repo `hold/`, built by `dock-build.sh` into `zig-out/bin`) owns the pty, the 0600 socket, `hold/<name>.surface` and the 4 MB replay. Test: `tests/linux/hold-test.sh`. |
 | `css/dock.css` | Status colours (Catppuccin: waiting peach, running green, finished blue, idle mauve, shell teal), counters, `dock-hb-<colour>` header-button classes. |
 
 Elsewhere: `class/surface.zig` gives every surface a UUID (`getDockId()`) and

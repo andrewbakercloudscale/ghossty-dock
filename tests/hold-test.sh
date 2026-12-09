@@ -26,7 +26,14 @@ function main() {
     local tmp
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
-    clang -O2 -Wall -Werror -o "$tmp/hold" "$ROOT/hold/ghostty-dock-hold.c" || exit 1
+    if [ "$(uname)" = Linux ]; then
+        # gcc's -O2 truncation and unused-result warnings flag bounded
+        # snprintf copies and a best-effort write the Mac's clang accepts.
+        cc -O2 -Wall -Werror -Wno-format-truncation -Wno-unused-result \
+            -o "$tmp/hold" "$ROOT/hold/ghostty-dock-hold.c" || exit 1
+    else
+        clang -O2 -Wall -Werror -o "$tmp/hold" "$ROOT/hold/ghostty-dock-hold.c" || exit 1
+    fi
     # Run outside ~/Desktop: each build is a new unsigned "hold", and as its
     # own launchd job it would get a macOS privacy prompt for the folder.
     cd "$tmp" || exit 1
