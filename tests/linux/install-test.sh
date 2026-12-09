@@ -68,7 +68,7 @@ world "$TMP/home"
 ID=consulting.cloudscale.ghosttydock
 [ -f "$TREE/share/dbus-1/services/$ID.service" ] || ID=$ID-debug
 KB=org.gnome.settings-daemon.plugins.media-keys
-KBP=/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/ghostty-dock/
+KBP=/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/ghostty-dock-jump/
 gsettings set $KB custom-keybindings "['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/']"
 ORIGINAL='{"model":"opus","hooks":{"Stop":[{"matcher":"","hooks":[{"type":"command","command":"/usr/bin/true"}]}]}}'
 echo "$ORIGINAL" >"$HOME/.claude/settings.json"

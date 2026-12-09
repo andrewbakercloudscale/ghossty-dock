@@ -36,7 +36,9 @@ ICON_SIZES=(256 512)
 DBUS_DIR="$DATA_DIR/dbus-1/services"
 UNIT_DIR="$DATA_DIR/systemd/user"
 KB_SCHEMA="org.gnome.settings-daemon.plugins.media-keys"
-KB_PATH="/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/ghostty-dock/"
+# The same entry the app keeps in step with Settings > "Ctrl+Alt+J jumps to the
+# next session" (dock_settings.zig syncJumpHotkey), so there is only ever one.
+KB_PATH="/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/ghostty-dock-jump/"
 KB_BINDING="<Control><Alt>j"
 SCRIPTS=(ghostty-dock ghostty-dock-open ghostty-dock-hook ghostty-dock-context ghostty-dock-browser-mcp
     ghostty-dock-browse ghostty-dock-rc-titles ghostty-dock-screen-gate)
@@ -350,12 +352,15 @@ function gv_string() {
 
 function install_keybinding() {
     gnome_keys_available || return 0
-    local list new cmd
+    local list new cmd settings
+    # Turned off in Settings: leave it off.
+    settings="${XDG_CONFIG_HOME:-$HOME/.config}/ghostty-dock/settings.json"
+    [ -r "$settings" ] && [ "$(jq -r '.jumpHotKey == false' "$settings" 2>/dev/null)" = true ] && return 0
     list=$(gsettings get "$KB_SCHEMA" custom-keybindings 2>/dev/null) || return 0
     new=$(keybinding_list "$list" add "$KB_PATH") || return 0
     cmd="$(printf '%q' "$BIN_DIR/ghostty-dock") focus --next"
     if gsettings set "$KB_SCHEMA" custom-keybindings "$new" 2>/dev/null &&
-        gsettings set "$KB_SCHEMA.custom-keybinding:$KB_PATH" name "$(gv_string "Ghostty Dock: next waiting session")" 2>/dev/null &&
+        gsettings set "$KB_SCHEMA.custom-keybinding:$KB_PATH" name "$(gv_string "Ghostty Dock: next session that needs you")" 2>/dev/null &&
         gsettings set "$KB_SCHEMA.custom-keybinding:$KB_PATH" command "$(gv_string "$cmd")" 2>/dev/null &&
         gsettings set "$KB_SCHEMA.custom-keybinding:$KB_PATH" binding "$(gv_string "$KB_BINDING")" 2>/dev/null; then
         print_success "keybinding: Ctrl+Alt+J goes to the next waiting session (GNOME Settings > Keyboard > Custom Shortcuts)"
