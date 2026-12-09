@@ -193,8 +193,9 @@ function wait_for_pause() {
     trap "rm -f '$wait' '$wait.tmp'" EXIT   # expanded now: \$wait is local
 
     if $LINUX; then
-        # Ghostty Dock's binary is ghostty too; no app, no panel: a notification.
-        if ! pgrep -x ghostty >/dev/null 2>&1 && command -v notify-send >/dev/null 2>&1; then
+        # Ghostty Dock's binary is ghostty too; no app of yours (another
+        # user's does not show the panel), no panel: a notification.
+        if ! pgrep -u "$(id -u)" -x ghostty >/dev/null 2>&1 && command -v notify-send >/dev/null 2>&1; then
             notify-send -a "Ghostty Dock" "$name wants the screen" \
                 "$what. Starts when you stop typing for $QUIET seconds." >/dev/null 2>&1 &
         fi

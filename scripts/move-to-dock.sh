@@ -670,10 +670,12 @@ function is_dock_pid() {
     [[ "$exe" == */ghostty-dock/* ]]
 }
 
-# Stock Ghostty processes (not Ghostty Dock, whose binary is also "ghostty").
+# Your stock Ghostty processes (not Ghostty Dock, whose binary is also
+# "ghostty"). Only yours: another user's /proc/<pid>/exe cannot be read, so
+# is_dock_pid would call even their Ghostty Dock stock.
 function stock_pids() {
     local p
-    for p in $(pgrep -x ghostty); do
+    for p in $(pgrep -u "$(id -u)" -x ghostty); do
         is_dock_pid "$p" || echo "$p"
     done
 }
