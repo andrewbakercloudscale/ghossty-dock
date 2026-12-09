@@ -207,10 +207,12 @@ DX=$(($(row_x runner) - $(row_x idler)))
 [ "$DX" = 6 ] && ok "running steps in 20, the selected row 14 (dx $DX)" || fail "running steps in 20, the selected row 14 (dx $DX)"
 dock_shot rows-rings
 # The glint runs: the running row's ring differs between two moments.
-read -r RX RY < <(awk -F'\t' '$1 == "row" && $3 == "runner" { print $4, $6; exit }' "$ROWS")
-import -window root -crop "300x60+$RX+$RY" "$DOCK_TMP/glint1.png"
+# The row's x, y, width and height are columns 4 to 7 (column 6, the
+# width, was read as y: the crop missed the row).
+read -r RX RY RW RH < <(awk -F'\t' '$1 == "row" && $3 == "runner" { print $4, $5, $6, $7; exit }' "$ROWS")
+import -window root -crop "${RW}x${RH}+$RX+$RY" "$DOCK_TMP/glint1.png"
 sleep 0.7
-import -window root -crop "300x60+$RX+$RY" "$DOCK_TMP/glint2.png"
+import -window root -crop "${RW}x${RH}+$RX+$RY" "$DOCK_TMP/glint2.png"
 AE=$(compare -metric AE "$DOCK_TMP/glint1.png" "$DOCK_TMP/glint2.png" null: 2>&1 | cut -d' ' -f1)
 [ "${AE%.*}" -gt 0 ] 2>/dev/null && ok "the glint moves round the ring ($AE pixels changed)" || fail "the glint moves round the ring ($AE)"
 

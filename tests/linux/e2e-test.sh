@@ -505,7 +505,7 @@ function phase_flow() {
         '[.windows[0].rows[] | select(.name != "beta") | .status] == ["finished","finished"]'
     OUT=$(timeout 20 "$CLI" focus alpha 2>&1)
     check "ghostty-dock focus alpha selects it" 5 selected_is alpha || echo "      out: $OUT"
-    check_dump "alpha, looked at, is idle" 20'.windows[0].rows[] | select(.name == "alpha") | .status == "idle"'
+    check_dump "alpha, looked at, is idle" 20 '.windows[0].rows[] | select(.name == "alpha") | .status == "idle"'
     timeout 20 "$CLI" focus gamma >/dev/null 2>&1
     check_dump "gamma, looked at, is idle" 10 '.windows[0].rows[] | select(.name == "gamma") | .status == "idle"'
     timeout 20 "$CLI" focus beta >/dev/null 2>&1

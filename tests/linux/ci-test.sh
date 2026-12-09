@@ -204,6 +204,10 @@ exit 22
 EOF
 chmod +x "$FB/uname" "$FB/curl"
 zig_version=$(sed -nE 's/^ZIG_VERSION="(.*)"/\1/p' "$ROOT/scripts/build-terminal.sh")
+# The stand-in vendor/ goes on the disk the real one is on: check_host
+# wants 6 GB free there, and $DOCK_TMP may be a small tmpfs (/tmp).
+mkdir -p "$ROOT/build"
+PROBE_VENDOR=$(mktemp -d "$ROOT/build/ci-probe.XXXXXX")
 for pair in x86_64:x86_64 amd64:x86_64 aarch64:aarch64 arm64:aarch64; do
     machine=${pair%%:*} want=${pair#*:}
     rm -f "$DOCK_TMP/curl.log"
@@ -213,13 +217,14 @@ for pair in x86_64:x86_64 amd64:x86_64 aarch64:aarch64 arm64:aarch64; do
     # vendor/zig is never touched.
     FAKE_ARCH=$machine CURL_LOG="$DOCK_TMP/curl.log" PATH="$FB:$PATH" \
         bash -c 'source "$1"; VENDOR="$2"; check_host; fetch_zig' "$ROOT/scripts/linux/ci-probe" \
-        "$ROOT/scripts/linux/setup.sh" "$DOCK_TMP/vendor-$machine" \
+        "$ROOT/scripts/linux/setup.sh" "$PROBE_VENDOR/vendor-$machine" \
         >"$DOCK_TMP/setup.out" 2>&1
     url=$(cat "$DOCK_TMP/curl.log" 2>/dev/null)
     [ "$url" = "https://ziglang.org/download/$zig_version/zig-$want-linux-$zig_version.tar.xz" ] &&
         ok "setup.sh on $machine fetches zig-$want-linux-$zig_version" ||
         { fail "setup.sh on $machine fetched '$url'"; sed 's/^/      /' "$DOCK_TMP/setup.out"; }
 done
+rm -rf "$PROBE_VENDOR"
 x86_url="https://ziglang.org/download/$zig_version/zig-x86_64-linux-$zig_version.tar.xz"
 if curl -fsIL --max-time 20 "$x86_url" >/dev/null 2>&1; then
     ok "the x86_64 Zig tarball is there ($x86_url)"

@@ -111,7 +111,10 @@ function start_app() {
     APP_PATH=/consulting/cloudscale/ghosttydock_debug
     BUS=""
     for _ in $(seq 25); do BUS=$(app_bus) && break; sleep 0.2; done
-    if [ -n "$BUS" ] && gdbus introspect --session --dest "$BUS" --object-path "$APP_PATH" >/dev/null 2>&1; then :; else
+    # introspect succeeds on a path nobody exports (an empty node): the
+    # path is the app's only if its actions are there (a Debug build's is
+    # .._debug, a release build's is not).
+    if [ -n "$BUS" ] && gdbus introspect --session --dest "$BUS" --object-path "$APP_PATH" 2>/dev/null | grep -q 'org\.gtk\.Actions'; then :; else
         APP_PATH=/consulting/cloudscale/ghosttydock
     fi
     S0=$(surface_of 0)

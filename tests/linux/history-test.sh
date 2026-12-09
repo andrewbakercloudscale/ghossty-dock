@@ -186,8 +186,14 @@ sleep 0.6
 
 # Find: the magnifier in the header (left of the ⚙ and the +), then Ctrl+Shift+P.
 # Ghostty's tab bar is hidden while the sidebar shows (Settings), so the
-# header sits right under the debug banner.
-xdotool mousemove $((WX + 232)) $((WY + 116)) click 1
+# header sits under the title bar, 74 px down; a Debug build's banner
+# (blue, across the top) pushes it 42 px further (as in cost-test.sh).
+dock_shot history-header
+FY=$((WY + 74))
+PIX=$(convert "$DOCK_SHOTS/history-header.png" -format '%[pixel:p{800,112}]' info: 2>/dev/null)
+B=$(echo "$PIX" | sed -n 's/^srgb(\([0-9]*\),\([0-9]*\),\([0-9]*\))$/\3 \1/p')
+[ -n "$B" ] && [ "${B% *}" -gt $((${B#* } + 30)) ] && FY=$((FY + 42))
+xdotool mousemove $((WX + 232)) "$FY" click 1
 check_hist "the magnifier opens Find" 5 '.find.open == true'
 xdotool key Escape
 check_hist "Esc closes it" 5 '.find.open == false'
