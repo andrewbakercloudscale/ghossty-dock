@@ -6404,10 +6404,10 @@ index 0000000..b35bf4a
 +}
 diff --git a/macos/Sources/Features/Dock/DockImages.swift b/macos/Sources/Features/Dock/DockImages.swift
 new file mode 100644
-index 0000000..d523360
+index 0000000..3f2d655
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockImages.swift
-@@ -0,0 +1,653 @@
+@@ -0,0 +1,735 @@
 +import AppKit
 +import SwiftUI
 +
@@ -6803,6 +6803,7 @@ index 0000000..d523360
 +        }
 +        .contentShape(Rectangle())
 +        .onTapGesture(count: 2) { DockImageViewer.show(p.file) }
++        .modifier(DockImageActions(file: p.file, number: p.number))
 +        .help(DockImages.tip(p))
 +        .contextMenu { DockImages.menu(p) }
 +        .onAppear { if p.thumb == nil { thumbs.load(p) } }
@@ -6874,13 +6875,34 @@ index 0000000..d523360
 +        Button("Open") { DockImageViewer.show(p.file) }
 +        Button("Open in Preview") { NSWorkspace.shared.open(p.file) }
 +        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([p.file]) }
-+        Button("Copy Image") {
-+            if let img = NSImage(contentsOf: p.file) {
-+                NSPasteboard.general.clearContents()
-+                NSPasteboard.general.writeObjects([img])
-+                shared.copied()
-+            }
++        Button("Copy Image") { copy(p.file) }
++        Button("Save to Downloads") { _ = download(p.file, number: p.number) }
++    }
++
++    /// The image itself on the clipboard, ready to paste anywhere.
++    @discardableResult
++    static func copy(_ file: URL) -> Bool {
++        guard let img = NSImage(contentsOf: file) else { return false }
++        NSPasteboard.general.clearContents()
++        NSPasteboard.general.writeObjects([img])
++        shared.copied()
++        return true
++    }
++
++    /// A copy in ~/Downloads, named for its number, never over another file.
++    static func download(_ file: URL, number: Int) -> URL? {
++        let fm = FileManager.default
++        guard let dir = fm.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return nil }
++        let ext = file.pathExtension.isEmpty ? "png" : file.pathExtension
++        let base = number > 0 ? "Image #\(number)" : file.deletingPathExtension().lastPathComponent
++        var dest = dir.appendingPathComponent("\(base).\(ext)")
++        var n = 2
++        while fm.fileExists(atPath: dest.path) {
++            dest = dir.appendingPathComponent("\(base) \(n).\(ext)")
++            n += 1
 +        }
++        do { try fm.copyItem(at: file, to: dest) } catch { return nil }
++        return dest
 +    }
 +}
 +
@@ -6938,6 +6960,7 @@ index 0000000..d523360
 +            .frame(height: 96)
 +            .clipShape(RoundedRectangle(cornerRadius: 5))
 +            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(DockPalette.grey.opacity(0.35), lineWidth: 1))
++            .modifier(DockImageActions(file: p.file, number: p.number))
 +            .onAppear { if p.thumb == nil { thumbs.load(p) } }
 +            HStack(spacing: 4) {
 +                if p.number > 0 {
@@ -7012,6 +7035,7 @@ index 0000000..d523360
 +        }
 +        .contentShape(Rectangle())
 +        .onTapGesture(count: 2) { DockImageViewer.show(clip.file) }
++        .modifier(DockImageActions(file: clip.file, number: 0))
 +        .help("On your clipboard, not pasted yet. Press ⌘V in a session to paste it")
 +        .contextMenu {
 +            Button("Open") { DockImageViewer.show(clip.file) }
@@ -7040,10 +7064,12 @@ index 0000000..d523360
 +            window = w
 +            return w
 +        }()
-+        let view = NSImageView(image: image)
-+        view.imageScaling = .scaleProportionallyUpOrDown
-+        view.imageFrameStyle = .none
-+        w.contentView = view
++        let number = Int(file.deletingPathExtension().lastPathComponent
++            .split(whereSeparator: { !$0.isNumber }).last ?? "") ?? 0
++        w.contentView = NSHostingView(rootView:
++            Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
++                .frame(maxWidth: .infinity, maxHeight: .infinity)
++                .modifier(DockImageActions(file: file, number: number, always: true)))
 +        w.title = file.lastPathComponent
 +        let screen = NSApp.keyWindow?.screen ?? NSScreen.main
 +        let room = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
@@ -7059,6 +7085,62 @@ index 0000000..d523360
 +        w.center()
 +        NSApp.activate(ignoringOtherApps: true)
 +        w.makeKeyAndOrderFront(nil)
++    }
++}
++
++/// Copy and Save to Downloads, in the image's top right corner while the
++/// pointer is over it (always, in the viewer). Each turns into a tick for a
++/// moment once done; Save shows the file in Finder on a second click.
++struct DockImageActions: ViewModifier {
++    let file: URL
++    let number: Int
++    var always = false
++    @State private var hovering = false
++    @State private var copied = false
++    @State private var saved: URL?
++
++    func body(content: Content) -> some View {
++        content
++            .onHover { hovering = $0 }
++            .overlay(alignment: .topTrailing) {
++                if hovering || always {
++                    HStack(spacing: 4) {
++                        button(copied ? "checkmark" : "doc.on.doc", copied ? "Copied" : "Copy image to the clipboard") {
++                            if DockImages.copy(file) { flash { copied = $0 } }
++                        }
++                        button(saved != nil ? "checkmark" : "arrow.down.to.line",
++                               saved.map { "Saved as \($0.lastPathComponent) in Downloads. Click to show it" }
++                                   ?? "Save a copy to Downloads") {
++                            if let saved { NSWorkspace.shared.activateFileViewerSelecting([saved]); return }
++                            if let url = DockImages.download(file, number: number) {
++                                saved = url
++                                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { saved = nil }
++                            }
++                        }
++                    }
++                    .padding(always ? 10 : 4)
++                    .transition(.opacity)
++                }
++            }
++            .animation(.easeOut(duration: 0.12), value: hovering)
++    }
++
++    private func flash(_ set: @escaping (Bool) -> Void) {
++        set(true)
++        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { set(false) }
++    }
++
++    private func button(_ symbol: String, _ tip: String, _ action: @escaping () -> Void) -> some View {
++        Button(action: action) {
++            Image(systemName: symbol)
++                .font(.system(size: always ? 13 : 10.5, weight: .bold))
++                .foregroundStyle(.white)
++                .frame(width: always ? 30 : 22, height: always ? 30 : 22)
++                .background(Circle().fill(.black.opacity(0.6)))
++                .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1))
++        }
++        .buttonStyle(.plain)
++        .help(tip)
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockLayerAnimation.swift b/macos/Sources/Features/Dock/DockLayerAnimation.swift
