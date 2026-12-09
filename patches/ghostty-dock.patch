@@ -10726,10 +10726,10 @@ index 0000000..2667587
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..2e817a7
+index 0000000..ef3cfc8
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2447 @@
+@@ -0,0 +1,2463 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -12162,11 +12162,14 @@ index 0000000..2e817a7
 +            // reused) gave one project's colour to another.
 +            let folder = best?.project ?? pwd
 +            if let old = tabKeys[id], old.controller === controller, old.key != key,
-+               old.key.hasPrefix("dir:") || old.folder == folder,
 +               !liveSids.contains(old.key), !restarting.contains(old.key),
 +               !tabKeys.contains(where: { $0.key != id && $0.value.key == old.key }),
 +               !built.contains(where: { $0.key == key }) {
-+                carry(from: old.key, to: key)
++                // The same tab keeps its place whatever its key becomes: a
++                // row that moved by itself could take typing meant for
++                // another. Its name and colour go with it only within one
++                // folder.
++                carry(from: old.key, to: key, meta: old.key.hasPrefix("dir:") || old.folder == folder)
 +            }
 +            tabKeys[id] = TabKey(key: key, folder: folder, controller: controller)
 +            let m = meta[key]
@@ -12239,6 +12242,19 @@ index 0000000..2e817a7
 +            let p = place(r)
 +            return DockOrdering.Facts(key: r.key, name: r.name, status: r.status, since: r.since,
 +                                      place: [p.0, p.1], pinned: r.pinned)
++        }
++        // In the order you drag, a row first seen (a new session, shown on
++        // top or at the end) is written into that order where it appeared,
++        // so it stays there: otherwise its place was worked out afresh each
++        // time, from tab positions, and rows not yet dragged could swap.
++        if DockSettings.order == .manual {
++            let manual = DockSettings.manualOrder
++            if !manual.isEmpty, built.contains(where: { !manual.contains($0.key) }) {
++                var list: [String] = []
++                for r in built where !list.contains(r.key) { list.append(r.key) }
++                UserDefaults.standard.set(list + manual.filter { !list.contains($0) },
++                                          forKey: DockSettings.manualOrderKey)
++            }
 +        }
 +        for row in built where closeWhenEmpty[row.id] != nil {
 +            if row.status == .shell && !row.starting {
@@ -12319,13 +12335,13 @@ index 0000000..2e817a7
 +
 +    /// Hands a tab's place in the dragged order, and its name, pin and
 +    /// colour, to the key it has now.
-+    private func carry(from old: String, to new: String) {
++    private func carry(from old: String, to new: String, meta carryMeta: Bool = true) {
 +        var order = DockSettings.manualOrder
 +        if let i = order.firstIndex(of: old), !order.contains(new) {
 +            order[i] = new
 +            UserDefaults.standard.set(order, forKey: DockSettings.manualOrderKey)
 +        }
-+        if let m = meta[old], meta[new] == nil {
++        if carryMeta, let m = meta[old], meta[new] == nil {
 +            meta[new] = m
 +            // A session id stays where it is: claude quitting as the app
 +            // quits, or a key seen for a moment while tabs come back, must not
