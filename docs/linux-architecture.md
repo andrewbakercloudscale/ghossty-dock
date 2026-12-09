@@ -232,6 +232,9 @@ r.settingsPage(.{
 | `GHOSTTY_DOCK_CATALOG=<file>` | The `catalog.json.deflate` the catalog.zig test loads (dock-test.sh sets it; the app looks in `<prefix>/share/ghostty-dock/agent-catalog`, then the XDG data dirs). |
 | `GHOSTTY_DOCK_DEBUG_SETTINGS=<file>` | The Settings window (open, page, pages), whether Ghostty's tab bar is hidden, the theme (selected, config, sidebar, base colour) and the update check (version, state, latest, banner) as JSON. |
 | `GHOSTTY_DOCK_UPDATE_SCRIPT=<file>`, `GHOSTTY_DOCK_UPDATE_DELAY=<s>` | Runs that script in place of `update.sh` for the update check; the first check's delay (default 5). |
+| `GHOSTTY_DOCK_DEBUG_ACTIONS=<file or folder>` | A folder: each `*.act` file in it (`action<TAB>param`) is activated, then deleted (assorted package, every 0.3 s). A file: (restore) each second, lines `<app action> [<string parameter>]` in the file are activated on the application, then the file is removed: headless tests reach `app.dock-*` actions without D-Bus (a `--gtk-single-instance=false` app owns no bus name). Also adds `app.dock-debug-fail <surface>`, which puts a terminal in Ghostty's error state. |
+| `<dump>.restore` | (restore) With the dump on, what the restore banner and Restart show: `{restored, missing, stale, waiting, clean, wait_text, leaving, failed, closed, pending}`. |
+| `GHOSTTY_DOCK_RESTORE_CHECK_SECS=<n>` | (restore) Seconds before a reopened session is checked (20). |
 
 `tests/linux/core-test.sh` shows the pattern: launch with `lib.sh`, read real
 surface ids from the surfaces file, write `srf-<id>.json` with
@@ -361,3 +364,81 @@ Debug: `GHOSTTY_DOCK_DEBUG_NOTIFY=<file>` appends one JSON
 line per thing done. Test: `tests/linux/notify-test.sh` (fake
 notification server + idle monitor in `tests/linux/fake-notifyd.py`,
 `dbus-monitor` for the badge, `focus-thief.py` as "another app").
+
+## Restore (package `restore`)
+
+Pure: `dock/resume.zig` (Resume.swift with the ResumeTests goldens; the
+script's with_bypass / with_remote / claude_cmd; the shell line a restored
+tab runs, under `systemd-inhibit` when CLAUDE_PANEL_CAFFEINATE is on and it
+works), `dock/layout.zig` (layout.json, prune, DockSaveSchedule),
+`dock/procs.zig` (claude sessions, their argv, folder, start time and
+environment from /proc), `dock/restart.zig` (missing-sessions.tsv,
+clean-restart.tsv and handover names, the quiet wait, turn_ended, the old
+login). GTK: `class/dock_restore.zig`.
+
+- **layout.json** (`<state>`, 0600), written every 10 s when it changed
+  (and each minute): `{"version", "saved", "reason", "windows": [{"width",
+  "height", "selected", "tabs": [node]}]}`; a node is a terminal `{"s":
+  surface, "cwd", "sid", "argv": [claude's own args], "name", "handover"}`
+  or a split `{"d": "right"|"down", "ratio", "l", "r"}` (the Mac's keys).
+  Not written before the launch's restore ran, during a restart, or with no
+  window open (a quit closes them one by one: the last save stays).
+- **At launch** (first sidebar refresh): `layout-restart.json` (a restart's,
+  under 30 min old, used once) or, with Reopen Sessions on, layout.json.
+  Sessions already running elsewhere (/proc: a claude with a terminal on
+  that id) or in this app, and sessions whose folder is gone, are dropped
+  from their tree; the first window's lone fresh shell tab is closed once
+  a restored terminal has started (closing it first left Ghostty with no
+  surface, and `quit-after-last-window-closed` quit the app). Each
+  resumed session is checked after 20 s, opened once more, and then listed
+  in `missing-sessions.tsv` (the banner above the list: "N sessions didn't
+  come back", Reopen / Dismiss; plus `app.dock-notify`). A second instance
+  of the same binary does not restore.
+- **Restart** (header ↻, order 900): asks; waits for no busy session (hook
+  running and turn not over, or transcript written in the last 10 s) and
+  10 s without typing (Mutter's IdleMonitor when there is one, and key
+  presses in the app's windows); ⏳ flashes and the orange line counts down;
+  click it for Restart Now / Cancel Restart. Then it writes
+  layout-restart.json, ends its claudes (SIGTERM, 3 s), and a detached
+  helper ends the app and starts the same binary with the same arguments.
+  Clean Restart types the handover prompt into each Claude session, lists
+  them in clean-restart.tsv, waits for the files (15 min at most), and the
+  new app starts each from its handover. Held tabs (Keep tabs running) are
+  the hold package's: a Linux restart restarts every tab.
+- **Actions**: `app.dock-resume "<sid>"` (folder and flags from the closed
+  tabs, the terminals seen, `resume-index.tsv`, else the transcript's cwd),
+  `app.dock-restart "quiet|now|clean|cancel"`, `app.dock-reopen-missing`,
+  `app.dock-reopen-closed`, `app.dock-save-layout`; `win.dock-reopen-closed`
+  is **Ctrl+Shift+Alt+T**: on Linux Ghostty binds Ctrl+Shift+T to New Tab
+  and has no undo of a close (`undo` is unimplemented in GTK), so Reopen
+  Closed reopens the last closed tab at once: its sessions resumed with
+  their flags, its shells in their folders.
+- **A terminal that could not start** (Ghostty's `error` state: no OpenGL
+  context): the page says why, Try Again (same command and folder; a
+  session already running again only has the dead tab closed) and Close
+  Tab; its row shows "didn't start". (No retry on wake yet.)
+- **Old login**: when ~/.claude.json's `oauthAccount` changes, sessions
+  whose claude started (/proc) before the new `.credentials.json` was
+  written are counted ("N sessions still on your old Claude login",
+  Resume Them… which activates `app.dock-restart-session` for each, the rows
+  package's, 1.5 s apart). The macOS case of a login window that crashed
+  or a logout that left tabs in an ended login does not exist on Linux:
+  terminals are children of the app, so they end with the graphical
+  session (and the hold package's holders are per user, not per login
+  window).
+- **Stall watch**: the main thread not answering for 2 s is written to
+  `stalls.log`; once a minute each thread's state, wait channel and
+  syscall (`/proc/self/task`) to `stalls/stall-<epoch>.txt` (Linux has no
+  `sample`; no debugger is attached).
+- `scripts/restart-dock.sh` on Linux (`$OSTYPE` linux*): finds the app
+  through /proc (a `ghostty` under a ghostty-dock folder, or
+  `$GHOSTTY_DOCK_APP_BIN`; with `$GHOSTTY_DOCK_STATE` only the app using
+  it), waits for quiet unless `--now`, asks the app to save, keeps
+  layout.json as layout-restart.json (with the handovers for `--clean`),
+  ends the claudes and the app, and starts the same binary again with its
+  arguments and environment. `--save`/`--restore`/`--reattach` do nothing
+  (the app does it), `--reopen-missing` activates the app's action over
+  D-Bus, `--dry-run` lists the sessions.
+
+`tests/linux/restore-test.sh` covers it with a fake `claude`.
+
