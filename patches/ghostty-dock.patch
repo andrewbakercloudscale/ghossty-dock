@@ -18182,10 +18182,10 @@ index 0000000..db91afc
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..71f3442
+index 0000000..843aa2e
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1442 @@
+@@ -0,0 +1,1463 @@
 +import Charts
 +import SwiftUI
 +
@@ -19273,33 +19273,54 @@ index 0000000..71f3442
 +        let list = slices(s)
 +        let total = max(list.reduce(0) { $0 + $1.1 }, 0.0001)
 +        return UsageCard(title: "By model", trailing: "30 days · \(money(s.month))") {
-+            HStack(alignment: .center, spacing: 16) {
-+                if #available(macOS 14.0, *) {
-+                    Chart(list.indices, id: \.self) { i in
-+                        SectorMark(angle: .value("Spend", list[i].1), innerRadius: .ratio(0.5), angularInset: 1)
-+                            .foregroundStyle(list[i].2)
-+                    }
-+                    .frame(width: 110, height: 110)
++            // Side by side when the pane is wide enough for whole model names; otherwise the key goes under the chart.
++            ViewThatFits(in: .horizontal) {
++                HStack(alignment: .center, spacing: 14) {
++                    modelChart(list, size: 96)
++                    modelKey(list, total).fixedSize(horizontal: true, vertical: false)
 +                }
-+                VStack(alignment: .leading, spacing: 5) {
-+                    ForEach(list.indices, id: \.self) { i in
-+                        HStack(spacing: 6) {
-+                            RoundedRectangle(cornerRadius: 2).fill(list[i].2).frame(width: 9, height: 9)
-+                            Text("\(Int((list[i].1 * 100 / total).rounded()))%").font(.system(size: 11).monospacedDigit())
-+                                .frame(width: 34, alignment: .trailing)
-+                            Text(list[i].0).font(.system(size: 11)).lineLimit(1)
-+                            Spacer()
-+                            Text(money(list[i].1)).font(.system(size: 11).monospacedDigit()).foregroundStyle(DockPalette.grey)
-+                        }
-+                    }
-+                    Divider()
-+                    HStack(spacing: 6) {
-+                        Text("Total").font(.system(size: 11, weight: .semibold))
-+                        Spacer()
-+                        Text(money(total)).font(.system(size: 11, weight: .semibold).monospacedDigit())
-+                    }
++                VStack(alignment: .center, spacing: 10) {
++                    modelChart(list, size: 110)
++                    modelKey(list, total)
 +                }
 +            }
++        }
++    }
++
++    @ViewBuilder
++    private func modelChart(_ list: [(String, Double, Color)], size: CGFloat) -> some View {
++        if #available(macOS 14.0, *) {
++            Chart(list.indices, id: \.self) { i in
++                SectorMark(angle: .value("Spend", list[i].1), innerRadius: .ratio(0.5), angularInset: 1)
++                    .foregroundStyle(list[i].2)
++            }
++            .frame(width: size, height: size)
++        }
++    }
++
++    private func modelKey(_ list: [(String, Double, Color)], _ total: Double) -> some View {
++        VStack(alignment: .leading, spacing: 6) {
++            ForEach(list.indices, id: \.self) { i in
++                HStack(alignment: .firstTextBaseline, spacing: 6) {
++                    RoundedRectangle(cornerRadius: 2).fill(list[i].2).frame(width: 9, height: 9)
++                        .alignmentGuide(.firstTextBaseline) { $0.height - 1 }
++                    Text("\(Int((list[i].1 * 100 / total).rounded()))%").monospacedDigit()
++                        .frame(width: 30, alignment: .trailing)
++                    Text(list[i].0).lineLimit(1).truncationMode(.middle).layoutPriority(1)
++                    Spacer(minLength: 8)
++                    Text(money(list[i].1)).monospacedDigit().foregroundStyle(DockPalette.grey)
++                        .lineLimit(1).fixedSize()
++                }
++                .font(.system(size: 11))
++                .help("\(list[i].0): \(money(list[i].1))")
++            }
++            Divider()
++            HStack(spacing: 6) {
++                Text("Total")
++                Spacer(minLength: 8)
++                Text(money(total)).monospacedDigit().fixedSize()
++            }
++            .font(.system(size: 11, weight: .semibold))
 +        }
 +    }
 +
