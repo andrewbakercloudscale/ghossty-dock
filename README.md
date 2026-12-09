@@ -435,6 +435,11 @@ reports each session's status.
   Without goes on anyway. Settings, App, Permissions lists each one. An ad-hoc signed
   build loses these at each rebuild; a stable signing identity
   (`scripts/sign-id.sh`) keeps them.
+  On Linux there is nothing to grant but notifications: Full Disk Access,
+  Grant All and the launch gate are left out, and Settings → Automation →
+  Permissions only says whether GNOME lets Ghostty Dock's notifications
+  show (Open Settings goes to GNOME's Notifications page). The Finder Quick
+  Actions are Mac only too.
 - **Permissions skipped** (Settings, on by default): new, restarted, moved
   and reopened sessions start with `--dangerously-skip-permissions`, unless
   given a `--permission-mode`. Saved as `CLAUDE_PANEL_BYPASS_PERMISSIONS` in
@@ -453,6 +458,11 @@ reports each session's status.
   and is the `BROWSER` of Claude's commands. It is the
   `ghostty-dock-screen-gate` hook; without the app running it is a
   notification.
+  On Linux the panel sits at the top right of each Ghostty Dock window, over
+  the terminals (GNOME has no panel that floats over every app without
+  taking focus), and when no Ghostty Dock window is active the same comes
+  as a notification with Go Now and Not Now. The countdown reads GNOME's
+  idle time (Mutter's IdleMonitor).
 - **Remote Control reconnects by itself** (Settings, App, on by default):
   when a session's Remote Control drops because the server was unreachable
   or the connection kept dropping, Ghostty Dock types `/remote-control` into
@@ -682,6 +692,13 @@ against the newest Ghostty release.
 - The scripts log to `~/.local/state/ghostty-dock/` (`restart-dock.log`,
   `update.log`, `move-to-dock.log`). A few minutes after the app starts these
   are cut to their last 2000 lines, and notes older than a week are removed.
+- On Linux the app logs to the systemd journal, each line tagged
+  `SYSLOG_IDENTIFIER=ghostty-dock` (and `DOCK_CATEGORY`):
+  `journalctl --user -t ghostty-dock` (or `journalctl -t ghostty-dock`).
+  Every `*.log` in the state folder is cut to its last 2000 lines a few
+  minutes after start. A main thread stuck for 2 seconds or more is noted in
+  `stalls.log` with what the kernel says it waits on (no sampling: a
+  debugger attached to the app is not safe there).
 
 ## When it crashes
 
@@ -701,6 +718,17 @@ Every crash is written down, and the next launch shows it:
   macOS report.
 
 `bash tests/crash-report-test.sh` checks the reader against made-up reports.
+
+On Linux, systemd-coredump keeps the crashes (install `systemd-coredump`;
+Ubuntu's default, apport, is not read). Three seconds after launch Ghostty
+Dock asks `coredumpctl` for crashes of itself and of a tab's holder since
+the last one shown (not stock Ghostty's), adds each, with the crashed
+thread's stack from `coredumpctl info`, to `crashes.log`, and opens the
+**Ghostty Dock crashed** window: **Copy Report**, **Show in Files**, and
+**Report on GitHub…** only once Settings → Automation names an issue page
+(none by default: the upstream repository takes no issues). The reader is
+tested against `tests/crash-report/linux` (a stand-in `coredumpctl` and its
+JSON) by `tests/linux/assorted-test.sh`, and in the dock's Zig tests.
 
 ## If it goes wrong: undo
 

@@ -1,0 +1,19 @@
+           PID: 4242 (ghostty)
+           UID: 1000 (ross)
+           GID: 1000 (ross)
+        Signal: 11 (SEGV)
+     Timestamp: Tue 2026-12-08 14:00:00 SAST (1min ago)
+  Command Line: /home/ross/.local/share/ghostty-dock/bin/ghostty --gtk-single-instance=true
+    Executable: /home/ross/.local/share/ghostty-dock/bin/ghostty
+       Storage: /var/lib/systemd/coredump/core.ghostty.1000.abc.4242.1796731200000000.zst (present)
+  Size on Disk: 1.1M
+       Message: Process 4242 (ghostty) of user 1000 dumped core.
+                
+                Stack trace of thread 4242:
+                #0  0x0000aaaab0001234 apprt.gtk.class.dock_sidebar.DockSidebar.refresh (ghostty + 0x1234)
+                #1  0x0000aaaab0005678 apprt.gtk.class.dock_sidebar.DockSidebar.onRefreshIdle (ghostty + 0x5678)
+                #2  0x0000ffff9a0b1c2d g_main_context_dispatch (libglib-2.0.so.0 + 0x5c2d)
+                
+                Stack trace of thread 4250:
+                #0  0x0000ffff99999999 __futex_abstimed_wait_common (libc.so.6 + 0x9999)
+                ELF object binary architecture: AARCH64

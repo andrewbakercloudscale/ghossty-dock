@@ -1,0 +1,11 @@
+           PID: 5151 (ghostty-dock-ho)
+        Signal: 6 (ABRT)
+  Command Line: /home/ross/.local/bin/ghostty-dock-hold --name tab-1
+    Executable: /home/ross/.local/bin/ghostty-dock-hold
+       Storage: /var/lib/systemd/coredump/core.ghostty-dock-ho.1000.abc.5151.zst (present)
+       Message: Process 5151 (ghostty-dock-ho) of user 1000 dumped core.
+                
+                Stack trace of thread 5151:
+                #0  0x0000ffff9a000001 __pthread_kill_implementation (libc.so.6 + 0x1)
+                #1  0x0000ffff9a000002 abort (libc.so.6 + 0x2)
+                #2  0x0000aaaab1000003 relay (ghostty-dock-hold + 0x3)

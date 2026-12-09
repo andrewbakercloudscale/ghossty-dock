@@ -1,0 +1,4 @@
+[{"time":@T1@,"pid":4242,"uid":1000,"gid":1000,"sig":11,"corefile":"present","exe":"/home/ross/.local/share/ghostty-dock/bin/ghostty","size":1234567},
+{"time":@T2@,"pid":5151,"uid":1000,"gid":1000,"sig":6,"corefile":"present","exe":"/home/ross/.local/bin/ghostty-dock-hold","size":2345},
+{"time":@T2@,"pid":6161,"uid":1000,"gid":1000,"sig":11,"corefile":"present","exe":"/usr/bin/ghostty","size":3456},
+{"time":@T2@,"pid":7171,"uid":1000,"gid":1000,"sig":11,"corefile":"missing","exe":"/usr/bin/vim","size":null}]
