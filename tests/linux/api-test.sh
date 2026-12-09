@@ -237,6 +237,23 @@ fi
 grep -q '^dock-browse	https://example.com/x$' "$GHOSTTY_DOCK_DEBUG_API" && ok "url asks for app.dock-browse" || fail "url asks for app.dock-browse"
 cli url "file:///etc/passwd"
 expect "url: web links only" 1 'not a web link'
+# Beside the caller's own terminal (the CLI sends its GHOSTTY_DOCK_SURFACE),
+# not the tab in front; view --hidden loads without showing.
+S0=$(surface_of 0)
+GHOSTTY_DOCK_SURFACE="$S0" cli view "$DOCK_TMP/readme.md" --hidden
+grep -q "^dock-view	$S0	$DOCK_TMP/readme.md	hidden\$" "$GHOSTTY_DOCK_DEBUG_API" &&
+    ok "view --hidden goes beside the caller's terminal" || fail "view --hidden goes beside the caller's terminal: $(tail -3 "$GHOSTTY_DOCK_DEBUG_API")"
+GHOSTTY_DOCK_SURFACE="$S0" cli url "https://example.com/y"
+grep -q "^dock-browse	$S0	https://example.com/y\$" "$GHOSTTY_DOCK_DEBUG_API" &&
+    ok "url goes beside the caller's terminal" || fail "url goes beside the caller's terminal: $(tail -3 "$GHOSTTY_DOCK_DEBUG_API")"
+# No debugging port (Linux: the tools start their own Chromium): browser
+# readies this tab's pane and does not wait for one.
+if ! curl -fs --max-time 1 http://127.0.0.1:9223/json/version >/dev/null 2>&1; then
+    GHOSTTY_DOCK_SURFACE="$S0" cli browser
+    expect "browser with no debugging port succeeds at once" 0 'browser tools start their own Chromium'
+    grep -q "^dock-browse	$S0		hidden\$" "$GHOSTTY_DOCK_DEBUG_API" &&
+        ok "browser readies the pane beside the caller's terminal" || fail "browser readies the pane beside the caller's terminal: $(tail -3 "$GHOSTTY_DOCK_DEBUG_API")"
+fi
 # Chromium's debugging port, faked: what the browser op waits for.
 python3 -c '
 import http.server

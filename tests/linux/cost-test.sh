@@ -149,6 +149,10 @@ check_cost "the line under the row: branch, ahead, dirty, PR, port" 20 \
 check_cost "right-click knows the PR and the port" 5 \
     ".rows[] | select(.name == \"alpha\") | .pr == \"https://example.invalid/pr/42\" and .ports == [$PORT]"
 check_cost "a folder that is not a repo has no line" 5 '.rows[] | select(.name == "beta") | .line == null'
+# `ghostty-dock list` shows the PR too (DockAPI.describe's "pr").
+LIST=$(timeout 20 "$DOCK_ROOT/bin/ghostty-dock" list --json 2>&1)
+jq -e '.[] | select(.name == "alpha") | .pr == 42' <<<"$LIST" >/dev/null 2>&1 &&
+    ok "list --json has the PR number" || fail "list --json has the PR number: $LIST"
 check_cost "spend already over at launch is not told" 5 '.alerts == []'
 sleep 1
 dock_shot cost-rows

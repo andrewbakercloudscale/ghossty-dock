@@ -38,7 +38,8 @@ GTK classes (`class/`):
 | `dock_settings.zig` | The Settings window (`Adw.PreferencesWindow`, one page per registered settings page: Sidebar 10, Theme 20, Notifications 30, Bell 35 (`notify.page`), Shortcuts 40, Usage 45 (`usage.page`), App 50, Automation 60 (`assorted.automation`), Viewer & Browser 60 (`viewer.page`), About 90; a setting lives on one page only, so cost, personal and compact register no page of their own: their switches are on Sidebar and Notifications, as on the Mac), the ⚙ header button, `app.dock-settings "<page>"`, `app.dock-setting "<name>\t<value>"` (sets a setting through its widget), `app.dock-jump` (the GNOME ⌃⌥J), Ctrl+, (Ghostty's `open_config`, redirected in `application.zig`), hiding Ghostty's tab bar while the sidebar shows (`window.zig` asks `hidesTabBar`). |
 | `dock_theme.zig` | Settings → Theme; `apply` writes `<state>/theme.conf` and reloads the config; `loadConfig` (used by `application.zig` in place of `Config.load`) reads `theme.conf` last; the sidebar's theme stylesheet. |
 | `dock_about.zig` | Settings → About, the version from `<prefix>/share/ghostty-dock/version.env` (`scripts/linux/stamp-version.sh`, run by `dock-build.sh`), the update check (`update.sh --check` 5 s after launch, then daily), the update banner (a footer section moved to the top of the sidebar). |
-| `dock_core.zig` | The core's own registrations: row ✕, header +, Mark as Read / Unread, Close Tab, `win.dock-next-waiting` (Ctrl+Alt+J). Read it as the worked example. |
+| `dock_core.zig` | The core's own registrations: row ✕, header +, Mark as Read / Unread, Close Tab, `win.dock-next-waiting` (Ctrl+Alt+J, every window's rows), the session keys (Alt+1–8 and Alt+9, Ctrl+Tab and Ctrl+Shift+Tab by the sidebar's order, by tab order with it hidden; Ctrl+Shift+S shows or hides the sidebar). Read it as the worked example. |
+| `dock_status.zig` | (status) What the hook's files miss (`DockState.fixes`, `session.Fixes`; pure half `dock/status.zig`): Esc or an API error ends a turn with no Stop hook (transcript), a question answered whose hook was cancelled, a screen with no sign of work for three checks, a done session working again on screen, subagents at work. Writes the row file of a resuming tab whose start hook was cut off (20 s). Optimise for Memory Use: parks a session idle 30 min (`ghostty-dock-hold park`, `DockState.parked`); `GHOSTTY_DOCK_PARK_SECS` for tests. `tests/linux/status-test.sh`. |
 | `dock_hold.zig` | Keep tabs running, GTK part: `prepareEnv` (from `surface.zig`'s env builder) asks for the holder beside the app (or `$GHOSTTY_DOCK_HOLD_BIN`) while `dock.holdSessions` is on; the app's first terminal reattaches the oldest holder the last app left detached and opens a tab running `ghostty-dock-hold attach <name>` for each other one; `quitting()` (from `Application.quitNow`) writes `hold/quitting`. The holder itself (repo `hold/`, built by `dock-build.sh` into `zig-out/bin`) owns the pty, the 0600 socket, `hold/<name>.surface` and the 4 MB replay. Test: `tests/linux/hold-test.sh`. |
 | `dock_personal.zig` (+ pure `dock/personal.zig`, `dock/clash.zig`) | The personal package (DockTint, DockOrdering, DockClash): Rename…, Pin, Colour (🎨 header button, Colour… picker, Colourise submenu), row and terminal tint (`dock.colourStrength`, `<state>/backgrounds/<sid>`), ⋮⋮ drag and Move Up / Down (`dock.order` manual, `dock.manualOrder`), group headings and folds (`dock.collapsed`, `dock.groupNames`), Child Terminal Here…, New Session in a Worktree…, the "Same folder as …" clash warning. Per-row data lives in `dock.rowMeta`. Debug dump: `GHOSTTY_DOCK_DEBUG_PERSONAL`. Test: `tests/linux/personal-test.sh`. |
 | `dock_rows.zig` | (rows) Allow/Deny and choices under a waiting row, ↻ Restart, Undock, the Undocked footer with Dock, the rings and stepping in, double-click on the sidebar's edge, "16" when narrow, View Prompts. App actions `app.dock-answer`, `app.dock-restart-session`, `app.dock-undock-session` (surface id), `app.dock-dock-session` (session id or claude pid); `scripts/move-to-dock.sh` on Linux calls them over D-Bus (`gapplication action`). The header buttons never squash: with every package merged they need about 365 px, so that is the sidebar's real minimum, where a double-click on the edge lands and what is saved. |
@@ -71,7 +72,11 @@ selected, a tab's title changing, window focus, the file monitor and the
    each `Surface.getDockId()`: the tab's surface ids (splits give several).
 2. Each id → `DockState.sessions.get(id)` (from `srf-<id>.json`). The most
    urgent one wins (`order.bestOf`, with `Seen` turning done into finished
-   or idle). No file: status `shell`.
+   or idle, and `DockState.fixes` correcting the hook's word: see "Status
+   corrections" below). No file: a parked tab (`DockState.parked`) is still
+   its session's row, idle; a tab opened with `claude --resume <id>`
+   (`Surface.getResumedSession`) is keyed by that session for its first
+   two minutes (`starting`); else status `shell`.
 3. Name: the session's `name`, else the tab title (cleaned), else the
    folder of the active surface's pwd. Your rename/pin/colour come from
    `dock.rowMeta` by key (`session_id`, or `dir:<pwd>` for a shell).
@@ -93,6 +98,22 @@ steps in 20 px (28 when selected), the selected row 14 px otherwise (README
 
 Known limit: each window's sidebar lists that window's tabs only (the Mac
 lists every window).
+
+### Status corrections
+
+The hook's word is not always right: Claude Code runs no Stop hook after
+Esc or an API error, cancels hooks it gives up on, and a blocking Stop hook
+sends Claude back to work with no new hook. `class/dock_status.zig` keeps
+`DockState.fixes` (session ids), as DockSessions does on the Mac:
+`interrupted` (a busy session whose transcript's last entry is the turn's
+end marker or "[Request interrupted by user…]", or whose screen has shown
+no sign of work for three 3 s checks with its transcript unchanged for
+10 s), `answered` (a waiting session whose conversation went on),
+`resumed` (a done one whose screen shows Claude working), `with_agents`
+(subagents at work). `session.fixedStatus` applies them in the Mac's
+order. A row is `selected` when it is its window's selected tab, and
+`on_screen` when that window is also active: notifications and the raise
+go by `on_screen`, as the Mac's `selected` (key window only).
 
 ## The extension registry
 
@@ -126,7 +147,13 @@ same keys: `DockState` takes the keys off the other action at startup and
 again after each config reload (Ctrl+Shift+O is the Overview, not Ghostty's
 split-right). Keybinds Ghostty handles inside the terminal without a menu
 accelerator (e.g. select_all on Ctrl+Shift+A) are already behind app
-accelerators.
+accelerators. App accelerators run before the terminal sees the key, so a
+dock shortcut never uses a key terminal programs need (Ctrl+letter, as
+Ctrl+P is previous-history in shells, up in vim and Claude Code): Find is
+Ctrl+Shift+P. Settings → Shortcuts lists the Ghostty defaults the dock took
+(`dock/shortcuts.zig` `displaced`): select_all, the inspector, split
+right/down, the command palette, and goto_tab / next_tab while the sidebar
+shows.
 
 ### A row part
 
@@ -241,7 +268,7 @@ r.settingsPage(.{
 | `<dump>.restore` | (restore) With the dump on, what the restore banner and Restart show: `{restored, missing, stale, waiting, clean, wait_text, leaving, failed, closed, pending}`. |
 | `GHOSTTY_DOCK_RESTORE_CHECK_SECS=<n>` | (restore) Seconds before a reopened session is checked (20). |
 | `GHOSTTY_DOCK_NO_RESTORE=1` | (restore) No reopening from layout.json at launch (a restart's layout-restart.json still is). `tests/linux/lib.sh` sets it unless the test sets `DOCK_RESTORE=1`, so tests that relaunch the app do not get the last run's tabs back. |
-| `GHOSTTY_DOCK_DEBUG_ROWS=<file>` | (rows) Every second: `title`, `edge` (the sidebar's edge x, y, width), `row` (name, X-window x y w h, CSS classes), `button` (kind, label, x y w h, sensitive) and `undocked` lines, tab-separated, for clicking real buttons with xdotool (`tests/linux/rows-test.sh`). |
+| `GHOSTTY_DOCK_DEBUG_ROWS=<file>` | (rows) Every second: `title`, `edge` (the sidebar's edge x, y, width), `row` (name, X-window x y w h, CSS classes), `button` (kind, label, x y w h, sensitive), `undocked` and `counter` (the header's undocked count) lines, tab-separated, for clicking real buttons with xdotool (`tests/linux/rows-test.sh`). |
 
 `tests/linux/core-test.sh` shows the pattern: launch with `lib.sh`, read real
 surface ids from the surfaces file, write `srf-<id>.json` with
@@ -261,11 +288,11 @@ opener) and fallbacks for a missing `uuidgen` / `column`.
 
 | Op | What it does |
 | --- | --- |
-| `list` | Every window's rows as the Mac writes them: `name`, `status`, `folder`, `selected`, `session_id`, `prompt`, `branch` (`.git/HEAD`), `ports` (TCP listeners under `claude_pid`, from `/proc`), `cost` and `context` (the transcript, priced as DockCost), plus `surface`. |
+| `list` | Every window's rows as the Mac writes them: `name`, `status`, `folder`, `selected`, `session_id`, `prompt`, `branch` (`.git/HEAD`), `ports` (TCP listeners under `claude_pid`, from `/proc`), `cost` and `context` (the transcript, priced as DockCost), `pr` (the branch's pull request number, from the cost package's `gh` lookup), plus `surface`. `selected` is true for one row: the selected tab of the window last active. |
 | `focus` | `target`: session id, exact name, folder, then name prefix (`dock/api.zig` `find`); `--next`: the next waiting row after the selected one, else the next finished one. Selects the tab and presents its window. |
 | `send` / `keys` / `read` | Paste text (+ Enter); named keys (`enter esc tab backspace up down left right space delete home end pageup pagedown ctrl-<letter>`); the visible screen or `scrollback`, `lines` = last N non-blank-footed lines. `wait` is the CLI polling `read`. |
 | `notify` | Activates `app.dock-notify` `{"title","body","surface","urgent"}`; with no owner, a plain GNotification. |
-| `view` / `url` / `browser` | Activate `app.dock-view` `<path>` / `app.dock-browse` `<url>` (`about:blank` for `browser --show`); "not in this build" when no package owns them. |
+| `view` / `url` / `browser` | Activate `app.dock-view` / `app.dock-browse` with `<surface>\t<path or url>[\thidden]` (beside the caller's terminal, the CLI's `GHOSTTY_DOCK_SURFACE`; the bare payload with none): `view --hidden` loads without showing, `url` takes http(s) only, `browser` readies the pane beside the tab (hidden unless `--show`). The CLI's `browser` does not wait for a debugging port on Linux: the WebKit pane has none, and the dock-browser tools start their own Chromium on 9223 (`docs/linux-viewer.md`). "not in this build" when no package owns them. |
 | `open` | `{"cwd","command","name","window"}`: a new tab (or window) in `cwd` running `command` (closes when it ends) titled `name`; answers the new terminal's id. The same as `app.dock-open`, which this package registers. |
 
 Pure parts: `dock/api.zig` (file names, matching, `--next`, keys, last

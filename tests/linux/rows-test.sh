@@ -267,6 +267,19 @@ function start_claude_tab() {
     echo "$s $p"
 }
 awk -F'\t' '{ print $3 }' "$SURF" >"$DOCK_TMP/known"
+# Restart from the keyboard (⌘⇧R on the Mac): the selected session.
+read -r SK PK < <(start_claude_tab keyed sid-keyed)
+check "the new session's tab is selected" 15 dump_has '[.windows[0].rows[] | select(.selected) | .name] == ["keyed"]'
+xdotool key ctrl+shift+r
+check "Ctrl+Shift+R restarts the selected session" 15 bash -c "! kill -0 $PK 2>/dev/null"
+check "and resumes it with its flags" 15 \
+    bash -c "cat '$FAKE_DIR'/claude-args.* 2>/dev/null | tr '\n' ' ' | grep -qx -- '--resume sid-keyed --verbose '"
+check "its old tab closes" 15 bash -c "! grep -q '$SK' '$SURF'"
+NEWP=$(basename "$(ls "$FAKE_DIR"/claude-args.* | head -1)" | cut -d. -f2)
+kill "$NEWP" 2>/dev/null
+rm -f "$FAKE_DIR"/claude-args.*
+wait_for 10 bash -c "[ \"\$(awk 'END { print NR }' '$SURF')\" = $(wc -l <"$DOCK_TMP/known") ]"
+awk -F'\t' '{ print $3 }' "$SURF" >"$DOCK_TMP/known"
 read -r SU PU < <(start_claude_tab undocker sid-undock)
 echo "$SU" >>"$DOCK_TMP/known"
 mv "$DOCK_TMP/bin/ghostty.fake" "$DOCK_TMP/bin/ghostty"
@@ -305,12 +318,15 @@ jq -nc --argjson pid "$PO" --arg cwd "$DOCK_TMP/proj" --argjson now "$(date +%s)
       name:"outsider",claude_pid:$pid,ghostty_pid:1,tty:"pts/99"}' >"$SESS/tty-pts99.json"
 check "a claude session of another terminal is listed under Undocked" 10 \
     bash -c "grep -qP '^undocked\t0\toutsider\tUndocked$' '$ROWS'"
+check "the header counts it (a counter for undocked sessions)" 10 \
+    bash -c "grep -qP '^counter\t0\tundocked\t1$' '$ROWS'"
 dock_shot rows-undocked
 click rows-dock "" ""
 check "Dock stops it there" 15 bash -c "! kill -0 $PO 2>/dev/null"
 check "and resumes it in a tab here with its flags" 15 \
     bash -c "cat '$FAKE_DIR'/claude-args.* 2>/dev/null | tr '\n' ' ' | grep -qx -- '--resume sid-dock --dangerously-skip-permissions '"
 check "and the Undocked list empties" 10 bash -c "! grep -q '^undocked' '$ROWS'"
+check "and its counter goes" 10 bash -c "! grep -q '^counter' '$ROWS'"
 NEWP=$(basename "$(ls "$FAKE_DIR"/claude-args.* | head -1)" | cut -d. -f2)
 kill "$NEWP" 2>/dev/null
 rm -f "$FAKE_DIR"/claude-args.*

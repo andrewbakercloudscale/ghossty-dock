@@ -7,7 +7,7 @@
 # (the first run fills History from them), closes a tab with a fake
 # session in it, opens the History bar, searches names and what was said,
 # folds it with a click elsewhere, reopens from it, and drives Find
-# (Ctrl+P, ↑↓, Return, Esc). It reads GHOSTTY_DOCK_DEBUG_HISTORY (the
+# (Ctrl+Shift+P, ↑↓, Return, Esc). It reads GHOSTTY_DOCK_DEBUG_HISTORY (the
 # entries, the bar's rows, Find's hits and what was asked of other
 # packages, such as "resume <sid>" for app.dock-resume).
 # Screenshots: build/screenshots/history-*.png.
@@ -184,7 +184,7 @@ xdotool mousemove $((WX + 60)) $((WY + WH - 280 - 34 - 14)) click 1
 check_hist "clicking the bar again folds it" 5 '.open == false'
 sleep 0.6
 
-# Find: the magnifier in the header (left of the ⚙ and the +), then Ctrl+P.
+# Find: the magnifier in the header (left of the ⚙ and the +), then Ctrl+Shift+P.
 # Ghostty's tab bar is hidden while the sidebar shows (Settings), so the
 # header sits right under the debug banner.
 xdotool mousemove $((WX + 232)) $((WY + 116)) click 1
@@ -195,8 +195,8 @@ sleep 0.5
 xdotool mousemove $((WX + WW - 200)) $((WY + 300)) click 1
 xdotool key ctrl+Page_Up
 wait_json 5 "$DUMP" '[.windows[0].rows[] | select(.selected) | .name] != ["alpha"]' || fail "another tab is selected"
-xdotool key ctrl+p
-check_hist "Ctrl+P opens Find with every tab, then the closed sessions" 5 \
+xdotool key ctrl+shift+p
+check_hist "Ctrl+Shift+P opens Find with every tab, then the closed sessions" 5 \
     '.find.open == true and ([.find.hits[].kind] | index("closed") != null) and .find.hits[0].kind == "row"'
 xdotool type --delay 40 "alp"
 check_hist "Find matches what was typed, best first" 5 '.find.query == "alp" and .find.hits[0].name == "alpha" and .find.index == 0'
@@ -213,7 +213,7 @@ xdotool key Return
 check_hist "Return goes to the tab and closes Find" 5 '.find.open == false and ([.actions[] | select(. == "focus sid-alpha")] | length == 2)'
 wait_json 5 "$DUMP" '[.windows[0].rows[] | select(.selected) | .name] == ["alpha"]' &&
     ok "alpha's tab is selected" || fail "alpha's tab is selected ($(jq -c '[.windows[0].rows[] | select(.selected) | .name]' "$DUMP"))"
-xdotool key ctrl+p
+xdotool key ctrl+shift+p
 xdotool type --delay 40 "Site head"
 check_hist "closed sessions are in Find" 5 '.find.hits[0] == {"kind": "closed", "name": "Site header"}'
 xdotool key Return
@@ -221,10 +221,16 @@ check_hist "Return on a closed one reopens it (app.dock-resume)" 5 '.find.open =
 # With restore merged, app.dock-resume opens a tab: let its terminal take
 # the focus before Find opens again (else Esc goes to that terminal).
 sleep 2
-xdotool key ctrl+p
+xdotool key ctrl+shift+p
 check_hist "Find opens again" 5 '.find.open == true'
 xdotool key Escape
 check_hist "Esc closes Find" 5 '.find.open == false'
+# Ctrl+P is the terminal's (previous-history in the shell, up in vim and
+# Claude Code): it must not open Find.
+sleep 0.5
+xdotool key ctrl+p
+sleep 1
+check_hist "Ctrl+P is left to the terminal" 2 '.find.open == false'
 
 kill "$DOCK_PID" 2>/dev/null
 wait "$DOCK_PID" 2>/dev/null

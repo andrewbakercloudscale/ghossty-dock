@@ -158,6 +158,18 @@ function cmd_browser() {
     *) usage ;;
     esac
     call "$(jq -nc --arg s "$(own_surface)" --argjson v "$show" '{op:"browser", surface:$s, show:$v}')" >/dev/null || exit 1
+    # Linux: the browser beside the tab is WebKitGTK, with no debugging
+    # port; Claude's dock-browser tools start a Chromium of their own on
+    # $BROWSER_URL when they first need it (ghostty-dock-browser-mcp). So
+    # nothing to wait for: say where the tools' browser is if it is up.
+    if [ "$(uname -s)" = Linux ]; then
+        if curl -fs --max-time 1 "$BROWSER_URL/json/version" >/dev/null 2>&1; then
+            echo "$BROWSER_URL"
+        else
+            echo "the browser beside this tab is ready; Claude's browser tools start their own Chromium on $BROWSER_URL when first used" >&2
+        fi
+        return 0
+    fi
     local tries=$((BROWSER_WAIT_SECS * 10))
     until curl -fs --max-time 1 "$BROWSER_URL/json/list" 2>/dev/null | jq -e 'any(.[]; .type == "page")' >/dev/null; do
         tries=$((tries - 1))
