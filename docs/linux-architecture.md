@@ -206,6 +206,8 @@ r.settingsPage(.{
 | `GHOSTTY_DOCK_DEBUG_DUMP=<file>` | After each refresh (50 ms debounce), writes the sidebars as shown: `{"windows":[{"title","visible","filter","counts","selected_position","shown","rows":[{"name","key","status","text","prompt","title","selected","shown","tab","surfaces"}]}]}`. |
 | `GHOSTTY_DOCK_STATE=<dir>` | State dir in place of `~/.local/state/ghostty-dock`. |
 | `GHOSTTY_DOCK_DEBUG_API=<file>` | Appends `<action>\t<parameter>` for each app action the API activates (api package). |
+| `GHOSTTY_DOCK_DEBUG_COST=<file>` | After each cost pass, writes the figures, the lines shown and the alerts sent as JSON (cost package). |
+| `GHOSTTY_DOCK_COST_EVERY=<seconds>` | Seconds between cost passes (default 15; cost-test.sh uses 2). |
 
 `tests/linux/core-test.sh` shows the pattern: launch with `lib.sh`, read real
 surface ids from the surfaces file, write `srf-<id>.json` with
@@ -236,6 +238,26 @@ Pure parts: `dock/api.zig` (file names, matching, `--next`, keys, last
 lines, row JSON, open/notify parameters) and `dock/api_facts.zig` (branch,
 ports, cost). `GHOSTTY_DOCK_DEBUG_API=<file>` appends `<action>\t<param>`
 for each action the API activates. Test: `tests/linux/api-test.sh`.
+
+## Cost, the git line and spend alerts (package `cost`)
+
+`class/dock_cost.zig` is DockCost.swift, DockBudget.swift and the row line of
+DockWorkspace.swift. Each row's status line ends with `168k ctx · $3.02`
+(the $ only with `dock.showCost`; subagents included), and a line under the
+row shows branch, PR and ports (`feat ↑1 ●1 · #42 · :38123`). The row menu
+gets "Open Pull Request #N" and "Open localhost:PORT"; Settings gets a
+"Spend" page (`cost.page`). Alerts (warning, cap, today) go through
+`app.dock-notify`; the cap presses Escape in the running session's surface.
+
+A 1 s registry tick starts a pass every 15 s (or at once when a session
+opens). Transcripts and `/proc` are read on a worker thread; git and gh run
+as async `Gio.Subprocess`, killed after 10 s, one per folder at a time, a PR
+lookup at most every 2 minutes per folder and branch. What was read is kept in
+`<state>/cost-cache.json` (0600). Pure parts: `dock/cost.zig` (prices, the
+incremental transcript `Meter`, `Budget` alert rules) and
+`dock/cost_workspace.zig` (git/gh output, ports from `/proc`).
+`dock/api_facts.zig` prices transcripts through `dock/cost.zig`. Test:
+`tests/linux/cost-test.sh` (fixtures in `tests/linux/fixtures/cost`).
 
 ## Feature packages: what each adds
 
