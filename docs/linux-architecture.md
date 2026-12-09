@@ -208,6 +208,8 @@ r.settingsPage(.{
 | `GHOSTTY_DOCK_DEBUG_API=<file>` | Appends `<action>\t<parameter>` for each app action the API activates (api package). |
 | `GHOSTTY_DOCK_DEBUG_COST=<file>` | After each cost pass, writes the figures, the lines shown and the alerts sent as JSON (cost package). |
 | `GHOSTTY_DOCK_COST_EVERY=<seconds>` | Seconds between cost passes (default 15; cost-test.sh uses 2). |
+| `GHOSTTY_DOCK_DEBUG_AGENTS=<file>` | Writes the Agents window as JSON (`open`, `page`, `running`, `activity`, `setup`, `find`) whenever it changes (agents package). |
+| `GHOSTTY_DOCK_CATALOG=<file>` | The `catalog.json.deflate` the catalog.zig test loads (dock-test.sh sets it; the app looks in `<prefix>/share/ghostty-dock/agent-catalog`, then the XDG data dirs). |
 
 `tests/linux/core-test.sh` shows the pattern: launch with `lib.sh`, read real
 surface ids from the surfaces file, write `srf-<id>.json` with
@@ -258,6 +260,28 @@ incremental transcript `Meter`, `Budget` alert rules) and
 `dock/cost_workspace.zig` (git/gh output, ports from `/proc`).
 `dock/api_facts.zig` prices transcripts through `dock/cost.zig`. Test:
 `tests/linux/cost-test.sh` (fixtures in `tests/linux/fixtures/cost`).
+
+## The Agents window (package `agents`)
+
+`class/dock_agents.zig` is DockAgents*.swift: a header button (mauve, green
+with a count while subagents run; a 1 s registry tick counts them),
+`win.dock-agents` on Ctrl+Shift+A and `app.dock-agents` `<page>`
+(`activity`, `setup`, `find`). Three pages, Ctrl+1..3:
+
+- Activity: tiles, the Spend line, agents used today, background
+  `claude -p` runs and each session's subagents (Live / Today / All),
+  rebuilt on a worker thread; a click goes to the session's tab.
+- Set Up (`class/dock_agents_setup.zig`): user, project, plugin and
+  built-in agent definitions, with an editor (Ctrl+S saves).
+- Find Agents (`class/dock_agents_find.zig`): the shipped catalogue
+  (`Resources/agent-catalog`, copied to `zig-out/share/ghostty-dock` by
+  dock-build.sh), search, Space ticks, Return installs into the selected
+  session's project; installs are recorded in `<state>/added-agents.json`
+  (0600). "Start a Session as It" uses `app.dock-open`.
+
+Pure parts: `dock/agents.zig` (transcripts, meta files, the Activity model;
+prices through `dock/cost.zig`) and `dock/catalog.zig` (definitions, the
+catalogue, install ledger). Test: `tests/linux/agents-test.sh`.
 
 ## Feature packages: what each adds
 
