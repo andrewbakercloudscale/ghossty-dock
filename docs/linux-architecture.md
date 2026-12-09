@@ -17,6 +17,10 @@ reachable from Ghostty's own test root through `src/apprt/gtk.zig`):
 | `dock/settings.zig` | `settings.json` with every Mac key (`dock.*`) and its Mac default; unknown keys kept; atomic 0600 writes. |
 | `dock/registry.zig` | The registry's pure parts: slots, menu sections, `Ordered(T)`, status `transitions`. |
 | `dock/hold.zig` | Keep tabs running (DockHold.swift), pure part: `wrapExec` (called from `termio/Exec.zig` on Linux) takes `GHOSTTY_DOCK_HOLD_WRAP` / `GHOSTTY_DOCK_HOLD_ATTACH` out of the environment and puts `ghostty-dock-hold new [--shell <sh>] --` (or `attach <name>`) in front of Ghostty's own argv, so shell integration survives; `parseList` reads `ghostty-dock-hold list`. |
+| `dock/theme.zig` | The 43 themes in three groups, theme files, the sidebar colours and CSS for a theme, the config's `theme` (light/dark), `theme.conf`, Claude Code's light/dark. |
+| `dock/options.zig` | `~/.config/claude-panel/options` (permissions skipped, keep awake, Remote Control mode). |
+| `dock/updates.zig` | The build stamp (`version.env`), `update.sh --check` output, the update log, the daily check. |
+| `dock/autostart.zig`, `dock/shortcuts.zig` | The XDG autostart entry (open at login); what Settings → Shortcuts calls each window action. |
 
 GTK classes (`class/`):
 
@@ -28,6 +32,9 @@ GTK classes (`class/`):
 | `dock_row.zig` + `ui/1.5/dock-row.blp` | The row widget: status icon and colour, name, status text, waiting prompt, and the slots registry parts go in. Right-click opens the row menu. |
 | `dock_registry.zig` | The extension registry (below). |
 | `dock_extensions.zig` | The one registration file: one line per feature package. |
+| `dock_settings.zig` | The Settings window (`Adw.PreferencesWindow`, one page per registered settings page: Sidebar 10, Theme 20, Notifications 30, Shortcuts 40, App 50, About 90), the ⚙ header button, `app.dock-settings "<page>"`, `app.dock-setting "<name>\t<value>"` (sets a setting through its widget), `app.dock-jump` (the GNOME ⌃⌥J), Ctrl+, (Ghostty's `open_config`, redirected in `application.zig`), hiding Ghostty's tab bar while the sidebar shows (`window.zig` asks `hidesTabBar`). |
+| `dock_theme.zig` | Settings → Theme; `apply` writes `<state>/theme.conf` and reloads the config; `loadConfig` (used by `application.zig` in place of `Config.load`) reads `theme.conf` last; the sidebar's theme stylesheet. |
+| `dock_about.zig` | Settings → About, the version from `<prefix>/share/ghostty-dock/version.env` (`scripts/linux/stamp-version.sh`, run by `dock-build.sh`), the update check (`update.sh --check` 5 s after launch, then daily), the update banner (a footer section moved to the top of the sidebar). |
 | `dock_core.zig` | The core's own registrations: row ✕, header +, Mark as Read / Unread, Close Tab, `win.dock-next-waiting` (Ctrl+Alt+J). Read it as the worked example. |
 | `dock_hold.zig` | Keep tabs running, GTK part: `prepareEnv` (from `surface.zig`'s env builder) asks for the holder beside the app (or `$GHOSTTY_DOCK_HOLD_BIN`) while `dock.holdSessions` is on; the app's first terminal reattaches the oldest holder the last app left detached and opens a tab running `ghostty-dock-hold attach <name>` for each other one; `quitting()` (from `Application.quitNow`) writes `hold/quitting`. The holder itself (repo `hold/`, built by `dock-build.sh` into `zig-out/bin`) owns the pty, the 0600 socket, `hold/<name>.surface` and the 4 MB replay. Test: `tests/linux/hold-test.sh`. |
 | `dock_personal.zig` (+ pure `dock/personal.zig`, `dock/clash.zig`) | The personal package (DockTint, DockOrdering, DockClash): Rename…, Pin, Colour (🎨 header button, Colour… picker, Colourise submenu), row and terminal tint (`dock.colourStrength`, `<state>/backgrounds/<sid>`), ⋮⋮ drag and Move Up / Down (`dock.order` manual, `dock.manualOrder`), group headings and folds (`dock.collapsed`, `dock.groupNames`), Child Terminal Here…, New Session in a Worktree…, the "Same folder as …" clash warning. Per-row data lives in `dock.rowMeta`. Debug dump: `GHOSTTY_DOCK_DEBUG_PERSONAL`. Test: `tests/linux/personal-test.sh`. |
@@ -223,6 +230,8 @@ r.settingsPage(.{
 | `GHOSTTY_DOCK_COST_EVERY=<seconds>` | Seconds between cost passes (default 15; cost-test.sh uses 2). |
 | `GHOSTTY_DOCK_DEBUG_AGENTS=<file>` | Writes the Agents window as JSON (`open`, `page`, `running`, `activity`, `setup`, `find`) whenever it changes (agents package). |
 | `GHOSTTY_DOCK_CATALOG=<file>` | The `catalog.json.deflate` the catalog.zig test loads (dock-test.sh sets it; the app looks in `<prefix>/share/ghostty-dock/agent-catalog`, then the XDG data dirs). |
+| `GHOSTTY_DOCK_DEBUG_SETTINGS=<file>` | The Settings window (open, page, pages), whether Ghostty's tab bar is hidden, the theme (selected, config, sidebar, base colour) and the update check (version, state, latest, banner) as JSON. |
+| `GHOSTTY_DOCK_UPDATE_SCRIPT=<file>`, `GHOSTTY_DOCK_UPDATE_DELAY=<s>` | Runs that script in place of `update.sh` for the update check; the first check's delay (default 5). |
 
 `tests/linux/core-test.sh` shows the pattern: launch with `lib.sh`, read real
 surface ids from the surfaces file, write `srf-<id>.json` with
