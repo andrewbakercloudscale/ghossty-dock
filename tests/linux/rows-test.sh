@@ -100,8 +100,16 @@ function row_x() { awk -F'\t' -v r="$1" '$1 == "row" && $3 == r { print $4; exit
 function row_has_class() { [[ " $(row_classes "$1") " == *" $2 "* ]]; }
 
 function click() {
-    local xy
-    xy=$(button_xy "$@") || return 1
+    # The debug file is a second behind: a row that just came or moved (the
+    # list re-sorts, rows step in) has stale coordinates until they hold
+    # still for a tick.
+    local xy prev="" i
+    for ((i = 0; i < 6; i++)); do
+        xy=$(button_xy "$@")
+        [ -n "$xy" ] && [ "$xy" = "$prev" ] && break
+        prev=$xy
+        sleep 1.1
+    done
     [ -n "$xy" ] || return 1
     # shellcheck disable=SC2086
     xdotool mousemove --window "$WID" $xy click 1
@@ -347,27 +355,39 @@ function edge() { awk -F'\t' -v f="$1" '$1 == "edge" && $2 == 0 { print $f; exit
 # then a full tick so the edge's X is the new one too.
 function settled() { wait_for 5 "$@" && sleep 1.2; }
 function width_is() { local w; w=$(edge 5); [ -n "$w" ] && [ "$w" "$1" "$2" ]; }
-check "the sidebar starts 320 wide" 5 width_is = 320
+# 320, unless the header's buttons (they never squash) need more: with
+# every package merged they take about 365.
+wait_for 5 width_is -ge 320
+W0=$(edge 5)
+[ -n "$W0" ] && [ "$W0" -ge 320 ] && [ "$W0" -le 400 ] &&
+    ok "the sidebar starts 320 wide, or as narrow as its header allows ($W0)" ||
+    fail "the sidebar starts 320 wide, or as narrow as its header allows (${W0:-none})"
+W0=${W0:-320}
 EX=$(edge 3)
 EY=$(edge 4)
 xdotool mousemove --window "$WID" "$EX" "$EY" mousedown 1 mousemove --window "$WID" $((EX + 40)) "$EY" \
     mousemove --window "$WID" $((EX + 80)) "$EY" mouseup 1
-settled width_is -gt 380
-check "dragging the edge widens it" 1 width_is -gt 380
+settled width_is -gt $((W0 + 60))
+check "dragging the edge widens it" 1 width_is -gt $((W0 + 60))
 EX=$(edge 3)
 xdotool mousemove --window "$WID" "$EX" "$EY" mousedown 1 mousemove --window "$WID" $((EX + 200)) "$EY" \
     mousemove --window "$WID" $((EX + 400)) "$EY" mouseup 1
 # Dragged 400 px further: it stops at 520.
 check "no wider than 520" 5 width_is = 520
 sleep 1.2
-EX=$(edge 3)
-xdotool mousemove --window "$WID" "$EX" "$EY" click --repeat 2 --delay 60 1
-check "double-clicking the edge resets it to 320" 5 width_is = 320 ||
-    echo "      (edge: $(grep -P '^edge' "$ROWS"); log: $(grep -c 'dock edge' "$DOCK_TMP/app.log") resets)"
-# Reset drops the key: the default, 320.
-check "and saves 320" 5 bash -c "jq -e '(.\"dock.sidebarWidth\" // 320) == 320' '$XDG_CONFIG_HOME/ghostty-dock/settings.json' >/dev/null"
+# 520 leaves room beside the buttons for "N Sessions".
 grep -P '^title\t0\t' "$ROWS" | grep -qP '\t[0-9]+ Sessions?$' && ok "the header says N Sessions when it fits" ||
     fail "the header says N Sessions when it fits ($(grep -P '^title' "$ROWS"))"
+EX=$(edge 3)
+xdotool mousemove --window "$WID" "$EX" "$EY" click --repeat 2 --delay 60 1
+check "double-clicking the edge resets it to 320 (or the header's minimum, $W0)" 5 width_is = "$W0" ||
+    echo "      (edge: $(grep -P '^edge' "$ROWS"); log: $(grep -c 'dock edge' "$DOCK_TMP/app.log") resets)"
+# Reset drops the key: the default, 320. When the header needs more, the
+# sidebar saves the width it really has ($W0).
+check "and saves 320 (or $W0)" 5 bash -c "jq -e '(.\"dock.sidebarWidth\" // 320) as \$w | \$w == 320 or \$w == $W0' '$XDG_CONFIG_HOME/ghostty-dock/settings.json' >/dev/null"
+sleep 1.2
+grep -P '^title\t0\t' "$ROWS" | grep -qP '\t[0-9]+( Sessions?)?$' && ok "the header says N Sessions, or N when narrow" ||
+    fail "the header says N Sessions, or N when narrow ($(grep -P '^title' "$ROWS"))"
 
 kill "$DOCK_PID" 2>/dev/null
 wait "$DOCK_PID" 2>/dev/null

@@ -58,7 +58,8 @@ ok "the window opens"
 
 check_dump "the sidebar lists the first tab as a shell" 20 \
     '.windows[0].rows | length == 1 and .[0].status == "shell"'
-check_dump "the header says 1 Session" 5 '.windows[0].title == "1 Session"'
+# "1 Session", or "1" when the header's buttons leave no room (rows package).
+check_dump "the header says 1 Session" 5 '.windows[0].title == "1 Session" or .windows[0].title == "1"'
 [ "$(awk 'END { print NR }' "$SURF")" = 1 ] && ok "one surface is listed" || fail "one surface is listed"
 
 # The terminal really has GHOSTTY_DOCK_SURFACE: ask the shell.
@@ -141,7 +142,7 @@ check_dump "the sidebar follows the selected tab" 5 '[.windows[0].rows[] | selec
 
 # Closing a tab removes its row.
 xdotool key ctrl+shift+w
-check_dump "closing a tab removes its row" 10 '(.windows[0].rows | length == 2) and .windows[0].title == "2 Sessions"'
+check_dump "closing a tab removes its row" 10 '(.windows[0].rows | length == 2) and (.windows[0].title == "2 Sessions" or .windows[0].title == "2")'
 # The tab bar animates the closed tab away (about 0.2 s); shoot after it.
 sleep 1
 dock_shot core-closed
