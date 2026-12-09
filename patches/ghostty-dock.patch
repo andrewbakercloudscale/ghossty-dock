@@ -1,8 +1,8 @@
 diff --git a/macos/Sources/App/macOS/AppDelegate.swift b/macos/Sources/App/macOS/AppDelegate.swift
-index b02337e..087a8a8 100644
+index b02337e..afbe093 100644
 --- a/macos/Sources/App/macOS/AppDelegate.swift
 +++ b/macos/Sources/App/macOS/AppDelegate.swift
-@@ -210,6 +210,19 @@ class AppDelegate: NSObject,
+@@ -210,6 +210,20 @@ class AppDelegate: NSObject,
          // Store our start time
          applicationLaunchTime = ProcessInfo.processInfo.systemUptime
  
@@ -10,6 +10,7 @@ index b02337e..087a8a8 100644
 +        DockCrashReport.start()
 +        // Ghostty Dock: session statuses, badge and hotkey run with or without the sidebar.
 +        DockSettings.register()
++        DockTheme.startAppearance()
 +        // Before any session or shell starts: without Full Disk Access each
 +        // one asks macOS for every folder it touches.
 +        DockPermissions.gateOnFullDiskAccess()
@@ -22,7 +23,7 @@ index b02337e..087a8a8 100644
          // Check if secure input was enabled when we last quit.
          if UserDefaults.ghostty.bool(forKey: "SecureInput") != SecureInput.shared.enabled {
              toggleSecureInput(self)
-@@ -307,6 +320,9 @@ class AppDelegate: NSObject,
+@@ -307,6 +321,9 @@ class AppDelegate: NSObject,
              }
  
              ghostty_app_set_color_scheme(app, scheme)
@@ -32,7 +33,7 @@ index b02337e..087a8a8 100644
          }
  
          // Setup our menu
-@@ -356,7 +372,8 @@ class AppDelegate: NSObject,
+@@ -356,7 +373,8 @@ class AppDelegate: NSObject,
              // is possible to have other windows in a few scenarios:
              //   - if we're opening a URL since `application(_:openFile:)` is called before this.
              //   - if we're restoring from persisted state
@@ -42,7 +43,7 @@ index b02337e..087a8a8 100644
                  undoManager.disableUndoRegistration()
                  _ = TerminalController.newWindow(ghostty)
                  undoManager.enableUndoRegistration()
-@@ -427,6 +444,9 @@ class AppDelegate: NSObject,
+@@ -427,6 +445,9 @@ class AppDelegate: NSObject,
      }
  
      func applicationWillTerminate(_ notification: Notification) {
@@ -52,7 +53,7 @@ index b02337e..087a8a8 100644
          // We have no notifications we want to persist after death,
          // so remove them all now. In the future we may want to be
          // more selective and only remove surface-targeted notifications.
-@@ -574,6 +594,9 @@ class AppDelegate: NSObject,
+@@ -574,6 +595,9 @@ class AppDelegate: NSObject,
      }
  
      private func localEventKeyDown(_ event: NSEvent) -> NSEvent? {
@@ -62,7 +63,7 @@ index b02337e..087a8a8 100644
          // If the tab overview is visible and escape is pressed, close it.
          // This can't POSSIBLY be right and is probably a FirstResponder problem
          // that we should handle elsewhere in our program. But this works and it
-@@ -796,13 +819,9 @@ class AppDelegate: NSObject,
+@@ -796,13 +820,9 @@ class AppDelegate: NSObject,
          DispatchQueue.main.async { self.syncAppearance(config: config) }
  
          // Decide whether to hide/unhide app from dock and app switcher
@@ -79,7 +80,7 @@ index b02337e..087a8a8 100644
  
          // If we have configuration errors, we need to show them.
          let c = ConfigurationErrorsController.sharedInstance
-@@ -894,6 +913,20 @@ class AppDelegate: NSObject,
+@@ -894,6 +914,20 @@ class AppDelegate: NSObject,
          didReceive: UNNotificationResponse,
          withCompletionHandler: () -> Void
      ) {
@@ -100,7 +101,7 @@ index b02337e..087a8a8 100644
          ghostty.handleUserNotification(response: didReceive)
          withCompletionHandler()
      }
-@@ -903,7 +936,8 @@ class AppDelegate: NSObject,
+@@ -903,7 +937,8 @@ class AppDelegate: NSObject,
          willPresent: UNNotification,
          withCompletionHandler: (UNNotificationPresentationOptions) -> Void
      ) {
@@ -110,7 +111,7 @@ index b02337e..087a8a8 100644
          let options: UNNotificationPresentationOptions = shouldPresent ? [.banner, .sound] : []
          withCompletionHandler(options)
      }
-@@ -941,7 +975,7 @@ class AppDelegate: NSObject,
+@@ -941,7 +976,7 @@ class AppDelegate: NSObject,
      // MARK: - IB Actions
  
      @IBAction func openConfig(_ sender: Any?) {
@@ -119,7 +120,7 @@ index b02337e..087a8a8 100644
      }
  
      @IBAction func reloadConfig(_ sender: Any?) {
-@@ -949,7 +983,10 @@ class AppDelegate: NSObject,
+@@ -949,7 +984,10 @@ class AppDelegate: NSObject,
      }
  
      @IBAction func checkForUpdates(_ sender: Any?) {
@@ -131,7 +132,7 @@ index b02337e..087a8a8 100644
          // UpdateSimulator.happyPath.simulate(with: updateViewModel)
      }
  
-@@ -970,12 +1007,12 @@ class AppDelegate: NSObject,
+@@ -970,12 +1008,12 @@ class AppDelegate: NSObject,
      }
  
      @IBAction func showAbout(_ sender: Any?) {
@@ -147,7 +148,7 @@ index b02337e..087a8a8 100644
      }
  
      @IBAction func toggleSecureInput(_ sender: Any) {
-@@ -1104,6 +1141,8 @@ extension AppDelegate {
+@@ -1104,6 +1142,8 @@ extension AppDelegate {
          // Note: This COULD Be done all in the xib file, but I find it easier to
          // modify this stuff as code.
          self.menuAbout?.setImageIfDesired(systemSymbolName: "info.circle")
@@ -7812,6 +7813,180 @@ index 0000000..d7daf7d
 +        stale = []
 +    }
 +}
+diff --git a/macos/Sources/Features/Dock/DockLogsSettings.swift b/macos/Sources/Features/Dock/DockLogsSettings.swift
+new file mode 100644
+index 0000000..635fd75
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockLogsSettings.swift
+@@ -0,0 +1,168 @@
++import AppKit
++import SwiftUI
++
++/// Settings, Logs & Updates, as in Easy FTP: where the logs are, a way to
++/// send them, and where updates come from, without the command line.
++struct DockLogsSettings: View {
++    @ObservedObject private var updates = DockUpdates.shared
++    @State private var includePrivate = false
++    @State private var mirror = DockUpdateSource.userURL ?? ""
++    @State private var useMirror = DockUpdateSource.userURL != nil
++    @State private var saved: String?
++
++    var body: some View {
++        Section("Logs") {
++            LabeledContent("Location") {
++                Text(DockLogsSettings.folderShown).monospaced().textSelection(.enabled)
++            }
++            HStack {
++                Button("Show in Finder") {
++                    NSWorkspace.shared.activateFileViewerSelecting([DockLogsSettings.folder])
++                }
++                Button("Restart Log") { open("restart-dock.log") }
++                Button("Update Log") { open("update.log") }
++                Button("Crashes") { open("crashes.log") }
++            }
++            Toggle("Include names and paths when saving", isOn: $includePrivate)
++            HStack {
++                Button("Save Logs…") { DockLogsSettings.saveLogs(includePrivate: includePrivate) }
++                Button("Report on GitHub…") { NSWorkspace.shared.open(DockUpdates.repoPage.appendingPathComponent("issues/new")) }
++            }
++            Text("Save Logs makes a zip of the logs and the last hour of the app's own log. Without names and paths, your user name and home folder are replaced by ~.")
++                .font(.callout).foregroundStyle(.secondary)
++                .fixedSize(horizontal: false, vertical: true)
++        }
++        Section("Updates") {
++            if let managed = DockUpdateSource.managedURL {
++                LabeledContent("Update source") { Text(managed.isEmpty ? "GitHub" : managed).monospaced() }
++                Text("Set by your organisation (/Library/Application Support/Ghostty Dock/update.conf).")
++                    .font(.callout).foregroundStyle(.secondary)
++            } else {
++                Picker("Update source", selection: $useMirror) {
++                    Text("GitHub").tag(false)
++                    Text("My organisation's mirror").tag(true)
++                }
++                if useMirror {
++                    TextField("s3://bucket/folder or https://…", text: $mirror)
++                        .textFieldStyle(.roundedBorder)
++                        .monospaced()
++                }
++                HStack {
++                    Button("Save & Check") {
++                        let url = useMirror ? mirror.trimmingCharacters(in: .whitespaces) : ""
++                        if DockUpdateSource.save(url: url) {
++                            saved = url.isEmpty ? "Updates come from GitHub." : "Updates come from \(url)."
++                            updates.check()
++                        } else {
++                            saved = "Use s3://bucket/folder, or an https:// address of the folder."
++                        }
++                    }
++                    .disabled(useMirror && mirror.trimmingCharacters(in: .whitespaces).isEmpty)
++                    Spacer()
++                    Text("Now: \(updates.sourceName)").foregroundStyle(.secondary)
++                }
++                if let saved { Text(saved).font(.callout).foregroundStyle(.secondary) }
++                Text("Saved in ~/.config/ghostty-dock/update.conf, as get.sh --url does. A mirror is filled with scripts/mirror.sh; see the README, For organisations.")
++                    .font(.callout).foregroundStyle(.secondary)
++                    .fixedSize(horizontal: false, vertical: true)
++            }
++        }
++    }
++
++    static let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/state/ghostty-dock")
++    static var folderShown: String { folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") }
++
++    private func open(_ name: String) {
++        let url = Self.folder.appendingPathComponent(name)
++        if FileManager.default.fileExists(atPath: url.path) {
++            NSWorkspace.shared.open(url)
++        } else {
++            NSSound.beep()
++        }
++    }
++
++    /// The *.log files, crashes and the app's unified log for the last hour,
++    /// zipped where you choose; names and paths taken out unless asked for.
++    static func saveLogs(includePrivate: Bool) {
++        let panel = NSSavePanel()
++        let stamp = ISO8601DateFormatter().string(from: Date()).prefix(16).replacingOccurrences(of: ":", with: "")
++        panel.nameFieldStringValue = "ghostty-dock-logs-\(stamp).zip"
++        panel.allowedContentTypes = [.zip]
++        guard panel.runModal() == .OK, let dest = panel.url else { return }
++        let fm = FileManager.default
++        let tmp = fm.temporaryDirectory.appendingPathComponent("ghostty-dock-logs-\(UUID().uuidString)")
++        let dir = tmp.appendingPathComponent("ghostty-dock-logs")
++        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
++        defer { try? fm.removeItem(at: tmp) }
++        let home = NSHomeDirectory(), user = NSUserName()
++        func scrub(_ s: String) -> String {
++            includePrivate ? s : s.replacingOccurrences(of: home, with: "~").replacingOccurrences(of: user, with: "user")
++        }
++        let files = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
++        for f in files where f.pathExtension == "log" || f.lastPathComponent == "exception.txt" {
++            guard let text = try? String(contentsOf: f, encoding: .utf8) else { continue }
++            try? scrub(text).write(to: dir.appendingPathComponent(f.lastPathComponent), atomically: true, encoding: .utf8)
++        }
++        let log = Process()
++        log.executableURL = URL(fileURLWithPath: "/usr/bin/log")
++        log.arguments = ["show", "--last", "1h", "--style", "compact",
++                         "--predicate", "subsystem == \"consulting.cloudscale.ghosttydock\""]
++        let pipe = Pipe()
++        log.standardOutput = pipe
++        log.standardError = FileHandle.nullDevice
++        if (try? log.run()) != nil {
++            let data = pipe.fileHandleForReading.readDataToEndOfFile()
++            log.waitUntilExit()
++            try? scrub(String(decoding: data, as: UTF8.self))
++                .write(to: dir.appendingPathComponent("app.log"), atomically: true, encoding: .utf8)
++        }
++        let about = "Ghostty Dock \(DockUpdates.version) (\(DockUpdates.commit)), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)\n"
++        try? about.write(to: dir.appendingPathComponent("version.txt"), atomically: true, encoding: .utf8)
++        try? fm.removeItem(at: dest)
++        let zip = Process()
++        zip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
++        zip.arguments = ["-c", "-k", "--keepParent", dir.path, dest.path]
++        try? zip.run()
++        zip.waitUntilExit()
++        if zip.terminationStatus == 0 { NSWorkspace.shared.activateFileViewerSelecting([dest]) } else { NSSound.beep() }
++    }
++}
++
++/// The url in update.conf (scripts/update-config.sh reads it): the managed
++/// file wins, then this user's.
++enum DockUpdateSource {
++    static let managed = URL(fileURLWithPath: "/Library/Application Support/Ghostty Dock/update.conf")
++    static let user = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/ghostty-dock/update.conf")
++
++    private static func url(in file: URL) -> String?? {
++        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return .none }
++        for raw in text.split(separator: "\n") {
++            let line = raw.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
++            let kv = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
++            if kv.count == 2, kv[0] == "url" { return .some(kv[1]) }
++        }
++        return .some(nil)
++    }
++
++    /// Nil when there is no managed file; "" when it names GitHub.
++    static var managedURL: String? {
++        switch url(in: managed) { case .none: return nil; case .some(let u): return u ?? "" }
++    }
++
++    static var userURL: String? {
++        switch url(in: user) { case .some(.some(let u)) where !u.isEmpty: return u; default: return nil }
++    }
++
++    /// Sets url in the user's file, keeping its other lines; "" is GitHub.
++    static func save(url: String) -> Bool {
++        if !url.isEmpty, !(url.hasPrefix("s3://") || url.hasPrefix("https://")) { return false }
++        var lines = ((try? String(contentsOf: user, encoding: .utf8)) ?? "")
++            .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
++        lines.removeAll { $0.split(separator: "=", maxSplits: 1).first?.trimmingCharacters(in: .whitespaces) == "url" }
++        while lines.last?.isEmpty == true { lines.removeLast() }
++        if !url.isEmpty { lines.append("url = \(url)") }
++        try? FileManager.default.createDirectory(at: user.deletingLastPathComponent(), withIntermediateDirectories: true)
++        let text = lines.isEmpty ? "" : lines.joined(separator: "\n") + "\n"
++        return (try? text.write(to: user, atomically: true, encoding: .utf8)) != nil
++    }
++}
 diff --git a/macos/Sources/Features/Dock/DockMenuIcon.swift b/macos/Sources/Features/Dock/DockMenuIcon.swift
 new file mode 100644
 index 0000000..2a3f4d3
@@ -13195,10 +13370,10 @@ index 0000000..ef3cfc8
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 0000000..00e52b7
+index 0000000..6f9898b
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,666 @@
+@@ -0,0 +1,710 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -13245,6 +13420,10 @@ index 0000000..00e52b7
 +    }
 +    static let smallMac = ProcessInfo.processInfo.physicalMemory <= 8 << 30
 +    static let themeKey = "dock.theme"
++    /// Light, Dark, Follow macOS, or "theme": as the chosen theme is.
++    static let appearanceKey = "dock.appearance"
++    static let lightThemeKey = "dock.theme.light"
++    static let darkThemeKey = "dock.theme.dark"
 +    static let groupingKey = "dock.grouping"
 +    static let manualOrderKey = "dock.manualOrder"
 +    static let newOnTopKey = "dock.newOnTop"
@@ -13363,6 +13542,10 @@ index 0000000..00e52b7
 +    @ObservedObject private var usage = DockUsageModel.shared
 +    private var usageOpen: Binding<Bool> { Binding(get: { usage.open }, set: { usage.open = $0 }) }
 +    @AppStorage(DockSettings.themeKey) private var theme = ""
++    @State private var shortcutNote: String?
++    @AppStorage(DockSettings.appearanceKey) private var appearance = DockTheme.Appearance.theme.rawValue
++    @AppStorage(DockSettings.lightThemeKey) private var lightTheme = ""
++    @AppStorage(DockSettings.darkThemeKey) private var darkTheme = ""
 +    @AppStorage(DockSettings.groupingKey) private var grouping = DockSettings.Grouping.none
 +    @AppStorage(DockSettings.showCostKey) private var showCost = true
 +    @AppStorage(DockSettings.showImagesKey) private var showImages = true
@@ -13395,6 +13578,7 @@ index 0000000..00e52b7
 +        ("bell", "Bell", "bell"),
 +        ("shortcuts", "Shortcuts", "keyboard"),
 +        ("app", "App", "gearshape"),
++        ("logs", "Logs", "stethoscope"),
 +        ("about", "About", "info.circle"),
 +    ]
 +
@@ -13412,7 +13596,7 @@ index 0000000..00e52b7
 +                            Text(t.title).font(.system(size: 11))
 +                        }
 +                        .foregroundStyle(on ? Color.accentColor : Color.secondary)
-+                        .frame(width: 62, height: 48)
++                        .frame(width: 56, height: 48)
 +                        .background(RoundedRectangle(cornerRadius: 7)
 +                            .fill(on ? Color.accentColor.opacity(0.14) : Color.clear))
 +                        .contentShape(Rectangle())
@@ -13430,6 +13614,7 @@ index 0000000..00e52b7
 +                case "bell": page { bell }
 +                case "shortcuts": page { shortcuts }
 +                case "app": page { app }
++                case "logs": page { DockLogsSettings() }
 +                case "about": DockAboutView(width: 500).frame(height: 640)
 +                default: page { sidebar }
 +                }
@@ -13522,6 +13707,28 @@ index 0000000..00e52b7
 +
 +    @ViewBuilder private var themePage: some View {
 +            Section {
++                Picker("Appearance", selection: Binding(
++                    get: { appearance },
++                    set: { DockTheme.setAppearance(DockTheme.Appearance(rawValue: $0) ?? .theme) })) {
++                    ForEach(DockTheme.Appearance.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
++                }
++                if appearance != DockTheme.Appearance.theme.rawValue {
++                    Picker("Light theme", selection: Binding(
++                        get: { lightTheme.isEmpty ? DockTheme.slot(dark: false) : lightTheme },
++                        set: { DockTheme.choose($0) })) {
++                        ForEach(DockTheme.names(dark: false), id: \.self) { Text($0).tag($0) }
++                    }
++                    Picker("Dark theme", selection: Binding(
++                        get: { darkTheme.isEmpty ? DockTheme.slot(dark: true) : darkTheme },
++                        set: { DockTheme.choose($0) })) {
++                        ForEach(DockTheme.names(dark: true), id: \.self) { Text($0).tag($0) }
++                    }
++                }
++                Text("Dark makes everything dark: the terminal, the sidebar, the Usage pane and Ghostty Dock's own windows. Light makes it all light. Follow macOS switches with the Mac.")
++                    .font(.callout).foregroundStyle(.secondary)
++                    .fixedSize(horizontal: false, vertical: true)
++            }
++            Section {
 +                Picker("Theme", selection: $theme) {
 +                    Text("As in the Ghostty config (\(DockTheme.configTheme ?? "Ghostty's default"))").tag("")
 +                    ForEach(DockTheme.groups, id: \.title) { group in
@@ -13530,7 +13737,7 @@ index 0000000..00e52b7
 +                        }
 +                    }
 +                }
-+                .onChange(of: theme) { _ in DockTheme.apply() }
++                .onChange(of: theme) { _ in DockTheme.apply(); DockTheme.picked() }
 +                DockThemeSwatch(name: theme.isEmpty ? (DockTheme.configTheme ?? "Catppuccin Mocha") : theme)
 +                Text("The terminal and the sidebar both change, in every window. Ghostty's own config file is left as it is.")
 +                    .font(.callout)
@@ -13619,11 +13826,23 @@ index 0000000..00e52b7
 +
 +    @ViewBuilder private var shortcuts: some View {
 +            Section {
-+                ForEach(DockShortcuts.summary, id: \.0) { title, keys in
-+                    LabeledContent(title) { Text(keys).monospaced() }
++                LabeledContent("Go to session 1–8, or the last") { Text("⌘1–8, ⌘9").monospaced() }
++                ForEach(DockShortcuts.all.filter { !$0.fixed }, id: \.id) { s in
++                    LabeledContent(s.title) { DockKeyRecorder(shortcut: s, note: $shortcutNote) }
 +                }
-+                Text("⌘1–9 and the next/previous keys follow the sidebar's order while it is showing.")
++                if let shortcutNote {
++                    Label(shortcutNote, systemImage: "exclamationmark.triangle.fill")
++                        .font(.callout).foregroundStyle(.orange)
++                }
++                Text("Click a shortcut and press new keys (with ⌘, ⌃ or ⌥). Esc cancels, Delete removes it, ↺ puts it back. ⌘1–9 and the next/previous keys follow the sidebar's order while it is showing. ⌃⌥J works from any app (Sidebar settings).")
 +                    .font(.callout)
++                    .fixedSize(horizontal: false, vertical: true)
++                HStack {
++                    Button("Reset All") { DockShortcutBindings.shared.resetAll(); shortcutNote = nil }
++                    Spacer()
++                    Button("Export…") { DockShortcutBindings.shared.export() }
++                    Button("Import…") { DockShortcutBindings.shared.importFile() }
++                }
 +            }
 +            Section("In Finder") {
 +                ForEach(DockFinderShortcuts.items) { item in
@@ -13927,12 +14146,14 @@ index 0000000..9e310ca
 +}
 diff --git a/macos/Sources/Features/Dock/DockShortcuts.swift b/macos/Sources/Features/Dock/DockShortcuts.swift
 new file mode 100644
-index 0000000..1fb8226
+index 0000000..0a3ead7
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockShortcuts.swift
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,290 @@
 +import AppKit
 +import Carbon
++import SwiftUI
++import UniformTypeIdentifiers
 +
 +/// Ghostty Dock's keyboard shortcuts. They follow the sidebar, so ⌘1 is the
 +/// first row you see, not the first tab Ghostty opened. AppDelegate offers
@@ -13947,6 +14168,10 @@ index 0000000..1fb8226
 +        /// tab order (and its ⌘1–9) is what you see.
 +        var needsSidebar = false
 +        var action: () -> Void
++        /// Stable across releases: the title and the keys it ships with.
++        var id: String { "\(title)|\(keys)" }
++        /// ⌘1–8 go together and are not changed one by one.
++        var fixed: Bool { title.hasPrefix("Go to Session ") }
 +    }
 +
 +    private static var model: DockSessions { DockSessions.shared }
@@ -14052,13 +14277,167 @@ index 0000000..1fb8226
 +    static func handle(_ event: NSEvent) -> Bool {
 +        guard NSApp.keyWindow is TerminalWindow else { return false }
 +        let mods = event.modifierFlags.intersection([.command, .shift, .control, .option])
-+        guard let s = all.first(where: { Int(event.keyCode) == $0.keyCode && $0.modifiers == mods }),
++        let bindings = DockShortcutBindings.shared
++        guard let s = all.first(where: { s in
++                  bindings.effective(s).map { Int(event.keyCode) == $0.code && $0.mods == mods.rawValue } ?? false
++              }),
 +              !s.needsSidebar || DockSettings.showSidebar else { return false }
 +        // Ghostty's own undo brings a just-closed tab back alive, for a few
 +        // seconds; after that, ours resumes the session.
-+        if s.keyCode == kVK_ANSI_T, (NSApp.delegate as? AppDelegate)?.undoManager.canUndo == true { return false }
++        if s.title == "Reopen Closed Session", (NSApp.delegate as? AppDelegate)?.undoManager.canUndo == true { return false }
 +        s.action()
 +        return true
++    }
++}
++
++/// Your own keys for Ghostty Dock's shortcuts, as in Easy FTP: click one in
++/// Settings and press new keys. Saved in the app's defaults; Export and
++/// Import move them between Macs as JSON.
++final class DockShortcutBindings: ObservableObject {
++    static let shared = DockShortcutBindings()
++    static let key = "dock.shortcuts"
++
++    struct Keys: Codable, Equatable {
++        var code: Int
++        var mods: UInt
++        var keys: String
++        /// A shortcut you removed: no keys at all.
++        static let none = Keys(code: -1, mods: 0, keys: "")
++    }
++
++    /// Only the ones you changed, by DockShortcuts.Shortcut.id.
++    @Published private(set) var overrides: [String: Keys] = [:]
++
++    private init() {
++        if let data = UserDefaults.standard.data(forKey: Self.key),
++           let o = try? JSONDecoder().decode([String: Keys].self, from: data) { overrides = o }
++    }
++
++    func effective(_ s: DockShortcuts.Shortcut) -> Keys? {
++        if let o = overrides[s.id] { return o == .none ? nil : o }
++        let mods = s.modifiers.intersection([.command, .shift, .control, .option]).rawValue
++        return Keys(code: s.keyCode, mods: mods, keys: s.keys)
++    }
++
++    func changed(_ s: DockShortcuts.Shortcut) -> Bool { overrides[s.id] != nil }
++
++    /// Sets new keys; any other shortcut on the same keys loses them, and
++    /// its title comes back so Settings can say so.
++    @discardableResult
++    func set(_ s: DockShortcuts.Shortcut, _ k: Keys?) -> String? {
++        var took: String?
++        if let k {
++            for other in DockShortcuts.all where other.id != s.id {
++                if let e = effective(other), e.code == k.code, e.mods == k.mods {
++                    overrides[other.id] = Keys.none
++                    took = other.title
++                }
++            }
++        }
++        let def = DockShortcuts.all.first { $0.id == s.id }
++        let isDefault = k.map { $0.code == def?.keyCode && $0.mods == def?.modifiers.intersection([.command, .shift, .control, .option]).rawValue } ?? false
++        overrides[s.id] = isDefault ? nil : (k ?? Keys.none)
++        save()
++        return took
++    }
++
++    func reset(_ s: DockShortcuts.Shortcut) { overrides[s.id] = nil; save() }
++    func resetAll() { overrides = [:]; save() }
++
++    private func save() {
++        if overrides.isEmpty { UserDefaults.standard.removeObject(forKey: Self.key); return }
++        if let data = try? JSONEncoder().encode(overrides) { UserDefaults.standard.set(data, forKey: Self.key) }
++    }
++
++    func export() {
++        let panel = NSSavePanel()
++        panel.nameFieldStringValue = "ghostty-dock-shortcuts.json"
++        panel.allowedContentTypes = [.json]
++        guard panel.runModal() == .OK, let url = panel.url else { return }
++        let enc = JSONEncoder()
++        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
++        try? enc.encode(overrides).write(to: url, options: .atomic)
++    }
++
++    func importFile() {
++        let panel = NSOpenPanel()
++        panel.allowedContentTypes = [.json]
++        guard panel.runModal() == .OK, let url = panel.url,
++              let data = try? Data(contentsOf: url),
++              let o = try? JSONDecoder().decode([String: Keys].self, from: data) else { return }
++        let known = Set(DockShortcuts.all.map(\.id))
++        overrides = o.filter { known.contains($0.key) }
++        save()
++    }
++
++    /// "⌘⇧K" for a key press.
++    static func keys(_ e: NSEvent) -> Keys? {
++        let m = e.modifierFlags.intersection([.command, .shift, .control, .option])
++        guard !m.intersection([.command, .control, .option]).isEmpty else { return nil }
++        var s = ""
++        if m.contains(.control) { s += "⌃" }
++        if m.contains(.option) { s += "⌥" }
++        if m.contains(.shift) { s += "⇧" }
++        if m.contains(.command) { s += "⌘" }
++        let names: [Int: String] = [kVK_Tab: "⇥", kVK_Return: "↩", kVK_Space: "Space", kVK_LeftArrow: "←",
++                                    kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓"]
++        let key = names[Int(e.keyCode)] ?? (e.charactersIgnoringModifiers ?? "").uppercased()
++        guard !key.isEmpty else { return nil }
++        return Keys(code: Int(e.keyCode), mods: m.rawValue, keys: s + key)
++    }
++}
++
++/// One shortcut in Settings: its keys as a button; click and press new ones.
++/// Esc cancels, Delete removes it, ↺ puts back the keys it came with.
++struct DockKeyRecorder: View {
++    let shortcut: DockShortcuts.Shortcut
++    @Binding var note: String?
++    @ObservedObject private var bindings = DockShortcutBindings.shared
++    @State private var recording = false
++    @State private var monitor: Any?
++
++    var body: some View {
++        HStack(spacing: 6) {
++            if recording {
++                Button("Press keys…") { stop() }
++            } else {
++                Button(bindings.effective(shortcut)?.keys ?? "None") { start() }
++                    .monospaced()
++                    .help("Click and press new keys. Esc cancels; Delete removes it")
++            }
++            Button { bindings.reset(shortcut) } label: { Image(systemName: "arrow.counterclockwise") }
++                .buttonStyle(.borderless)
++                .help("Back to \(shortcut.keys)")
++                .opacity(bindings.changed(shortcut) ? 1 : 0)
++                .disabled(!bindings.changed(shortcut))
++        }
++        .onDisappear { stop() }
++    }
++
++    private func start() {
++        stop()
++        recording = true
++        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
++            switch e.keyCode {
++            case 53: stop()
++            case 51, 117:
++                bindings.set(shortcut, nil)
++                stop()
++            default:
++                guard let k = DockShortcutBindings.keys(e) else { NSSound.beep(); return nil }
++                if let took = bindings.set(shortcut, k) {
++                    note = "\(k.keys) was \(took)'s; it has no keys now."
++                } else { note = nil }
++                stop()
++            }
++            return nil
++        }
++    }
++
++    private func stop() {
++        recording = false
++        if let monitor { NSEvent.removeMonitor(monitor) }
++        monitor = nil
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
@@ -16288,10 +16667,10 @@ index 0000000..aed53d8
 +}
 diff --git a/macos/Sources/Features/Dock/DockTheme.swift b/macos/Sources/Features/Dock/DockTheme.swift
 new file mode 100644
-index 0000000..9f9b28a
+index 0000000..4a797c5
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockTheme.swift
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,318 @@
 +import AppKit
 +import SwiftUI
 +
@@ -16322,6 +16701,117 @@ index 0000000..9f9b28a
 +    ]
 +
 +    static var choices: [String] { groups.flatMap(\.names) }
++
++    /// One switch for the whole app: the terminal and sidebar theme, the
++    /// Usage pane and Ghostty Dock's own windows all go light or dark
++    /// together. Each side remembers its own theme.
++    enum Appearance: String, CaseIterable {
++        case theme, light, dark, system
++        var label: String {
++            switch self {
++            case .theme: return "As the theme is"
++            case .light: return "Light"
++            case .dark: return "Dark"
++            case .system: return "Follow macOS"
++            }
++        }
++    }
++
++    static var appearance: Appearance {
++        Appearance(rawValue: UserDefaults.standard.string(forKey: DockSettings.appearanceKey) ?? "") ?? .theme
++    }
++
++    /// The light theme for each dark one and back, so switching keeps the family.
++    private static let pairs: [(light: String, dark: String)] = [
++        ("Catppuccin Latte", "Catppuccin Mocha"), ("GitHub Light Default", "GitHub Dark Default"),
++        ("Rose Pine Dawn", "Rose Pine"), ("Gruvbox Light", "Gruvbox Dark"),
++        ("TokyoNight Day", "TokyoNight Storm"), ("Ayu Light", "Ayu Mirage"),
++        ("Everforest Light Med", "Everforest Dark Hard"),
++    ]
++
++    /// The picker's themes of one side: Light, or Dark and Electric.
++    static func names(dark: Bool) -> [String] {
++        groups.filter { ($0.title == "Light") != dark }.flatMap(\.names)
++    }
++
++    /// The theme in effect now, chosen or from the Ghostty config.
++    static var current: String { selected.isEmpty ? (configTheme ?? "Catppuccin Mocha") : selected }
++
++    /// The theme remembered for one side, else the current one's partner.
++    static func slot(dark: Bool) -> String {
++        let key = dark ? DockSettings.darkThemeKey : DockSettings.lightThemeKey
++        if let s = UserDefaults.standard.string(forKey: key), !s.isEmpty { return s }
++        let now = current
++        if colours(for: now).dark == dark { return now }
++        if let p = pairs.first(where: { $0.light == now || $0.dark == now }) { return dark ? p.dark : p.light }
++        return dark ? "Catppuccin Mocha" : "Catppuccin Latte"
++    }
++
++    /// Whether the Mac itself is in dark mode, whatever the app is set to.
++    private static var macIsDark: Bool {
++        UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
++    }
++
++    static func setAppearance(_ a: Appearance) {
++        UserDefaults.standard.set(a.rawValue, forKey: DockSettings.appearanceKey)
++        applyAppearance()
++    }
++
++    /// Picks the side's theme and the app's own look for the appearance.
++    static func applyAppearance() {
++        let a = appearance
++        let dark: Bool
++        switch a {
++        case .theme:
++            NSApp.appearance = nil
++            return
++        case .light: dark = false
++        case .dark: dark = true
++        case .system: dark = macIsDark
++        }
++        NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
++        let want = slot(dark: dark)
++        if want != selected {
++            UserDefaults.standard.set(want, forKey: DockSettings.themeKey)
++            apply()
++        }
++    }
++
++    /// A theme chosen in Settings: remembered for its side, and with Light
++    /// or Dark on, the app goes to that side.
++    static func picked() {
++        guard appearance != .theme, !selected.isEmpty else { return }
++        let dark = colours(for: selected).dark
++        UserDefaults.standard.set(selected, forKey: dark ? DockSettings.darkThemeKey : DockSettings.lightThemeKey)
++        let side: Appearance = dark ? .dark : .light
++        if appearance == .system ? dark != macIsDark : appearance != side {
++            UserDefaults.standard.set(side.rawValue, forKey: DockSettings.appearanceKey)
++        }
++        NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
++    }
++
++    /// Light or Dark from a picker of the side's themes.
++    static func choose(_ name: String) {
++        UserDefaults.standard.set(name, forKey: colours(for: name).dark ? DockSettings.darkThemeKey : DockSettings.lightThemeKey)
++        applyAppearance()
++    }
++
++    /// The Usage pane's moon: the whole app to the other side.
++    static func toggleDark() {
++        setAppearance(colours.dark ? .light : .dark)
++    }
++
++    private static var appearanceObserver: NSObjectProtocol?
++
++    /// At launch, and whenever the Mac switches with Follow macOS on.
++    static func startAppearance() {
++        applyAppearance()
++        guard appearanceObserver == nil else { return }
++        appearanceObserver = DistributedNotificationCenter.default().addObserver(
++            forName: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main) { _ in
++                MainActor.assumeIsolated { if appearance == .system { applyAppearance() } }
++            }
++    }
 +
 +    /// "" means whatever the Ghostty config says.
 +    static var selected: String { UserDefaults.standard.string(forKey: DockSettings.themeKey) ?? "" }
@@ -18475,10 +18965,10 @@ index 0000000..db91afc
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..d387263
+index 0000000..1b75bfd
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1607 @@
+@@ -0,0 +1,1611 @@
 +import Charts
 +import SwiftUI
 +
@@ -18608,7 +19098,9 @@ index 0000000..d387263
 +        var next: Look { self == .dark ? .light : self == .light ? .theme : .dark }
 +    }
 +    static let lookKey = "dock.usage.look"
-+    static var look: Look { Look(rawValue: UserDefaults.standard.string(forKey: lookKey) ?? "") ?? .dark }
++    /// The pane follows the app's theme: dark when everything is dark, light
++    /// when it is light. Its moon switches the whole app (DockTheme.toggleDark).
++    static var look: Look { .theme }
 +
 +    struct Set { var base, mantle, surface, text, green, peach, blue, mauve, teal, grey, greyLine, red: Color; var dark: Bool }
 +    /// Catppuccin Mocha, the pane a shade deeper than its cards.
@@ -18734,11 +19226,13 @@ index 0000000..d387263
 +                        .allowsHitTesting(false)
 +                }
 +                .padding(.top, 6)
-+                Button { look = UsagePalette.Look(rawValue: look)?.next.rawValue ?? UsagePalette.Look.light.rawValue } label: {
-+                    Image(systemName: (UsagePalette.Look(rawValue: look) ?? .dark).icon)
++                Button { DockTheme.toggleDark() } label: {
++                    Image(systemName: DockTheme.colours.dark ? "sun.max.fill" : "moon.fill")
 +                }
 +                    .buttonStyle(.borderless)
-+                    .help("\((UsagePalette.Look(rawValue: look) ?? .dark).label); click for \((UsagePalette.Look(rawValue: look) ?? .dark).next.label.lowercased())")
++                    .help(DockTheme.colours.dark
++                          ? "Make everything light: the terminal, the sidebar, this pane and Ghostty Dock's windows"
++                          : "Make everything dark: the terminal, the sidebar, this pane and Ghostty Dock's windows")
 +                Button { model.collapsed = true } label: { Image(systemName: "chevron.right.2") }
 +                    .buttonStyle(.borderless)
 +                    .help("Fold to a slim strip of the main figures")
