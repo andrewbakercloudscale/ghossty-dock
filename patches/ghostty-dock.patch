@@ -8015,10 +8015,10 @@ index 0000000..bc033d2
 +}
 diff --git a/macos/Sources/Features/Dock/DockOrdering.swift b/macos/Sources/Features/Dock/DockOrdering.swift
 new file mode 100644
-index 0000000..7c55a32
+index 0000000..d835689
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockOrdering.swift
-@@ -0,0 +1,248 @@
+@@ -0,0 +1,251 @@
 +import Foundation
 +
 +/// What a tab is doing. Raw values are the urgency order: needs you first.
@@ -8209,7 +8209,10 @@ index 0000000..7c55a32
 +    /// (to the end when nil). `visible` is every row's key as shown now, so
 +    /// the first drag starts from what you see.
 +    static func move(_ key: String, before target: String?, visible: [String], manual: [String]) -> [String] {
-+        var list = manual.filter(visible.contains)
++        // Exactly as shown: a new session shown on top (not dragged yet, so
++        // not in `manual`) was added at the end here, so the next drag of
++        // any row sent it from the top to the bottom.
++        var list: [String] = []
 +        for k in visible where !list.contains(k) { list.append(k) }
 +        list.removeAll { $0 == key }
 +        if let target, let i = list.firstIndex(of: target) {
