@@ -24,6 +24,7 @@ reachable from Ghostty's own test root through `src/apprt/gtk.zig`):
 | `dock/rows.zig` | (rows) Answer buttons and the keys they type (Return allows, Escape denies, down arrows + Return picks a choice; only for the same `since`), step-in widths, ring looks, the header title, undocked sessions, the resume argv. |
 | `dock/resume.zig` | Port of Sources/DockCore/Resume.swift: claude's flags with `--resume <id>` (shared API with `restore`), `/proc/<pid>/cmdline` split. |
 | `dock/prompts.zig` | (rows) View Prompts: the prompts you typed, from a transcript (DockPrompts.swift); `parseFile` reads it a line at a time (`dock_rows.zig` on a worker thread). |
+| `dock/usage_look.zig` | The Usage pane's look (`dock.usage.look`: dark, the default; light; theme, the sidebar theme's colours from `dock_theme.currentColours()`): the palettes, each card's Adwaita icon and colour by title, the pane's generated CSS (`class/dock_usage.zig` loads it above dock.css and reapplies it each second, so Match Theme follows Settings → Theme). |
 | `dock/num.zig` | Whole numbers from JSON floats (`toInt`, `count`): every float read from a file, curl or a request goes through it, never a bare `@intFromFloat`. |
 
 GTK classes (`class/`):
