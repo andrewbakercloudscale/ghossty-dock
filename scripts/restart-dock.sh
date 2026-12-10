@@ -1119,7 +1119,284 @@ function main() {
     restart "$now" "$dry" "$fresh"
 }
 
+# ---------------------------------------------------------------------------
+# Linux (the GTK app). The app itself records what is open (layout.json,
+# every 10 s) and reopens it at launch, so here a restart only has to wait
+# for quiet, keep the layout, end the app and its claudes, and start the app
+# again with the arguments and environment it had: it puts every window,
+# tab, split, session and shell back from layout-restart.json. Processes are
+# found through /proc (no ps, lsof or sysctl). The branch is taken on
+# $OSTYPE (bash's own uname, no process: the Mac app runs this every few
+# seconds), so the macOS path above is unchanged.
+
+LX_STATE="${GHOSTTY_DOCK_STATE:-$HOME/.local/state/ghostty-dock}"
+
+function lx_log() {
+    mkdir -p "$LX_STATE" && chmod 700 "$LX_STATE" 2>/dev/null
+    (umask 077 && echo "$(date '+%H:%M:%S') $*" | tee -a "$LX_STATE/restart-dock.log")
+}
+
+# The Ghostty Dock app's pid: a `ghostty` whose binary lies under a
+# ghostty-dock folder (or is $GHOSTTY_DOCK_APP_BIN), the oldest first.
+function lx_app_pid() {
+    local p exe best="" best_start=""
+    for p in /proc/[0-9]*; do
+        exe=$(readlink "$p/exe" 2>/dev/null) || continue
+        exe=${exe% (deleted)}
+        if [ -n "${GHOSTTY_DOCK_APP_BIN:-}" ]; then
+            [ "$exe" = "$GHOSTTY_DOCK_APP_BIN" ] || continue
+        else
+            [[ "${exe##*/}" == ghostty && "$exe" == */ghostty-dock* ]] || continue
+        fi
+        # With GHOSTTY_DOCK_STATE set, only the app using that state.
+        if [ -n "${GHOSTTY_DOCK_STATE:-}" ]; then
+            tr '\0' '\n' <"$p/environ" 2>/dev/null | grep -qxF "GHOSTTY_DOCK_STATE=$GHOSTTY_DOCK_STATE" || continue
+        fi
+        local stat start
+        { read -r stat <"$p/stat"; } 2>/dev/null || continue
+        stat=${stat##*) }
+        # The state is the first field after the name: skip zombies.
+        [[ "$stat" == Z* || "$stat" == X* ]] && continue
+        read -r -a f <<<"$stat"
+        start=${f[19]}
+        if [ -z "$best" ] || [ "$start" -lt "$best_start" ]; then
+            best=${p#/proc/}
+            best_start=$start
+        fi
+    done
+    [ -n "$best" ] && echo "$best"
+}
+
+# "<pid> <ppid> <tty> <argv joined by spaces>" for every process.
+function lx_procs() {
+    local p stat args
+    for p in /proc/[0-9]*; do
+        { read -r stat <"$p/stat"; } 2>/dev/null || continue
+        stat=${stat##*) }
+        read -r -a f <<<"$stat"
+        args=$({ tr '\0' ' ' <"$p/cmdline"; } 2>/dev/null)
+        [ -n "$args" ] || continue
+        printf '%s %s %s %s\n' "${p#/proc/}" "${f[1]}" "${f[4]}" "$args"
+    done
+}
+
+# Every claude session (not claude -p, a daemon, an MCP server) under the
+# given pids: claude itself, or a claude script run by node or a shell.
+function lx_claudes_under() {
+    local roots="$*"
+    [ -z "$roots" ] && return 0
+    lx_procs | awk -v roots="$roots" -v skip="$NOT_A_SESSION" '
+        BEGIN { n = split(roots, r, " "); for (i = 1; i <= n; i++) root[r[i]] = 1 }
+        { parent[$1] = $2; line = $0; sub(/^[0-9]+ [0-9-]+ [0-9-]+ /, "", line); cmd[$1] = line }
+        END {
+            for (p in cmd) {
+                c = cmd[p]
+                if (c !~ /^([^ ]*\/)?claude( |$)/ && c !~ /^([^ ]*\/)?(node|nodejs|bun|sh|bash|dash|zsh) ([^ ]*\/)?claude( |$)/) continue
+                if (c ~ skip) continue
+                q = p
+                while (q > 1 && (q in parent)) { q = parent[q]; if (q in root) { print p; break } }
+            }
+        }'
+}
+
+# The session id a claude pid is on: the hook's file for it, else its
+# command line's --resume / --session-id.
+function lx_session_of() {
+    local cpid="$1" file args
+    file=$(grep -l "\"claude_pid\":${cpid}[,}]" "$LX_STATE"/sessions/*.json 2>/dev/null | head -1)
+    if [ -n "$file" ]; then
+        sed -nE 's/.*"session_id":"([^"]+)".*/\1/p' "$file"
+        return
+    fi
+    args=$(tr '\0' ' ' <"/proc/$cpid/cmdline" 2>/dev/null)
+    [[ "$args" =~ --(session-id|resume)[\ =]([^ ]+) ]] && echo "${BASH_REMATCH[2]}"
+}
+
+# "<folder>\t<session id>\t<flags>" for each claude under the app.
+function lx_sessions() {
+    local cpid sid cwd args
+    for cpid in $(lx_claudes_under "$@"); do
+        sid=$(lx_session_of "$cpid")
+        cwd=$(readlink "/proc/$cpid/cwd" 2>/dev/null)
+        args=$(tr '\0' '\n' <"/proc/$cpid/cmdline" 2>/dev/null | awk '
+            f { print; next } /(^|\/)claude$/ { f = 1 }' | grep -vxE -- '--continue|-c' | paste -sd' ')
+        printf '%s\t%s\t%s\n' "$cwd" "$sid" "$args"
+    done
+}
+
+# Seconds since the keyboard or mouse was last used, from GNOME's Mutter
+# (org.gnome.Mutter.IdleMonitor); nothing when there is none.
+function lx_input_idle_secs() {
+    local out
+    out=$(timeout 2 gdbus call --session --dest org.gnome.Mutter.IdleMonitor \
+        --object-path /org/gnome/Mutter/IdleMonitor/Core \
+        --method org.gnome.Mutter.IdleMonitor.GetIdletime 2>/dev/null) || return 0
+    [[ "$out" =~ ([0-9]+) ]] && echo $((BASH_REMATCH[1] / 1000))
+}
+
+# wait_until_quiet on Linux: no session busy for QUIET_SECS (its
+# transcript changed, or the hook says running and the turn has not ended)
+# and no typing for INPUT_IDLE_SECS.
+function lx_wait_until_quiet() {
+    local sessions="$1" base
+    base=$(date +%s)
+    while true; do
+        local now busy="" left=0 idle typing cwd sid flags file m q
+        now=$(date +%s)
+        while IFS=$'\t' read -r cwd sid flags; do
+            [ -n "$sid" ] || continue
+            file="$HOME/.claude/projects/$(sed 's/[^A-Za-z0-9]/-/g' <<<"$cwd")/$sid.jsonl"
+            m=$(stat -c %Y "$file" 2>/dev/null)
+            q=$([ -n "$m" ] && echo $((now - m)) || echo 999999)
+            if grep -qs "\"session_id\":\"$sid\"" "$LX_STATE"/sessions/*.json &&
+                grep -ls "\"session_id\":\"$sid\"" "$LX_STATE"/sessions/*.json | xargs -r grep -qs '"status":"running"'; then
+                turn_ended "$file" || q=0
+            fi
+            [ "$q" -lt "$QUIET_SECS" ] || continue
+            busy="$busy ${cwd##*/}"
+            [ $((QUIET_SECS - q)) -gt "$left" ] && left=$((QUIET_SECS - q))
+        done <<<"$sessions"
+        idle=$(lx_input_idle_secs)
+        typing=$((INPUT_IDLE_SECS - ${idle:-$INPUT_IDLE_SECS}))
+        [ -z "$busy" ] && [ "$typing" -le 0 ] && return 0
+        if [ $((now - base)) -gt "$GIVE_UP_SECS" ]; then
+            lx_log "gave up: still busy:$busy"
+            return 1
+        fi
+        printf '%s\t%s\t%s\n' "${busy:+busy}${busy:-typing}" "$((now + (left > typing ? left : typing)))" "$busy" \
+            >"$LX_STATE/restart-status.tmp" && mv "$LX_STATE/restart-status.tmp" "$LX_STATE/restart-status"
+        sleep 1
+    done
+}
+
+# Asks the app to write layout.json now (best effort: a non-unique app has
+# no bus name), then keeps it for the next app as layout-restart.json,
+# marked as a restart (a clean one with each written handover).
+function lx_keep_layout() {
+    local id
+    for id in consulting.cloudscale.ghosttydock consulting.cloudscale.ghosttydock-debug; do
+        timeout 3 gdbus call --session --dest "$id" --object-path "/${id//./\/}" \
+            --method org.gtk.Actions.Activate dock-save-layout '[]' '{}' >/dev/null 2>&1 && sleep 0.5 && break
+    done
+    local layout="$LX_STATE/layout.json" kept="$LX_STATE/layout-restart.json"
+    [ -s "$layout" ] || { lx_log "no layout.json to restore from"; return 0; }
+    local reason=restart handovers='{}'
+    if $CLEAN && [ -s "$HANDOVERS_LX" ]; then
+        reason=clean
+        local sid file
+        while IFS=$'\t' read -r sid file; do
+            [ -n "$sid" ] && [ -s "$file" ] || continue
+            handovers=$(jq -c --arg s "$sid" --arg f "$file" '. + {($s): $f}' <<<"$handovers")
+        done <"$HANDOVERS_LX"
+    fi
+    (umask 077 && jq -c --arg r "$reason" --argjson h "$handovers" '
+        .reason = $r | .saved = now
+        | walk(if type == "object" and has("sid") and ($h[.sid] // null) != null then .handover = $h[.sid] else . end)' \
+        "$layout" >"$kept.tmp") && mv "$kept.tmp" "$kept" || cp -f "$layout" "$kept"
+}
+
+function lx_wait_for_handovers() {
+    [ -s "$HANDOVERS_LX" ] || return 0
+    local deadline=$(($(date +%s) + HANDOVER_SECS)) sid file pending
+    while true; do
+        pending=0
+        while IFS=$'\t' read -r sid file; do
+            [ -n "$sid" ] && [ ! -s "$file" ] && pending=$((pending + 1))
+        done <"$HANDOVERS_LX"
+        [ "$pending" = 0 ] && { lx_log "clean: every handover is written"; return 0; }
+        [ "$(date +%s)" -ge "$deadline" ] && { lx_log "clean: $pending handover(s) missing after 15 minutes; resuming those as usual"; return 0; }
+        sleep 2
+    done
+}
+
+function lx_restart() {
+    local now="$1" dry="$2"
+    local pid
+    pid=$(lx_app_pid)
+    [ -z "$pid" ] && { lx_log "Ghostty Dock is not running"; return 1; }
+    local sessions
+    sessions=$(lx_sessions "$pid")
+    lx_log "$(grep -c . <<<"$sessions") session(s) to resume (app pid $pid)"
+    $dry && { printf '%s\n' "$sessions"; return 0; }
+    # The app's binary (a rebuild replaces it: "(deleted)"), arguments and
+    # environment, to start it again as it was.
+    local exe
+    exe=$(readlink "/proc/$pid/exe") && exe=${exe% (deleted)}
+    local -a args envs
+    mapfile -d '' args <"/proc/$pid/cmdline"
+    mapfile -d '' envs <"/proc/$pid/environ"
+    args=("${args[@]:1}")
+    $CLEAN && ! $now && lx_wait_for_handovers
+    $now || lx_wait_until_quiet "$sessions" || return 1
+    lx_keep_layout
+    # What scripts/undo.sh reopens if this goes wrong.
+    local c s f
+    while IFS=$'\t' read -r c s f; do
+        [ -n "$s" ] && (umask 077 && printf '%s\t%s\t%s\n' "$s" "$c" "$f" >>"$LX_STATE/sessions-snapshot.tsv")
+    done <<<"$sessions"
+    lx_log "quitting Ghostty Dock ($pid)"
+    local cpid ended=0 i
+    for cpid in $(lx_claudes_under "$pid"); do kill -TERM "$cpid" 2>/dev/null && ended=1; done
+    [ "$ended" = 1 ] && sleep 3
+    kill -TERM "$pid" 2>/dev/null
+    for ((i = 0; i < 40; i++)); do kill -0 "$pid" 2>/dev/null || break; sleep 0.25; done
+    kill -KILL "$pid" 2>/dev/null
+    sleep 0.5
+    lx_log "starting $exe again"
+    setsid env -i "${envs[@]}" "$exe" "${args[@]}" >/dev/null 2>&1 </dev/null &
+    rm -f "$LX_STATE/restart-status"
+    $CLEAN && rm -f "$HANDOVERS_LX"
+    lx_log "done"
+}
+
+function lx_main() {
+    unset CLAUDECODE CLAUDE_PID GHOSTTY_DOCK_SURFACE DOCK_TAB_ID
+    HANDOVERS_LX="$LX_STATE/clean-restart.tsv"
+    local now=false dry=false foreground=false args=("$@")
+    while [ "${1:-}" != "" ]; do
+        case $1 in
+        --now) now=true ;;
+        --clean) CLEAN=true ;;
+        --fresh) ;; # every tab starts again on Linux anyway
+        --dry-run) dry=true; foreground=true ;;
+        --foreground) foreground=true ;;
+        --save | --restore | --reattach)
+            # The app records and reopens its tabs itself on Linux.
+            exit 0
+            ;;
+        --reopen-missing)
+            local id
+            for id in consulting.cloudscale.ghosttydock consulting.cloudscale.ghosttydock-debug; do
+                timeout 3 gdbus call --session --dest "$id" --object-path "/${id//./\/}" \
+                    --method org.gtk.Actions.Activate dock-reopen-missing '[]' '{}' >/dev/null 2>&1 && exit 0
+            done
+            echo "Ghostty Dock is not reachable: use Reopen in its sidebar" >&2
+            exit 1
+            ;;
+        -h | --help) usage ;;
+        *)
+            echo "Error: Unknown option '$1'" >&2
+            usage
+            ;;
+        esac
+        shift
+    done
+    mkdir -p "$LX_STATE" && chmod 700 "$LX_STATE" 2>/dev/null
+    if ! $foreground; then
+        # Its own session: the tab that starts it is one of those restarted.
+        setsid nohup bash "$SCRIPT_DIR/$SCRIPT_NAME" --foreground "${args[@]}" >/dev/null 2>&1 </dev/null &
+        if $now; then
+            echo "restarting in the background now; log: $LX_STATE/restart-dock.log"
+        else
+            echo "restarting in the background once sessions are quiet; log: $LX_STATE/restart-dock.log"
+        fi
+        exit 0
+    fi
+    lx_restart "$now" "$dry"
+}
+
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    [[ "${OSTYPE:-}" == linux* ]] && { lx_main "$@"; exit $?; }
     main "$@"
     exit 0
 fi

@@ -7,6 +7,8 @@
 # and the app (Ghostty
 # with the session sidebar built in, scripts/build-terminal.sh) into
 # ~/Applications. From a release zip, the app is already built and is copied.
+# On Linux it runs scripts/linux/install.sh instead (the GTK app tree in
+# ~/.local/share/ghostty-dock, a launcher, a GNOME keybinding).
 
 DEPENDENCIES=(jq perl codesign launchctl)
 SCRIPT_NAME=$(basename "$0")
@@ -52,6 +54,10 @@ EOM
 }
 
 function main() {
+    # Linux: the app tree, launcher and keybinding (scripts/linux/install.sh).
+    if [ "$(uname -s)" = Linux ]; then
+        exec bash "$ROOT/scripts/linux/install.sh" "$@"
+    fi
     local skip_app=false
     local uninstall=false
     while [ "$1" != "" ]; do
@@ -334,6 +340,19 @@ function uninstall_all() {
     rm -f "$BIN_DIR/ghostty-dock" "$BIN_DIR/ghostty-dock-open" "$BIN_DIR/ghostty-dock-hook" "$BIN_DIR/ghostty-dock-move" "$BIN_DIR/ghostty-dock-restart" \
         "$BIN_DIR/ghostty-dock-context" "$BIN_DIR/ghostty-dock-browser-mcp" "$BIN_DIR/ghostty-dock-browse" "$BIN_DIR/ghostty-dock-rc-titles" "$BIN_DIR/ghostty-dock-screen-gate"
     command -v claude >/dev/null 2>&1 && claude mcp remove --scope user "$MCP_NAME" >/dev/null 2>&1
+    remove_hooks
+    rm -f "$HOME/.claude/themes/ghostty-dock-light.json" "$HOME/.claude/themes/ghostty-dock-dark.json"
+    # Settings > "One Dock icon" hid Ghostty from the Dock; put it back.
+    local cfg="$HOME/.config/ghostty/config"
+    if grep -q '^# ghostty-dock: one Dock icon' "$cfg" 2>/dev/null; then
+        perl -0pi -e 's/\n?# ghostty-dock: one Dock icon[^\n]*\nmacos-hidden = always\n//' "$cfg"
+        { pgrep -ax ghostty; pgrep -ax "Ghostty Dock"; } | xargs kill -USR2 2>/dev/null
+    fi
+    print_success "removed; Quick Actions now open a separate Ghostty per session again"
+}
+
+# Takes Ghostty Dock's hooks, BROWSER and theme out of ~/.claude/settings.json.
+function remove_hooks() {
     if [ -f "$SETTINGS" ] && jq -e . "$SETTINGS" >/dev/null 2>&1; then
         local tmp="$SETTINGS.ghostty-dock.tmp"
         jq '
@@ -345,14 +364,7 @@ function uninstall_all() {
             | if (.theme // "") | startswith("custom:ghostty-dock-") then .theme |= ltrimstr("custom:ghostty-dock-") else . end
         ' "$SETTINGS" >"$tmp" && mv -f "$tmp" "$SETTINGS"
     fi
-    rm -f "$HOME/.claude/themes/ghostty-dock-light.json" "$HOME/.claude/themes/ghostty-dock-dark.json"
-    # Settings > "One Dock icon" hid Ghostty from the Dock; put it back.
-    local cfg="$HOME/.config/ghostty/config"
-    if grep -q '^# ghostty-dock: one Dock icon' "$cfg" 2>/dev/null; then
-        perl -0pi -e 's/\n?# ghostty-dock: one Dock icon[^\n]*\nmacos-hidden = always\n//' "$cfg"
-        { pgrep -ax ghostty; pgrep -ax "Ghostty Dock"; } | xargs kill -USR2 2>/dev/null
-    fi
-    print_success "removed; Quick Actions now open a separate Ghostty per session again"
+    return 0
 }
 
 function print_step() {

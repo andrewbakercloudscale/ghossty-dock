@@ -56,3 +56,60 @@ jobs:
         run: bash tests/rc-titles-test.sh
       - name: Memory leaks (static checks)
         run: bash tests/leak-test.sh
+
+  linux:
+    name: Linux (GTK) build and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build and test packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            git curl xz-utils tar python3 python3-gi python3-venv python3-yaml \
+            pkg-config gettext libxml2-utils util-linux \
+            libgtk-4-dev libadwaita-1-dev gir1.2-gtk-4.0 gir1.2-adw-1 \
+            libwebkitgtk-6.0-dev libsoup-3.0-dev \
+            libbz2-dev libpng-dev libfreetype-dev libfontconfig-dev libharfbuzz-dev \
+            clang jq xvfb xauth xdotool imagemagick dbus dbus-x11 \
+            fonts-dejavu-core libgl1-mesa-dri
+      - name: Zig version
+        id: zig
+        run: echo "version=$(sed -nE 's/^ZIG_VERSION="(.*)"/\1/p' scripts/build-terminal.sh)" >>"$GITHUB_OUTPUT"
+      - name: Cache Zig
+        uses: actions/cache@v4
+        with:
+          path: vendor/zig
+          key: zig-${{ runner.os }}-${{ runner.arch }}-${{ steps.zig.outputs.version }}
+      - name: Cache Zig packages and build cache
+        uses: actions/cache@v4
+        with:
+          path: vendor/.zig-global-cache
+          key: zig-global-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-terminal.sh', 'patches/*.patch') }}
+          restore-keys: zig-global-${{ runner.os }}-${{ runner.arch }}-
+      - name: Build (scripts/linux/build.sh)
+        run: bash scripts/linux/build.sh
+      - name: Dock unit tests (dock-test.sh)
+        run: bash scripts/linux/dock-test.sh vendor/ghostty
+      - name: Ghostty's tests, filtered to the dock
+        run: DOCK_OPTIMIZE=Debug bash scripts/linux/dock-build.sh vendor/ghostty test -Dtest-filter=dock
+      - name: Hook tests
+        run: bash tests/hook-test.sh
+      - name: Remote Control titles
+        run: bash tests/rc-titles-test.sh
+      - name: Screen gate
+        run: bash tests/screen-gate-test.sh
+      - name: Hold
+        run: bash tests/hold-test.sh
+      - name: Headless GUI tests (Xvfb)
+        run: bash tests/linux/run-all.sh
+      - name: Keep screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-screenshots-and-logs
+          path: |
+            build/screenshots/
+            build/test-logs/
+          if-no-files-found: ignore

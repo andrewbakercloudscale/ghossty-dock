@@ -1,0 +1,1 @@
+{"type":"assistant","isSidechain":true,"agentId":"agent-1","requestId":"req_s1","timestamp":"2020-01-01T09:00:30.000Z","message":{"id":"msg_s1","model":"claude-haiku-4-5","role":"assistant","content":[{"type":"text","text":"Searched."}],"usage":{"input_tokens":2000000,"output_tokens":0,"speed":"standard"}}}

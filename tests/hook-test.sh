@@ -44,6 +44,12 @@ function main() {
     check "the home folder is called Home" "$f" '.name' "Home"
     fire '{"hook_event_name":"SessionStart","session_id":"s1","cwd":"/x/my-proj","source":"startup"}'
     check "pids recorded" "$f" '"\(.claude_pid) \(.ghostty_pid) \(.tty)"' "111 4999999 ttys009"
+    if [[ $OSTYPE == linux* ]]; then
+        # Yours alone even before the app first runs (umask 077 in the hook).
+        local modes
+        modes="$(stat -c %a "$state/sessions") $(stat -c %a "$f")"
+        if [ "$modes" = "700 600" ]; then pass "sessions folder 0700, files 0600"; else fail "sessions folder 0700, files 0600 (got '$modes')"; fi
+    fi
 
     fire '{"hook_event_name":"UserPromptSubmit","session_id":"s1","cwd":"/x/my-proj"}'
     check "prompt is running" "$f" '.status' "running"
@@ -125,6 +131,38 @@ function main() {
         fail "a headless claude -p leaves the tab's row alone"
     else
         pass "a headless claude -p leaves the tab's row alone"
+    fi
+
+    # A claude with no terminal: macOS ps says "??", Linux ps "?". A fake ps
+    # (first on PATH) answers for the real process walk.
+    local fakebin="$state/fakebin"
+    mkdir -p "$fakebin"
+    cat >"$fakebin/ps" <<'PS'
+#!/usr/bin/env bash
+case "$*" in
+*"ppid=,tty=,etime=,comm="*) echo "1 ? 00:05 claude" ;;
+*"args="*) echo "claude" ;;
+esac
+PS
+    chmod +x "$fakebin/ps"
+    (
+        unset GHOSTTY_DOCK_TEST_LINEAGE
+        PATH="$fakebin:$PATH" fire '{"hook_event_name":"Stop","session_id":"s8","cwd":"/n/notty"}'
+    )
+    check "no tty (ps says ?) falls back to session id" "$state/sessions/sid-s8.json" '.tty' "null"
+
+    if [ "$(uname -s)" != Darwin ]; then
+        # Linux: the app is still called ghostty; Ghostty Dock's binary lies
+        # under a ghostty-dock folder, which /proc/<pid>/exe shows.
+        mkdir -p "$state/ghostty-dock/bin"
+        cp "$(command -v sleep)" "$state/ghostty-dock/bin/ghostty"
+        "$state/ghostty-dock/bin/ghostty" 30 >/dev/null 2>&1 &
+        local dock_pid=$!
+        GHOSTTY_DOCK_TEST_LINEAGE="555 $dock_pid pts/9" GHOSTTY_DOCK_SURFACE="LNX-SURF" \
+            fire '{"hook_event_name":"UserPromptSubmit","session_id":"s9","cwd":"/l/linux"}'
+        check "Linux: a ghostty under a ghostty-dock folder keeps the ids" "$state/sessions/srf-LNX-SURF.json" '.name' "linux"
+        kill "$dock_pid" 2>/dev/null
+        wait "$dock_pid" 2>/dev/null
     fi
 
     local out

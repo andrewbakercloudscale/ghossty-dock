@@ -153,6 +153,21 @@ EOF
     HOME="$tmp/home" GHOSTTY_DOCK_API="$api" GHOSTTY_DOCK_TOKEN=tok python3 "$ROOT/bin/ghostty-dock-rc-titles" >/dev/null 2>&1
     check "a new failure in a known session is logged" "$(grep -c 'later news' "$rlog")" 1
 
+    # Linux keeps Claude Code's login in ~/.claude/.credentials.json, not a Keychain.
+    if [ "$(uname -s)" = Linux ]; then
+        echo '{"cse_A": "Linux title"}' >"$t"
+        printf '{"pid":%s,"cwd":"%s","bridgeSessionId":"session_A"}' $live "$tmp/repos/alpha" >"$tmp/home/.claude/sessions/1.json"
+        printf '{"claudeAiOauth":{"accessToken":"tok","expiresAt":%s000}}' $(($(date +%s) + 3600)) \
+            >"$tmp/home/.claude/.credentials.json"
+        env -u GHOSTTY_DOCK_TOKEN HOME="$tmp/home" GHOSTTY_DOCK_API="$api" GHOSTTY_DOCK_RC_KEEP_ENDED=1 \
+            python3 "$ROOT/bin/ghostty-dock-rc-titles" >/dev/null 2>&1
+        check "Linux: the login comes from ~/.claude/.credentials.json" "$(jq -r .cse_A "$t")" alpha
+        printf '{"claudeAiOauth":{"accessToken":"tok","expiresAt":1000}}' >"$tmp/home/.claude/.credentials.json"
+        out=$(env -u GHOSTTY_DOCK_TOKEN HOME="$tmp/home" GHOSTTY_DOCK_API="$api" GHOSTTY_DOCK_RC_KEEP_ENDED=1 \
+            python3 "$ROOT/bin/ghostty-dock-rc-titles" 2>&1)
+        check "Linux: an expired login is not used" "$(echo "$out" | grep -c 'no usable Claude login in .*credentials.json')" 1
+    fi
+
     echo "$PASSED passed, $FAILED failed"
     [ "$FAILED" -eq 0 ]
 }
