@@ -16344,10 +16344,10 @@ index 0000000..0a3ead7
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..1cbc5b4
+index 0000000..7409ca6
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,1996 @@
+@@ -0,0 +1,2017 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -18304,6 +18304,24 @@ index 0000000..1cbc5b4
 +                forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
 +                    MainActor.assumeIsolated { self?.restore() }
 +                })
++            // Dragging the scroller, or a trackpad: only you scroll live.
++            observers.append(NotificationCenter.default.addObserver(
++                forName: NSScrollView.didLiveScrollNotification, object: scroll, queue: .main) { [weak self] _ in
++                    MainActor.assumeIsolated { self?.record(live: true) }
++                })
++            // The rows lay out lazily, so the list can be too short to
++            // reach the place at first (the bottom rows most of all): put
++            // it there again as it grows, until it has settled.
++            if let doc = scroll.documentView {
++                doc.postsFrameChangedNotifications = true
++                observers.append(NotificationCenter.default.addObserver(
++                    forName: NSView.frameDidChangeNotification, object: doc, queue: .main) { [weak self] _ in
++                        MainActor.assumeIsolated {
++                            guard let self, Date() < self.settleUntil else { return }
++                            self.apply()
++                        }
++                    })
++            }
 +            restore()
 +        }
 +
@@ -18311,21 +18329,24 @@ index 0000000..1cbc5b4
 +
 +        /// Only the window in front records: a hidden tab's sidebar laying
 +        /// itself out must not move everyone else's.
-+        private func record() {
++        private func record(live: Bool = false) {
 +            guard !restoring, Date() >= settleUntil, let clip, window?.isKeyWindow == true else { return }
-+            // Only you scrolling counts: the wheel or trackpad, dragging the
-+            // scroller, or the keyboard. A click on a row that swaps tabs
-+            // rebuilds the list at the top, and must not be remembered.
-+            switch NSApp.currentEvent?.type {
-+            case .scrollWheel?, .leftMouseDragged?, .keyDown?, .swipe?: break
-+            default: return
++            // Only you scrolling counts: the wheel or trackpad, the scroller
++            // (live), or the keyboard. A click on a row that swaps tabs
++            // rebuilds the list at the top, and must not be remembered; nor
++            // a drag, as a click that moves a little is one.
++            if !live {
++                switch NSApp.currentEvent?.type {
++                case .scrollWheel?, .keyDown?, .swipe?: break
++                default: return
++                }
 +            }
 +            DockScrollKeeper.offset = clip.bounds.origin.y
 +        }
 +
 +        /// Again after a moment, as the rows lay out lazily.
 +        private func restore() {
-+            settleUntil = Date().addingTimeInterval(0.4)
++            settleUntil = Date().addingTimeInterval(1.0)
 +            apply()
 +            DispatchQueue.main.async { [weak self] in self?.apply() }
 +            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.apply() }
