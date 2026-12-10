@@ -83,6 +83,6 @@ Zig + zig-gobject + Blueprint), applied on top of the Mac patch.
   Darwin path stays byte-for-byte the same behaviour.
 - Upstream (andrewbakercloudscale/ghossty-dock) has no licence: no PRs,
   issues or published builds there. Nobody but the lead pushes, and only to
-  the fork RossDG96/ghossty-dock, branch `linux-gtk`, after the user agrees.
+  the fork RossDG96/ghostty-dock, branch `linux-gtk`, after the user agrees.
 - IPC and state files are the user's only: directories 0700, files 0600.
   Quote everything that reaches a shell.
