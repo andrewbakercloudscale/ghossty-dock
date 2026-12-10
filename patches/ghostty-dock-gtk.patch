@@ -19720,10 +19720,10 @@ index 0000000..aeacc35
 +}
 diff --git a/src/apprt/gtk/class/dock_restore.zig b/src/apprt/gtk/class/dock_restore.zig
 new file mode 100644
-index 0000000..0e5192a
+index 0000000..b6a6dc0
 --- /dev/null
 +++ b/src/apprt/gtk/class/dock_restore.zig
-@@ -0,0 +1,2549 @@
+@@ -0,0 +1,2562 @@
 +//! Ghostty Dock: tabs and sessions come back (the Linux port of DockLayout,
 +//! DockSaveSchedule, DockCleanRestart, DockLogin's old-login check,
 +//! DockStaleLogin, DockStallWatch, DockSurfaceError and restart-dock.sh's
@@ -20567,6 +20567,10 @@ index 0000000..0e5192a
 +const KeepCtx = struct {
 +    claudes: []const procs.Claude,
 +    skipped: *usize,
++    /// Sessions kept so far: a session saved in two tabs (one resumed
++    /// twice before) comes back once.
++    kept: ?*std.StringHashMapUnmanaged(void) = null,
++    arena: ?std.mem.Allocator = null,
 +};
 +
 +fn keepLeaf(k: *const KeepCtx, leaf: *const layout.Leaf) bool {
@@ -20586,13 +20590,22 @@ index 0000000..0e5192a
 +        k.skipped.* += 1;
 +        return false;
 +    }
++    if (k.kept) |kept| {
++        if (kept.contains(sid)) {
++            logLine("{s}: saved in two tabs; resumed once ({s})", .{ leaf.name orelse std.fs.path.basename(cwd), sid });
++            k.skipped.* += 1;
++            return false;
++        }
++        if (k.arena) |a| kept.put(a, a.dupe(u8, sid) catch return true, {}) catch {};
++    }
 +    return true;
 +}
 +
 +fn restoreLayout(a: std.mem.Allocator, l: *const layout.Layout, from_restart: bool) void {
 +    const claudes = procs.claudes(a, "/proc") catch &.{};
 +    var skipped: usize = 0;
-+    const kctx: KeepCtx = .{ .claudes = claudes, .skipped = &skipped };
++    var kept_sids: std.StringHashMapUnmanaged(void) = .empty;
++    const kctx: KeepCtx = .{ .claudes = claudes, .skipped = &skipped, .kept = &kept_sids, .arena = a };
 +    const opts = loadOptions(a);
 +    var used_first = false;
 +    var opened: usize = 0;

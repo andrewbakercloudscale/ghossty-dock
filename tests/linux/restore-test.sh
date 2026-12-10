@@ -258,7 +258,8 @@ jq -n --arg w "$W" --arg s1 "$S1" --arg s2 "$S2" --arg s3 "$S3" --arg s5 "$S5" '
            r: {s: "OLD-D", cwd: "\($w)/delta"}}},
       {s: "OLD-E", cwd: "\($w)/alpha", sid: "gone-1", name: "gone"},
       {s: "OLD-F", cwd: "\($w)/alpha", sid: $s3, name: "elsewhere"},
-      {s: "OLD-H", cwd: "\($w)/alpha", sid: $s5, name: "held"}]},
+      {s: "OLD-H", cwd: "\($w)/alpha", sid: $s5, name: "held"},
+      {s: "OLD-I", cwd: "\($w)/alpha", sid: $s1, name: "alpha again"}]},
     {width: 900, height: 600, selected: 0, tabs: [{s: "OLD-G", cwd: "\($w)/epsilon"}]}]}' >"$ST/layout.json"
 printf '{"oauthAccount":{"accountUuid":"acct-A","emailAddress":"a@example.com"}}\n' >"$HOME/.claude.json"
 mkdir -p "$HOME/.claude" && printf '{}' >"$HOME/.claude/.credentials.json"
@@ -283,6 +284,8 @@ check_runs "S1 resumed with its flags and --remote-control's name kept" 10 "$L1"
 check_runs "S2 resumed: its permission mode kept, no bypass added" 10 "$L2B" 1
 [ "$(grep -c -- "$S3" "$FAKE_CLAUDE_LOG")" = 1 ] && ok "a session already running elsewhere is skipped" ||
     fail "a session already running elsewhere is skipped ($(grep -c -- "$S3" "$FAKE_CLAUDE_LOG") runs)"
+[ "$(grep -c -- "$S1" "$FAKE_CLAUDE_LOG")" = 1 ] && ok "a session saved in two tabs is resumed once" ||
+    fail "a session saved in two tabs is resumed once ($(grep -c -- "$S1" "$FAKE_CLAUDE_LOG") runs)"
 [ "$(grep -c -- "$S5" "$FAKE_CLAUDE_LOG")" = 0 ] && ok "a held tab's plain claude is not resumed again" ||
     fail "a held tab's plain claude is not resumed again ($(grep -c -- "$S5" "$FAKE_CLAUDE_LOG") runs)"
 check_runs "a session that did not start is tried once more" 20 "$LGONE" 2
