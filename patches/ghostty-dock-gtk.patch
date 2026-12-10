@@ -189,7 +189,7 @@ index 039e853..b9ecb68 100644
          };
 diff --git a/src/apprt/gtk/class/dock_about.zig b/src/apprt/gtk/class/dock_about.zig
 new file mode 100644
-index 0000000..c1e9027
+index 0000000..b167c12
 --- /dev/null
 +++ b/src/apprt/gtk/class/dock_about.zig
 @@ -0,0 +1,1000 @@
@@ -884,7 +884,7 @@ index 0000000..c1e9027
 +    {
 +        const g = adw.PreferencesGroup.new();
 +        const hero = gtk.Box.new(.horizontal, 16);
-+        const icon = gtk.Image.newFromIconName("com.mitchellh.ghostty");
++        const icon = gtk.Image.newFromIconName("consulting.cloudscale.ghosttydock");
 +        icon.setPixelSize(84);
 +        hero.append(icon.as(gtk.Widget));
 +        const text = gtk.Box.new(.vertical, 4);
@@ -6613,10 +6613,10 @@ index 0000000..7c8618d
 +}
 diff --git a/src/apprt/gtk/class/dock_compact.zig b/src/apprt/gtk/class/dock_compact.zig
 new file mode 100644
-index 0000000..598ba91
+index 0000000..8752333
 --- /dev/null
 +++ b/src/apprt/gtk/class/dock_compact.zig
-@@ -0,0 +1,374 @@
+@@ -0,0 +1,377 @@
 +//! Ghostty Dock: Compact (DockSessions.compact, DockSidebarView's ⤡).
 +//!
 +//! The ⤡ button on each Claude row (before Restart and ✕), and the row
@@ -6823,13 +6823,15 @@ index 0000000..598ba91
 +pub fn offerBurst(window: anytype) void {
 +    const d = adw.AlertDialog.new(
 +        "Compacting without the pause needs Claude Burst",
-+        "Claude Burst is a free local gateway for Claude Code. Its Pauseless Compaction summarises a session in the background and swaps the summary in with your next prompt, so you never sit through /compact.\n\nSet Up opens a tab running Claude Burst's one-line setup: Claude Code says what will change and waits for your go-ahead before installing anything.",
++        "Claude Burst is a free local gateway for Claude Code. Its Pauseless Compaction summarises a session in the background and swaps the summary in with your next prompt, so you never sit through /compact.\n\nHeads up: Claude Burst may not support Linux yet. Check Learn More first; if its setup fails, use /compact in the session meanwhile.",
 +    );
 +    d.addResponse("cancel", "Cancel");
 +    d.addResponse("learn", "Learn More");
++    // Claude Burst may not run on Linux yet: offered with a warning (in
++    // the text above), so it works here as soon as Burst does.
 +    d.addResponse("setup", "Set Up Claude Burst");
 +    d.setResponseAppearance("setup", .suggested);
-+    d.setDefaultResponse("setup");
++    d.setDefaultResponse("learn");
 +    d.setCloseResponse("cancel");
 +    _ = adw.AlertDialog.signals.response.connect(d, ?*anyopaque, onOfferResponse, null, .{});
 +    d.as(adw.Dialog).present(widgetOf(window));
@@ -6922,10 +6924,11 @@ index 0000000..598ba91
 +    offer.as(adw.PreferencesRow).setTitle("Pauseless Compaction");
 +    const setup = gtk.Button.newWithLabel("Set Up Claude Burst…");
 +    setup.as(gtk.Widget).setValign(.center);
++    setup.as(gtk.Widget).setTooltipText("Claude Burst may not support Linux yet");
 +    _ = gtk.Button.signals.clicked.connect(setup, ?*anyopaque, onSetup, null, .{});
 +    offer.addSuffix(setup.as(gtk.Widget));
 +    without.append(offer.as(gtk.Widget));
-+    const without_note = gtk.Label.new("Claude Burst, free, compacts sessions in the background so you never wait on /compact.");
++    const without_note = gtk.Label.new("Claude Burst, free, compacts sessions in the background so you never wait on /compact. Heads up: Claude Burst may not support Linux yet. Check Learn More first; if its setup fails, use /compact in the session meanwhile.");
 +    styleNote(without_note);
 +    without.append(without_note.as(gtk.Widget));
 +
@@ -13662,7 +13665,7 @@ index 0000000..c022926
 +};
 diff --git a/src/apprt/gtk/class/dock_loading.zig b/src/apprt/gtk/class/dock_loading.zig
 new file mode 100644
-index 0000000..e52a392
+index 0000000..530a7eb
 --- /dev/null
 +++ b/src/apprt/gtk/class/dock_loading.zig
 @@ -0,0 +1,241 @@
@@ -13759,7 +13762,7 @@ index 0000000..e52a392
 +    ring.as(gtk.Widget).addCssClass("dock-loading-ring");
 +    ring.as(gtk.Widget).setSizeRequest(120, 120);
 +    ring_box.setChild(ring.as(gtk.Widget));
-+    const icon = gtk.Image.newFromIconName("com.mitchellh.ghostty");
++    const icon = gtk.Image.newFromIconName("consulting.cloudscale.ghosttydock");
 +    icon.setPixelSize(72);
 +    icon.as(gtk.Widget).addCssClass("dock-loading-icon");
 +    icon.as(gtk.Widget).setHalign(.center);
@@ -14153,7 +14156,7 @@ index 0000000..a24515d
 +}
 diff --git a/src/apprt/gtk/class/dock_notify.zig b/src/apprt/gtk/class/dock_notify.zig
 new file mode 100644
-index 0000000..dd5a4bf
+index 0000000..ec9a6a8
 --- /dev/null
 +++ b/src/apprt/gtk/class/dock_notify.zig
 @@ -0,0 +1,1199 @@
@@ -14534,7 +14537,7 @@ index 0000000..dd5a4bf
 +    defer alloc.free(b);
 +    const n = gio.Notification.new(t.ptr);
 +    n.setBody(b.ptr);
-+    const icon = gio.ThemedIcon.new("com.mitchellh.ghostty");
++    const icon = gio.ThemedIcon.new("consulting.cloudscale.ghosttydock");
 +    defer icon.unref();
 +    n.setIcon(icon.as(gio.Icon));
 +    return n;
@@ -24256,10 +24259,10 @@ index 0000000..5142667
 +}
 diff --git a/src/apprt/gtk/class/dock_settings.zig b/src/apprt/gtk/class/dock_settings.zig
 new file mode 100644
-index 0000000..e98b6aa
+index 0000000..3877ddd
 --- /dev/null
 +++ b/src/apprt/gtk/class/dock_settings.zig
-@@ -0,0 +1,1121 @@
+@@ -0,0 +1,1124 @@
 +//! Ghostty Dock's Settings window (port of DockSettings.swift): Ctrl+, (and
 +//! Ghostty's own "Open Configuration", which on the Mac also opens these),
 +//! the sidebar's ⚙ and `app.dock-settings "<page>"`.
@@ -24977,9 +24980,12 @@ index 0000000..e98b6aa
 +            row.addSuffix(box.as(gtk.Widget));
 +            g.add(row.as(gtk.Widget));
 +        } else {
-+            g.setDescription("Claude Burst, free, compacts sessions in the background so you never wait on /compact.");
-+            const row = buttonRow("Pauseless Compaction", null);
-+            row.addSuffix(newButton("Set Up Claude Burst\u{2026}", burstClicked, @ptrFromInt(4)).as(gtk.Widget));
++            g.setDescription("Claude Burst, free, compacts sessions in the background so you never wait on /compact. Heads up: Claude Burst may not support Linux yet. Check Learn More first; if its setup fails, use /compact in the session meanwhile.");
++            const row = buttonRow("Pauseless Compaction", "Claude Burst may not support Linux yet");
++            // Claude Burst may not run on Linux yet: offered with a warning.
++            const setup = newButton("Set Up Claude Burst\u{2026}", burstClicked, @ptrFromInt(4));
++            setup.as(gtk.Widget).setTooltipText("Claude Burst may not support Linux yet");
++            row.addSuffix(setup.as(gtk.Widget));
 +            g.add(row.as(gtk.Widget));
 +        }
 +    }
@@ -25588,10 +25594,10 @@ index 0000000..d40a222
 +}
 diff --git a/src/apprt/gtk/class/dock_sidebar.zig b/src/apprt/gtk/class/dock_sidebar.zig
 new file mode 100644
-index 0000000..228f7d1
+index 0000000..3802d10
 --- /dev/null
 +++ b/src/apprt/gtk/class/dock_sidebar.zig
-@@ -0,0 +1,1204 @@
+@@ -0,0 +1,1211 @@
 +//! Ghostty Dock: the session sidebar of one window (ui/1.5/dock-sidebar.blp),
 +//! left of the tabs in a Gtk.Paned (window.blp).
 +//!
@@ -25615,6 +25621,7 @@ index 0000000..228f7d1
 +const Common = @import("../class.zig").Common;
 +const WeakRef = @import("../weak_ref.zig").WeakRef;
 +const session = @import("../dock/session.zig");
++const personal = @import("../dock/personal.zig");
 +const order = @import("../dock/order.zig");
 +const settings_mod = @import("../dock/settings.zig");
 +const pure_reg = @import("../dock/registry.zig");
@@ -26534,7 +26541,13 @@ index 0000000..228f7d1
 +            name = order.folderName(pwd, st.paths.home);
 +        } else {
 +            row.status = .shell;
-+            row.key = try std.fmt.allocPrint(a, "dir:{s}", .{pwd});
++            // A shell's own key, its first terminal's id: keyed by folder
++            // (as on the Mac), renaming or colouring one shell did the
++            // same to every other shell open in that folder.
++            row.key = if (row.surfaces.len > 0)
++                try std.fmt.allocPrint(a, "{s}{s}", .{ personal.shell_prefix, row.surfaces[0] })
++            else
++                try std.fmt.allocPrint(a, "dir:{s}", .{pwd});
 +        }
 +        if (name.len == 0) name = if (row.title.len > 0) row.title else order.folderName(pwd, st.paths.home);
 +        if (name.len == 0) name = "shell";
@@ -26798,10 +26811,10 @@ index 0000000..228f7d1
 +};
 diff --git a/src/apprt/gtk/class/dock_state.zig b/src/apprt/gtk/class/dock_state.zig
 new file mode 100644
-index 0000000..dd88c0c
+index 0000000..50fd4ba
 --- /dev/null
 +++ b/src/apprt/gtk/class/dock_state.zig
-@@ -0,0 +1,424 @@
+@@ -0,0 +1,438 @@
 +//! Ghostty Dock: app-wide state, shared by every window's sidebar. Made on
 +//! first use (the first sidebar), it lives until the app shuts down
 +//! (DockState.shutdown, from Application.deinit):
@@ -26815,6 +26828,7 @@ index 0000000..dd88c0c
 +//! - the debug files the GUI tests read (GHOSTTY_DOCK_DEBUG_SURFACES,
 +//!   GHOSTTY_DOCK_DEBUG_DUMP; see docs/linux-architecture.md)
 +const std = @import("std");
++const personal = @import("../dock/personal.zig");
 +const gdk = @import("gdk");
 +const gio = @import("gio");
 +const glib = @import("glib");
@@ -26913,6 +26927,18 @@ index 0000000..dd88c0c
 +        self.deinit();
 +    }
 +
++    /// Shells' own row changes ("srf:<terminal id>") belong to tabs of an
++    /// earlier launch: dropped, so they do not pile up in settings.json.
++    fn dropShellKeys(self: *DockState) void {
++        var arena = std.heap.ArenaAllocator.init(self.alloc);
++        defer arena.deinit();
++        const a = arena.allocator();
++        if (personal.dropShellMeta(a, self.settings.get(.rowMeta)) catch null) |m|
++            self.settings.set(.rowMeta, m) catch {};
++        if (personal.dropShellOrder(a, self.settings.get(.manualOrder)) catch null) |o|
++            self.settings.set(.manualOrder, o) catch {};
++    }
++
 +    fn deinit(self: *DockState) void {
 +        if (self.tick_source) |id| _ = glib.Source.remove(id);
 +        self.tick_source = null;
@@ -26976,6 +27002,7 @@ index 0000000..dd88c0c
 +            .seen = order.Seen.init(alloc),
 +            .dirs_safe = dirs_safe,
 +        };
++        self.dropShellKeys();
 +        if (std.fs.cwd().readFileAlloc(alloc, p.seen, 4 << 20)) |bytes| {
 +            defer alloc.free(bytes);
 +            self.seen.load(bytes) catch {};
@@ -28249,7 +28276,7 @@ index 0000000..963c41c
 +}
 diff --git a/src/apprt/gtk/class/dock_usage.zig b/src/apprt/gtk/class/dock_usage.zig
 new file mode 100644
-index 0000000..9f8953f
+index 0000000..727d472
 --- /dev/null
 +++ b/src/apprt/gtk/class/dock_usage.zig
 @@ -0,0 +1,3221 @@
@@ -30586,7 +30613,7 @@ index 0000000..9f8953f
 +            add(c.body, btn);
 +        }
 +    } else {
-+        labelled(c.body, "Proxy", "Claude Burst is not running here", pl.grey);
++        labelled(c.body, "Proxy", "Claude Burst is not running here (it may not support Linux yet)", pl.grey);
 +        add(c.body, label("A control plane for Claude Code: compaction without the pause, alerts, and exact figures here.", &.{"dock-usage-small-grey"}));
 +        const link = gtk.LinkButton.newWithLabel("https://github.com/andrewbakercloudscale/claude-burst", "Set up Claude Burst on GitHub ↗");
 +        link.as(gtk.Widget).setHalign(.start);
@@ -33166,7 +33193,7 @@ index 0000000..64a3c6c
 +    _ = Tab;
 +}
 diff --git a/src/apprt/gtk/class/surface.zig b/src/apprt/gtk/class/surface.zig
-index 4b31c43..1585fa6 100644
+index 4b31c43..551dce4 100644
 --- a/src/apprt/gtk/class/surface.zig
 +++ b/src/apprt/gtk/class/surface.zig
 @@ -36,6 +36,9 @@ const Window = @import("window.zig").Window;
@@ -33254,6 +33281,15 @@ index 4b31c43..1585fa6 100644
          // This is a hack because it ties ourselves (optionally) to the
          // Window class. The right solution we should do is emit a signal
          // here where the handler can modify our EnvMap, but boxing the
+@@ -1733,7 +1790,7 @@ pub const Surface = extern struct {
+         defer notification.unref();
+         notification.setBody(body);
+ 
+-        const icon = gio.ThemedIcon.new("com.mitchellh.ghostty");
++        const icon = gio.ThemedIcon.new("consulting.cloudscale.ghosttydock");
+         defer icon.unref();
+         notification.setIcon(icon.as(gio.Icon));
+ 
 @@ -1760,6 +1817,10 @@ pub const Surface = extern struct {
  
          const priv = self.private();
@@ -33276,7 +33312,7 @@ index 4b31c43..1585fa6 100644
                  return false;
              }
 diff --git a/src/apprt/gtk/class/window.zig b/src/apprt/gtk/class/window.zig
-index c01cad6..4d60ad1 100644
+index c01cad6..b8d443f 100644
 --- a/src/apprt/gtk/class/window.zig
 +++ b/src/apprt/gtk/class/window.zig
 @@ -29,6 +29,7 @@ const Tab = @import("tab.zig").Tab;
@@ -33309,7 +33345,18 @@ index c01cad6..4d60ad1 100644
  
          pub var offset: c_int = 0;
      };
-@@ -338,6 +348,9 @@ pub const Window = extern struct {
+@@ -320,7 +330,9 @@ pub const Window = extern struct {
+ 
+         // Set our window icon. We can't set this in the blueprint file
+         // because its dependent on the build config.
+-        self.as(gtk.Window).setIconName(build_config.bundle_id);
++        // Ghostty Dock: its own icon (installed under its app id), not
++        // stock Ghostty's, which it does not install.
++        self.as(gtk.Window).setIconName("consulting.cloudscale.ghosttydock");
+ 
+         // Initialize our actions
+         self.initActionMap();
+@@ -338,6 +350,9 @@ pub const Window = extern struct {
              self.as(gtk.Window).setTitle(title);
          }
  
@@ -33319,7 +33366,7 @@ index c01cad6..4d60ad1 100644
          // We always sync our appearance at the end because loading our
          // config and such can affect our bindings which are setup initially
          // in initTemplate.
-@@ -1025,6 +1038,9 @@ pub const Window = extern struct {
+@@ -1025,6 +1040,9 @@ pub const Window = extern struct {
                  return true;
              },
              .native => {
@@ -33329,7 +33376,7 @@ index c01cad6..4d60ad1 100644
                  return switch (config.@"window-show-tab-bar") {
                      .always, .auto => true,
                      .never => false,
-@@ -1226,6 +1242,7 @@ pub const Window = extern struct {
+@@ -1226,6 +1244,7 @@ pub const Window = extern struct {
  
      fn dispose(self: *Self) callconv(.c) void {
          const priv = self.private();
@@ -33337,7 +33384,7 @@ index c01cad6..4d60ad1 100644
  
          priv.command_palette.set(null);
  
-@@ -1364,6 +1381,8 @@ pub const Window = extern struct {
+@@ -1364,6 +1383,8 @@ pub const Window = extern struct {
          _: *gtk.Window,
          self: *Self,
      ) callconv(.c) c_int {
@@ -33346,7 +33393,7 @@ index c01cad6..4d60ad1 100644
          if (self.getNeedsConfirmQuit()) {
              // Show a confirmation dialog
              const dialog: *CloseConfirmationDialog = .new(.window);
-@@ -1402,9 +1421,33 @@ pub const Window = extern struct {
+@@ -1402,9 +1423,33 @@ pub const Window = extern struct {
              log.warn("close confirmation called for non-existent page", .{});
              return;
          };
@@ -33380,7 +33427,7 @@ index c01cad6..4d60ad1 100644
      fn closeConfirmationCancelTab(
          _: *CloseConfirmationDialog,
          page: *adw.TabPage,
-@@ -1432,6 +1475,7 @@ pub const Window = extern struct {
+@@ -1432,6 +1477,7 @@ pub const Window = extern struct {
          // If the tab says it doesn't need confirmation then we go ahead
          // and close immediately.
          if (!tab.getNeedsConfirmQuit()) {
@@ -33388,7 +33435,7 @@ index c01cad6..4d60ad1 100644
              priv.tab_view.closePageFinish(page, @intFromBool(true));
              return @intFromBool(true);
          }
-@@ -1594,9 +1638,37 @@ pub const Window = extern struct {
+@@ -1594,9 +1640,37 @@ pub const Window = extern struct {
              // won't cause Ghostty to exit.
              if (priv.tab_overview.getOpen() != 0) return;
  
@@ -33426,7 +33473,7 @@ index c01cad6..4d60ad1 100644
      fn setupTabMenu(
          _: *adw.TabView,
          page: ?*adw.TabPage,
-@@ -2061,6 +2133,7 @@ pub const Window = extern struct {
+@@ -2061,6 +2135,7 @@ pub const Window = extern struct {
              gobject.ext.ensureType(SplitTree);
              gobject.ext.ensureType(Surface);
              gobject.ext.ensureType(Tab);
@@ -33434,7 +33481,7 @@ index c01cad6..4d60ad1 100644
              gtk.Widget.Class.setTemplateFromResource(
                  class.as(gtk.Widget.Class),
                  comptime gresource.blueprint(.{
-@@ -2090,6 +2163,8 @@ pub const Window = extern struct {
+@@ -2090,6 +2165,8 @@ pub const Window = extern struct {
              class.bindTemplateChildPrivate("tab_view", .{});
              class.bindTemplateChildPrivate("toolbar", .{});
              class.bindTemplateChildPrivate("toast_overlay", .{});
@@ -46152,10 +46199,10 @@ index 0000000..e148969
 +}
 diff --git a/src/apprt/gtk/dock/personal.zig b/src/apprt/gtk/dock/personal.zig
 new file mode 100644
-index 0000000..9140803
+index 0000000..c9e7a8f
 --- /dev/null
 +++ b/src/apprt/gtk/dock/personal.zig
-@@ -0,0 +1,717 @@
+@@ -0,0 +1,785 @@
 +//! Ghostty Dock: your own arrangement of the rows, pure std (no GTK).
 +//! The GTK half is class/dock_personal.zig. Ports of
 +//!
@@ -46345,10 +46392,55 @@ index 0000000..9140803
 +    return .{ .object = out };
 +}
 +
++/// A plain shell's key: this prefix and its terminal's id
++/// (GHOSTTY_DOCK_SURFACE), which is new each launch.
++pub const shell_prefix = "srf:";
++
++/// A key that does not outlive its row: a folder's or a shell's.
++fn isTransient(key: []const u8) bool {
++    return std.mem.startsWith(u8, key, "dir:") or std.mem.startsWith(u8, key, shell_prefix);
++}
++
++/// The row changes without shells' own entries, left by tabs of an earlier
++/// launch (their terminal ids never come back): null when there are none.
++pub fn dropShellMeta(arena: Allocator, meta: ?std.json.Value) !?std.json.Value {
++    const m = objectOf(meta) orelse return null;
++    var any = false;
++    var it = m.iterator();
++    while (it.next()) |e| if (std.mem.startsWith(u8, e.key_ptr.*, shell_prefix)) {
++        any = true;
++    };
++    if (!any) return null;
++    var out = std.json.ObjectMap.init(arena);
++    it = m.iterator();
++    while (it.next()) |e| {
++        if (std.mem.startsWith(u8, e.key_ptr.*, shell_prefix)) continue;
++        try out.put(e.key_ptr.*, e.value_ptr.*);
++    }
++    return .{ .object = out };
++}
++
++/// The dragged order without shells' own keys: null when it has none.
++/// Slices of the input; caller frees.
++pub fn dropShellOrder(alloc: Allocator, manual: []const []const u8) !?[]const []const u8 {
++    var n: usize = 0;
++    for (manual) |k| if (std.mem.startsWith(u8, k, shell_prefix)) {
++        n += 1;
++    };
++    if (n == 0) return null;
++    const out = try alloc.alloc([]const u8, manual.len - n);
++    var i: usize = 0;
++    for (manual) |k| if (!std.mem.startsWith(u8, k, shell_prefix)) {
++        out[i] = k;
++        i += 1;
++    };
++    return out;
++}
++
 +/// Hands a row's name, pin and colour to the key it has now (a shell in
 +/// which claude started, a session restarted): null when nothing moves
 +/// (DockSessions.carry). A session id keeps its own entry; a "dir:" one
-+/// goes.
++/// goes, and so does a shell's own ("srf:").
 +pub fn carryMeta(arena: Allocator, meta: ?std.json.Value, old: []const u8, new: []const u8) !?std.json.Value {
 +    const m = objectOf(meta) orelse return null;
 +    if (std.mem.eql(u8, old, new) or new.len == 0) return null;
@@ -46357,7 +46449,7 @@ index 0000000..9140803
 +    var out = std.json.ObjectMap.init(arena);
 +    var it = m.iterator();
 +    while (it.next()) |e| {
-+        if (std.mem.eql(u8, e.key_ptr.*, old) and std.mem.startsWith(u8, old, "dir:")) continue;
++        if (std.mem.eql(u8, e.key_ptr.*, old) and isTransient(old)) continue;
 +        try out.put(e.key_ptr.*, e.value_ptr.*);
 +    }
 +    try out.put(try arena.dupe(u8, new), entry);
@@ -46872,6 +46964,29 @@ index 0000000..9140803
 +    const q = try shellQuote(testing.allocator, "it's");
 +    defer testing.allocator.free(q);
 +    try testing.expectEqualStrings("'it'\\''s'", q);
++}
++
++test "a shell's own key: carried to its session and dropped at launch" {
++    var arena = std.heap.ArenaAllocator.init(testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    var m = try withMeta(a, null, "srf:A", .{ .tag = .red });
++    m = try withMeta(a, m, "srf:B", .{ .tag = .green });
++    m = try withMeta(a, m, "s1", .{ .pinned = true });
++    // Two shells in one folder keep their own entries.
++    try testing.expectEqual(@as(usize, 3), m.object.count());
++    const c = (try carryMeta(a, m, "srf:A", "sid-9")).?;
++    try testing.expect(c.object.get("srf:A") == null);
++    try testing.expect(c.object.get("srf:B") != null);
++    try testing.expect(c.object.get("sid-9") != null);
++    const d = (try dropShellMeta(a, c)).?;
++    try testing.expectEqual(@as(usize, 2), d.object.count());
++    try testing.expect(d.object.get("srf:B") == null);
++    try testing.expect((try dropShellMeta(a, d)) == null);
++    const o = (try dropShellOrder(a, &.{ "x", "srf:A", "y", "srf:B" })).?;
++    try testing.expectEqual(@as(usize, 2), o.len);
++    try testing.expectEqualStrings("y", o[1]);
++    try testing.expect((try dropShellOrder(a, &.{"x"})) == null);
 +}
 diff --git a/src/apprt/gtk/dock/procs.zig b/src/apprt/gtk/dock/procs.zig
 new file mode 100644

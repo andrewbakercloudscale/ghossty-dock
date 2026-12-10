@@ -259,4 +259,22 @@ dock_shot personal-picker
 xdotool key Escape
 sleep 0.3
 stop_app "after the restart"
+
+# ---------------------------------------------------------------------------
+# Two plain shells in one folder are two rows of their own: renaming or
+# colouring one leaves the other (they shared the folder's key, "dir:").
+start_app 2
+check "two shells, each keyed by its own terminal" 10 \
+    "[.windows[0].rows[].key] | sort == ([\"srf:$S0\", \"srf:$S1\"] | sort)"
+act dock-rename "$S0\tLeft"
+act dock-colour "$S0\tred"
+check "only the renamed shell takes the name and colour" 5 \
+    "[.windows[0].rows[] | {key, name, tag}] | map(select(.key == \"srf:$S1\")) | .[0] | .name != \"Left\" and .tag != \"red\""
+check "the renamed shell has them" 5 \
+    ".windows[0].rows[] | select(.key == \"srf:$S0\") | .name == \"Left\" and .tag == \"red\""
+stop_app "two shells"
+start_app 1
+check_settings "a shell's own changes go with its tab at the next launch" 5 \
+    '[.["dock.rowMeta"] // {} | keys[] | select(startswith("srf:"))] == []'
+stop_app "shells pruned"
 finish

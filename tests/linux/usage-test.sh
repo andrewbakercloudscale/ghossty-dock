@@ -111,7 +111,7 @@ check "20 turns, then More" 5 "$(has_text "More: 5 of 5 left") and $(has_text "A
 check "the charts' cards" 5 "$(has_text "Context over turns") and $(has_text "Cost per turn")"
 check "what stands out" 5 "$(has_text "What stands out")"
 check "today across sessions and the 5-hour block" 30 "$(has_text "Sessions today") and $(has_text "5h block")"
-check "Claude Burst is absent" 5 "$(has_text "Claude Burst is not running here")"
+check "Claude Burst is absent, with the Linux warning" 5 "$(has_text "Claude Burst is not running here (it may not support Linux yet)")"
 sleep 1
 dock_shot usage-session
 
