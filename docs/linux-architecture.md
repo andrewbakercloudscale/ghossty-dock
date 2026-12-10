@@ -40,9 +40,9 @@ GTK classes (`class/`):
 | `dock_theme.zig` | Settings → Theme; `apply` writes `<state>/theme.conf` and reloads the config; `loadConfig` (used by `application.zig` in place of `Config.load`) reads `theme.conf` last; the sidebar's theme stylesheet. |
 | `dock_about.zig` | Settings → About, the version from `<prefix>/share/ghostty-dock/version.env` (`scripts/linux/stamp-version.sh`, run by `dock-build.sh`), the update check (`update.sh --check` 5 s after launch, then daily), the update banner (a footer section moved to the top of the sidebar). |
 | `dock_core.zig` | The core's own registrations: row ✕, header +, Mark as Read / Unread, Close Tab, `win.dock-next-waiting` (Ctrl+Alt+J, every window's rows), the session keys (Alt+1–8 and Alt+9, Ctrl+Tab and Ctrl+Shift+Tab by the sidebar's order, by tab order with it hidden; Ctrl+Shift+S shows or hides the sidebar). Read it as the worked example. |
-| `dock_status.zig` | (status) What the hook's files miss (`DockState.fixes`, `session.Fixes`; pure half `dock/status.zig`): Esc or an API error ends a turn with no Stop hook (transcript), a question answered whose hook was cancelled, a screen with no sign of work for three checks, a done session working again on screen, subagents at work. Writes the row file of a resuming tab whose start hook was cut off (20 s). Optimise for Memory Use: parks a session idle 30 min (`ghostty-dock-hold park`, `DockState.parked`); `GHOSTTY_DOCK_PARK_SECS` for tests. `tests/linux/status-test.sh`. |
+| `dock_status.zig` | (status) What the hook's files miss (`DockState.fixes`, `session.Fixes`; pure half `dock/status.zig`): Esc or an API error ends a turn with no Stop hook (transcript), a question answered whose hook was cancelled, a screen with no sign of work for three checks, a done session working again on screen, subagents at work, a tab with no session showing Claude's "Do you trust this folder?" (`trusting`, by surface: the row is waiting, named for its folder). Writes the row file of a resuming tab whose start hook was cut off (20 s). Optimise for Memory Use: parks a session idle 30 min (`ghostty-dock-hold park`, `DockState.parked`); `GHOSTTY_DOCK_PARK_SECS` for tests. `tests/linux/status-test.sh` (trust rows: `sidebar2-test.sh`). |
 | `dock_hold.zig` | Keep tabs running, GTK part: `prepareEnv` (from `surface.zig`'s env builder) asks for the holder beside the app (or `$GHOSTTY_DOCK_HOLD_BIN`) while `dock.holdSessions` is on; the app's first terminal reattaches the oldest holder the last app left detached and opens a tab running `ghostty-dock-hold attach <name>` for each other one; `quitting()` (from `Application.quitNow`) writes `hold/quitting`. The holder itself (repo `hold/`, built by `dock-build.sh` into `zig-out/bin`) owns the pty, the 0600 socket, `hold/<name>.surface` and the 4 MB replay. Test: `tests/linux/hold-test.sh`. |
-| `dock_personal.zig` (+ pure `dock/personal.zig`, `dock/clash.zig`) | The personal package (DockTint, DockOrdering, DockClash): Rename…, Pin, Colour (🎨 header button, Colour… picker, Colourise submenu), row and terminal tint (`dock.colourStrength`, `<state>/backgrounds/<sid>`), ⋮⋮ drag and Move Up / Down (`dock.order` manual, `dock.manualOrder`), group headings and folds (`dock.collapsed`, `dock.groupNames`), Child Terminal Here…, New Session in a Worktree…, the "Same folder as …" clash warning. Per-row data lives in `dock.rowMeta`. Debug dump: `GHOSTTY_DOCK_DEBUG_PERSONAL`. Test: `tests/linux/personal-test.sh`. |
+| `dock_personal.zig` (+ pure `dock/personal.zig`, `dock/clash.zig`) | The personal package (DockTint, DockOrdering, DockClash): Rename…, Pin, Colour (🎨 header button, Colour… picker, Colourise submenu), row and terminal tint (`dock.colourStrength`, `<state>/backgrounds/<sid>`), ⋮⋮ drag and Move Up / Down (`dock.order` manual, `dock.manualOrder`; in that order no row moves by itself: a row first seen is written into it where it appears, a tab keeps its place when its key changes, and its name and colour go with it only from a shell or within one folder), group headings and folds (`dock.collapsed`, `dock.groupNames`), Child Terminal Here…, New Session in a Worktree…, the "Same folder as …" clash warning. Per-row data lives in `dock.rowMeta`. Debug dump: `GHOSTTY_DOCK_DEBUG_PERSONAL`. Tests: `tests/linux/personal-test.sh`, `tests/linux/sidebar2-test.sh`. |
 | `dock_rows.zig` | (rows) Allow/Deny and choices under a waiting row, ↻ Restart, Undock, the Undocked footer with Dock, the rings and stepping in, double-click on the sidebar's edge, "16" when narrow, View Prompts. App actions `app.dock-answer`, `app.dock-restart-session`, `app.dock-undock-session` (surface id), `app.dock-dock-session` (session id or claude pid); `scripts/move-to-dock.sh` on Linux calls them over D-Bus (`gapplication action`). The header buttons never squash: with every package merged they need about 365 px, so that is the sidebar's real minimum, where a double-click on the edge lands and what is saved. |
 | `css/dock.css` | Status colours (Catppuccin: waiting peach, running green, finished blue, idle mauve, shell teal), counters, `dock-hb-<colour>` header-button classes. |
 
@@ -111,7 +111,8 @@ end marker or "[Request interrupted by user…]", or whose screen has shown
 no sign of work for three 3 s checks with its transcript unchanged for
 10 s), `answered` (a waiting session whose conversation went on),
 `resumed` (a done one whose screen shows Claude working), `with_agents`
-(subagents at work). `session.fixedStatus` applies them in the Mac's
+(subagents at work), `trusting` (terminals, not sessions: Claude's first-run
+"Do you trust this folder?" before its start hook ran). `session.fixedStatus` applies them in the Mac's
 order. A row is `selected` when it is its window's selected tab, and
 `on_screen` when that window is also active: notifications and the raise
 go by `on_screen`, as the Mac's `selected` (key window only).
@@ -256,7 +257,7 @@ r.settingsPage(.{
 | Variable | Effect |
 | --- | --- |
 | `GHOSTTY_DOCK_DEBUG_SURFACES=<file>` | After each refresh, writes one line per terminal: `window<TAB>tab<TAB>surface-uuid<TAB>selected`. |
-| `GHOSTTY_DOCK_DEBUG_DUMP=<file>` | After each refresh (50 ms debounce), writes the sidebars as shown: `{"windows":[{"title","visible","filter","counts","selected_position","shown","rows":[{"name","key","status","text","prompt","title","selected","shown","tab","surfaces"}]}]}`. |
+| `GHOSTTY_DOCK_DEBUG_DUMP=<file>` | After each refresh (50 ms debounce), writes the sidebars as shown: `{"windows":[{"title","visible","filter","counts","selected_position","shown","scroll","scroll_max","rows":[{"name","key","status","text","prompt","title","selected","shown","tab","surfaces"}]}]}` (`scroll`: the list's scroll position in pixels). |
 | `GHOSTTY_DOCK_STATE=<dir>` | State dir in place of `~/.local/state/ghostty-dock`. |
 | `GHOSTTY_DOCK_DEBUG_API=<file>` | Appends `<action>\t<parameter>` for each app action the API activates (api package). |
 | `GHOSTTY_DOCK_DEBUG_COST=<file>` | After each cost pass, writes the figures, the lines shown and the alerts sent as JSON (cost package). |
@@ -431,7 +432,9 @@ login). GTK: `class/dock_restore.zig`.
   from their tree; the first window's lone fresh shell tab is closed once
   a restored terminal has started (closing it first left Ghostty with no
   surface, and `quit-after-last-window-closed` quit the app). Each
-  resumed session is checked after 20 s, opened once more, and then listed
+  resumed session is checked after 20 s (one whose tab you closed after it
+  started, by `history.json`'s closedAt, is dropped: neither opened again
+  nor listed), opened once more, and then listed
   in `missing-sessions.tsv` (the banner above the list: "N sessions didn't
   come back", Reopen / Dismiss; plus `app.dock-notify`). A second instance
   of the same binary does not restore.
