@@ -715,7 +715,11 @@ you are in, and the Usage pane's cards are edged in glowing neon. And it celebra
 the row and never moving it: **confetti and "Done! 🎉"** when a session
 finishes, **a neon ripple and "👋 Your turn!"** when one needs you,
 **sparkles** for a new session, and **fireworks with "All done! ✨"** over the
-sidebar when the last running session stops. It opens with a show over the
+sidebar when the last running session stops. When a session's spend passes
+**$100, $500, $1k, $2k, $5k or $10k**, money flies over the sidebar with its
+name: spinning coins thrown up from the bottom, more and bigger at each step,
+then bags of money, then cash raining down from the top (a session already
+past a mark when the app first sees it is not celebrated). It opens with a show over the
 whole window: out of hyperspace, a synthwave sun rising over a neon grid, the
 icon flipping in with a flash and a sonic boom, "Ghostty Dock" dropping in
 letter by letter, rockets and a glitter finale (a click skips it). Then comes an
