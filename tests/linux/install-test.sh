@@ -99,7 +99,9 @@ check "the launcher is tied to the app's id" "$(grep -c "^StartupWMClass=$ID$" "
 if command -v desktop-file-validate >/dev/null; then
     check "the launcher validates" "$(desktop-file-validate "$desk" 2>&1 | grep -c error)" 0
 fi
-for size in 256 512; do
+check "the launcher names the installed icon file" "$(grep -c "^Icon=$APP/share/icons/$ID.png$" "$desk")" 1
+[ -s "$APP/share/icons/$ID.png" ] && ok "the launcher's icon file is there" || fail "the launcher's icon file is there"
+for size in 64 128 256 512; do
     icon="$HOME/.local/share/icons/hicolor/${size}x${size}/apps/consulting.cloudscale.ghosttydock.png"
     check "a ${size}px icon from AppIcon.icns" \
         "$(python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(24); print(struct.unpack(">I",d[16:20])[0])' "$icon" 2>/dev/null)" "$size"

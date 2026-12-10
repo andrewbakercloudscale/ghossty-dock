@@ -35,7 +35,7 @@ DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
 APP_DIR="$DATA_DIR/ghostty-dock"
 APP_ID="consulting.cloudscale.ghosttydock"
 DESKTOP_DIR="$DATA_DIR/applications"
-ICON_SIZES=(256 512)
+ICON_SIZES=(64 128 256 512)
 DBUS_DIR="$DATA_DIR/dbus-1/services"
 UNIT_DIR="$DATA_DIR/systemd/user"
 KB_SCHEMA="org.gnome.settings-daemon.plugins.media-keys"
@@ -298,6 +298,13 @@ function install_launcher() {
         mkdir -p "$dir" && write_icon "$size" "$dir/$APP_ID.png" && icons=$((icons + 1))
     done
     [ "$icons" -gt 0 ] || print_warning "no icon written"
+    # The launcher names the icon by its file too: an icon-theme.cache left
+    # in ~/.local/share/icons/hicolor by another app hides new icons from
+    # GNOME (a gear in the app grid) until the cache is rebuilt.
+    local own_icon="$APP_DIR/share/icons/$APP_ID.png"
+    if mkdir -p "$(dirname "$own_icon")" && write_icon 512 "$own_icon"; then
+        sed -i "s|^Icon=.*|Icon=$(sed_escape "$own_icon")|" "$desktop"
+    fi
     local f
     if [ -d "$APP_DIR/share/dbus-1/services" ]; then
         mkdir -p "$DBUS_DIR" || return 1
@@ -314,8 +321,12 @@ function install_launcher() {
     fi
     command -v update-desktop-database >/dev/null 2>&1 &&
         update-desktop-database -q "$DESKTOP_DIR" >/dev/null 2>&1
-    command -v gtk-update-icon-cache >/dev/null 2>&1 && [ -f "$DATA_DIR/icons/hicolor/index.theme" ] &&
-        gtk-update-icon-cache -q -t "$DATA_DIR/icons/hicolor" >/dev/null 2>&1
+    # A cache that is there is rebuilt (with the new icons in it); none is
+    # made where there was none.
+    if command -v gtk-update-icon-cache >/dev/null 2>&1 && { [ -f "$DATA_DIR/icons/hicolor/index.theme" ] ||
+        [ -f "$DATA_DIR/icons/hicolor/icon-theme.cache" ]; }; then
+        gtk-update-icon-cache -q -f -t "$DATA_DIR/icons/hicolor" >/dev/null 2>&1
+    fi
     print_success "launcher: $desktop"
 }
 
