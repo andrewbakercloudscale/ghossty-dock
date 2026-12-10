@@ -43,6 +43,7 @@ mkdir -p "$W"/alpha "$W"/beta "$W"/gamma "$W"/delta "$W"/epsilon
 S1=11111111-1111-4111-8111-111111111111
 S2=22222222-2222-4222-8222-222222222222
 S3=33333333-3333-4333-8333-333333333333
+S5=55555555-5555-4555-8555-555555555555
 
 # The fake claude --------------------------------------------------------------
 FAKE="$DOCK_TMP/bin"
@@ -61,7 +62,9 @@ done
 { printf '%s' "$PWD"; for a in "$@"; do printf '\t%s' "$a"; done; printf '\n'; } >>"$FAKE_CLAUDE_LOG"
 # Past Ghostty's abnormal-exit window (250 ms), so its tab closes as a real failed claude's does.
 case "$sid" in gone-*) sleep 0.6; exit 3 ;; esac
-[ -n "$sid" ] || sid="new-$$"
+# FAKE_SID: the session a plain `claude` (no --resume) is on, as a
+# held tab's claude typed by hand.
+[ -n "$sid" ] || sid="${FAKE_SID:-new-$$}"
 f=""
 if [ -n "${GHOSTTY_DOCK_SURFACE:-}" ]; then
     f="$GHOSTTY_DOCK_STATE/sessions/srf-$GHOSTTY_DOCK_SURFACE.json"
@@ -246,7 +249,7 @@ LGONE="$W/alpha${T}--resume${T}gone-1${T}--dangerously-skip-permissions"
 
 # What was open: two windows; a split tab (0.3 | 0.6 down); a session that
 # will not start; one already running elsewhere ------------------------------------
-jq -n --arg w "$W" --arg s1 "$S1" --arg s2 "$S2" --arg s3 "$S3" '
+jq -n --arg w "$W" --arg s1 "$S1" --arg s2 "$S2" --arg s3 "$S3" --arg s5 "$S5" '
   {version: 1, saved: 0, windows: [
     {width: 1400, height: 900, selected: 1, tabs: [
       {s: "OLD-A", cwd: "\($w)/alpha", sid: $s1, argv: ["--session-id", $s1, "--remote-control", "my proj"], name: "alpha"},
@@ -254,7 +257,8 @@ jq -n --arg w "$W" --arg s1 "$S1" --arg s2 "$S2" --arg s3 "$S3" '
        r: {d: "down", ratio: 0.6, l: {s: "OLD-C", cwd: "\($w)/gamma", sid: $s2, argv: ["--permission-mode", "plan"]},
            r: {s: "OLD-D", cwd: "\($w)/delta"}}},
       {s: "OLD-E", cwd: "\($w)/alpha", sid: "gone-1", name: "gone"},
-      {s: "OLD-F", cwd: "\($w)/alpha", sid: $s3, name: "elsewhere"}]},
+      {s: "OLD-F", cwd: "\($w)/alpha", sid: $s3, name: "elsewhere"},
+      {s: "OLD-H", cwd: "\($w)/alpha", sid: $s5, name: "held"}]},
     {width: 900, height: 600, selected: 0, tabs: [{s: "OLD-G", cwd: "\($w)/epsilon"}]}]}' >"$ST/layout.json"
 printf '{"oauthAccount":{"accountUuid":"acct-A","emailAddress":"a@example.com"}}\n' >"$HOME/.claude.json"
 mkdir -p "$HOME/.claude" && printf '{}' >"$HOME/.claude/.credentials.json"
@@ -262,6 +266,12 @@ mkdir -p "$HOME/.claude" && printf '{}' >"$HOME/.claude/.credentials.json"
 # S3 runs in a terminal of its own, outside the app.
 (cd "$W/alpha" && script -qfc "$FAKE/claude --resume $S3" /dev/null >/dev/null 2>&1 8>&- &)
 wait_runs 10 "$W/alpha${T}--resume${T}$S3" 1 || fail "the session running elsewhere started"
+# S5 is a held tab's claude from before the restart: typed as plain
+# `claude` (its session only in its hook file, under a terminal id this
+# launch does not have). It was resumed a second time beside it.
+(cd "$W/alpha" && GHOSTTY_DOCK_SURFACE=HELD-OLD FAKE_SID="$S5" script -qfc "$FAKE/claude" /dev/null >/dev/null 2>&1 8>&- &)
+for _ in $(seq 50); do [ -f "$GHOSTTY_DOCK_STATE/sessions/srf-HELD-OLD.json" ] && break; sleep 0.2; done
+[ -f "$GHOSTTY_DOCK_STATE/sessions/srf-HELD-OLD.json" ] || fail "the held session's hook file is written"
 
 # 1. Launch: everything comes back --------------------------------------------------
 launch
@@ -273,6 +283,8 @@ check_runs "S1 resumed with its flags and --remote-control's name kept" 10 "$L1"
 check_runs "S2 resumed: its permission mode kept, no bypass added" 10 "$L2B" 1
 [ "$(grep -c -- "$S3" "$FAKE_CLAUDE_LOG")" = 1 ] && ok "a session already running elsewhere is skipped" ||
     fail "a session already running elsewhere is skipped ($(grep -c -- "$S3" "$FAKE_CLAUDE_LOG") runs)"
+[ "$(grep -c -- "$S5" "$FAKE_CLAUDE_LOG")" = 0 ] && ok "a held tab's plain claude is not resumed again" ||
+    fail "a held tab's plain claude is not resumed again ($(grep -c -- "$S5" "$FAKE_CLAUDE_LOG") runs)"
 check_runs "a session that did not start is tried once more" 20 "$LGONE" 2
 check_jq "...then listed as missing" 20 "$RST" '.missing == 1'
 grep -q "gone-1" "$ST/missing-sessions.tsv" 2>/dev/null && ok "missing-sessions.tsv lists it" || fail "missing-sessions.tsv lists it"

@@ -19720,10 +19720,10 @@ index 0000000..aeacc35
 +}
 diff --git a/src/apprt/gtk/class/dock_restore.zig b/src/apprt/gtk/class/dock_restore.zig
 new file mode 100644
-index 0000000..7ba356a
+index 0000000..0e5192a
 --- /dev/null
 +++ b/src/apprt/gtk/class/dock_restore.zig
-@@ -0,0 +1,2531 @@
+@@ -0,0 +1,2549 @@
 +//! Ghostty Dock: tabs and sessions come back (the Linux port of DockLayout,
 +//! DockSaveSchedule, DockCleanRestart, DockLogin's old-login check,
 +//! DockStaleLogin, DockStallWatch, DockSurfaceError and restart-dock.sh's
@@ -20043,6 +20043,24 @@ index 0000000..7ba356a
 +        const s = &e.value_ptr.session;
 +        if (s.status == .ended) continue;
 +        if (s.sid()) |x| if (std.mem.eql(u8, x, sid) and findSurface(e.key_ptr.*) != null) return true;
++    }
++    return false;
++}
++
++/// Whether a running claude has `sid` by its hook file: a claude typed
++/// as plain `claude` (no --resume on its command line) in a held tab that
++/// outlived the restart, whose file names a terminal id of the last launch.
++/// Its pid must still be a claude in a terminal, not a reused pid.
++fn byHookFile(claudes: []const procs.Claude, sid: []const u8) bool {
++    const st = state() orelse return false;
++    var it = st.sessions.entries.iterator();
++    while (it.next()) |e| {
++        const s = &e.value_ptr.session;
++        if (s.status == .ended) continue;
++        const x = s.sid() orelse continue;
++        if (!std.mem.eql(u8, x, sid)) continue;
++        const pid = s.claude_pid orelse continue;
++        for (claudes) |c| if (c.pid == pid and c.tty != 0) return true;
 +    }
 +    return false;
 +}
@@ -20563,7 +20581,7 @@ index 0000000..7ba356a
 +        return false;
 +    }
 +    if (leaf.handover != null) return true;
-+    if (procs.sessionRunning(k.claudes, sid) or inThisApp(sid)) {
++    if (procs.sessionRunning(k.claudes, sid) or inThisApp(sid) or byHookFile(k.claudes, sid)) {
 +        logLine("{s}: already running elsewhere; skipped ({s})", .{ leaf.name orelse std.fs.path.basename(cwd), sid });
 +        k.skipped.* += 1;
 +        return false;
