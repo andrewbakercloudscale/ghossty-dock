@@ -256,12 +256,11 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
   [When it crashes](#when-it-crashes).
 - **Held tabs** (`ghostty-dock-hold`) each ask systemd for a scope of their
   own so they outlive the app, in place of the Mac's launchd job.
-- **The Usage pane's look** is its own: **Dark** (the default), **Light**,
-  or **Match the sidebar theme** (its colours follow Settings → Theme, a
-  light theme included), whatever the rest of the app is. The moon / sun /
-  half-circle button in its header goes Dark → Light → theme → Dark, and
-  Settings → Usage has the same choice (`dock.usage.look`). The Mac's
-  whole-app Appearance and Dazzle are not ported.
+- **The Usage pane** follows the app's theme, as on the Mac. The sun / moon
+  button in its header switches the whole app light, then dark (it sets
+  Settings → Theme → Appearance); there is no Dazzle, so no sparkles.
+  `dock.usage.look`, the pane's own look in earlier Linux builds, is no
+  longer read.
 - **Reopen Closed** is **Ctrl+Shift+Alt+T** (Ghostty binds Ctrl+Shift+T to
   New Tab on Linux) and reopens the last closed tab at once: GTK Ghostty
   has no undo of a close.
@@ -269,14 +268,23 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
   the journal (`journalctl --user -t ghostty-dock`); each opens in the file
   viewer. **Save Logs…** zips them (no `zip` program needed). **Report on
   GitHub…** only shows once Settings → Automation names an issue page
-  (`dock.crash.reportURL`): there is none by default. The managed update
+  (`dock.crash.reportURL`): there is none by default. The zip's `app.log`
+  is the journal without the machine's host name (the Mac's log has none),
+  and with names and paths taken out the home folder and user name are
+  replaced wherever they appear, as on the Mac. The managed update
   source is `/etc/ghostty-dock/update.conf` (read by `scripts/update-config.sh`
   too), not `/Library/Application Support/Ghostty Dock/update.conf`.
 - **Shortcuts** you change are kept in `settings.json` (`dock.shortcuts`).
   A dock shortcut needs Ctrl, Alt or Super, and may not take a key the
   terminal needs (Ctrl+letter) or Ghostty's copy, paste, new tab, close
-  tab and new window. **Appearance** has **Follow the system** (GNOME's
-  dark style) in place of Follow macOS, and no Dazzle.
+  tab and new window. Alt+1–8 are fixed; Alt+9 (go to the last session)
+  can be changed, as ⌘9 can on the Mac. **Appearance** has **Follow the
+  system** (GNOME's dark style, else the desktop's portal setting) in
+  place of Follow macOS, and no Dazzle.
+- **Save to Downloads** in the image viewer names the copy for its image
+  number (`Image #84.png`), as the strip and the grid do; the Mac's viewer
+  takes the number from the cached file's name, so it often saves the
+  cache name instead.
 
 <img src="docs/linux/viewer-browser.png" width="800" alt="The Markdown viewer and the WebKit browser beside a tab, and the Usage pane">
 

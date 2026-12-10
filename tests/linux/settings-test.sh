@@ -57,7 +57,7 @@ EOF
 chmod +x "$GHOSTTY_DOCK_UPDATE_SCRIPT"
 cat >"$GHOSTTY_DOCK_JOURNALCTL" <<JEOF
 #!/usr/bin/env bash
-echo "2026-12-10T10:00:00+0000 host ghostty-dock[1]: opened $HOME/proj for $(id -un)"
+echo "2026-12-10T10:00:00+0000 thehost-pc ghostty-dock[1]: opened $HOME/proj for $(id -un) on $(id -un)-laptop"
 JEOF
 chmod +x "$GHOSTTY_DOCK_JOURNALCTL"
 
@@ -324,6 +324,18 @@ check_json "a terminal key (Ctrl+P) is refused, and says why" "$DBG" 5 \
     '(.shortcut_note | test("terminal.s own key")) and .shortcuts["toggle-sidebar"] == []'
 act dock-setting $'shortcut.toggle-sidebar\t<Ctrl><Shift>v'
 check_json "so is Ghostty's paste" "$DBG" 5 '(.shortcut_note | test("paste")) and .shortcuts["toggle-sidebar"] == []'
+act dock-setting $'shortcut.goto-last-session\t<Ctrl><Alt>9'
+check_json "Go to the last session (Alt+9) has a recorder and takes new keys, as ⌘9 can on the Mac" "$SETTINGS" 5 \
+    '.["dock.shortcuts"]["goto-last-session"] == "<Ctrl><Alt>9"'
+act dock-setting $'shortcut.goto-session-3\t<Ctrl><Alt>3'
+sleep 0.5
+check_json "...while Alt+1–8 stay fixed (no recorder)" "$SETTINGS" 5 '.["dock.shortcuts"] | has("goto-session-3") | not'
+act dock-setting $'shortcut.previous-session\t<Ctrl><Alt>p'
+check_json "Previous session takes new keys" "$SETTINGS" 5 '.["dock.shortcuts"]["previous-session"] == "<Ctrl><Alt>p"'
+act dock-setting $'shortcut.previous-session\t<Ctrl><Shift>Tab'
+check_json "...and back on Ctrl+Shift+Tab it is unchanged again (both its accels, no override)" "$DBG" 5 \
+    '(.shortcuts["previous-session"] | length) == 2'
+check_json "...nothing kept for it in settings.json" "$SETTINGS" 5 '.["dock.shortcuts"] | has("previous-session") | not'
 act dock-setting $'shortcuts.resetAll\t1'
 check_json "Reset All puts every key back" "$DBG" 5 \
     '.shortcuts["toggle-sidebar"] == ["<Ctrl><Shift>s"] and .shortcuts["restart-session"] == ["<Ctrl><Shift>r"]'
@@ -359,7 +371,9 @@ NAMES=$(zip_names "$ZIP" | tr '\n' ' ')
 UPD=$(zip_cat "$ZIP" ghostty-dock-logs/update.log)
 [ "$UPD" = "update from ~/proj by user" ] && ok "the home folder and user name are taken out" || fail "names taken out (got: $UPD)"
 APPLOG=$(zip_cat "$ZIP" ghostty-dock-logs/app.log)
-[[ "$APPLOG" == *"opened ~/proj for user"* ]] && ok "...from the journal too" || fail "...from the journal too (got: $APPLOG)"
+[[ "$APPLOG" == *"opened ~/proj for user on user-laptop"* ]] && ok "...from the journal too, inside words as well" || fail "...from the journal too (got: $APPLOG)"
+[[ "$APPLOG" == "2026-12-10T10:00:00+0000 ghostty-dock[1]: "* && "$APPLOG" != *thehost-pc* ]] &&
+    ok "...and the journal's host name is left out" || fail "...and the journal's host name is left out (got: $APPLOG)"
 python3 -I -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); sys.exit(any(sys.argv[2].encode() in z.read(n) for n in z.namelist()))' "$ZIP" "$HOME" &&
     ok "no entry names the home folder" || fail "no entry names the home folder"
 [[ "$(zip_cat "$ZIP" ghostty-dock-logs/version.txt)" == "Ghostty Dock "* ]] && ok "version.txt says which build" || fail "version.txt says which build"
@@ -368,6 +382,8 @@ act dock-save-logs "$DOCK_TMP/out/logs-private.zip"
 check_json "with Include names and paths on, it saves again" "$DBG" 15 ".logs.saved == \"$DOCK_TMP/out/logs-private.zip\" and .logs.include_private == true"
 [ "$(zip_cat "$DOCK_TMP/out/logs-private.zip" ghostty-dock-logs/update.log)" = "update from $HOME/proj by $ME" ] &&
     ok "...and keeps the names" || fail "...and keeps the names"
+[[ "$(zip_cat "$DOCK_TMP/out/logs-private.zip" ghostty-dock-logs/app.log)" != *thehost-pc* ]] &&
+    ok "...but never the host name" || fail "...but never the host name"
 
 # 13. Updates: a mirror saved to update.conf, checked at once.
 UPDATE_CONF="$HOME/.config/ghostty-dock/update.conf"

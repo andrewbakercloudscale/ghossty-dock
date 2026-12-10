@@ -10,10 +10,11 @@
 # && eval 'sleep 300'`). The session file of the first tab names both.
 # The app writes the pane as JSON to GHOSTTY_DOCK_DEBUG_USAGE and reads
 # commands (tab, more, stop, fold, close, look) from GHOSTTY_DOCK_DEBUG_USAGE_CMD.
-# The look: Dark (the default), Light, and Match Theme under Catppuccin
-# Latte (the header button, Settings → Usage), saved and kept over a relaunch.
-# Screenshots: build/screenshots/usage-*.png (usage-dark, usage-light,
-# usage-match-latte for the looks).
+# The look follows the app's theme, as on the Mac: the header button makes
+# everything light, then dark (Settings → Theme → Appearance, saved), and a
+# light theme picked in Settings (Catppuccin Latte) colours the pane too,
+# kept over a relaunch. Screenshots: build/screenshots/usage-*.png
+# (usage-dark, usage-light, usage-match-latte for the looks).
 
 source "$(dirname "$0")/lib.sh"
 dock_headless bash "$0" "$@"
@@ -175,33 +176,33 @@ dock_shot usage-folded
 cmd unfold
 check "unfolds" 10 '(.collapsed | not) and .panes[0].visible'
 
-# The look. Dark is the default, whatever the app is.
+# The look: the app's theme, whatever it is; the header button switches
+# the whole app light or dark.
 cmd tab session
 check "back on This Session" 5 '.tab == "session"'
 check "the pane keeps its width (420)" 5 '.panes[0].pane_width >= 400 and .panes[0].pane_width <= 460'
-check "the pane is Dark by default" 5 '.look == "dark" and .palette.base == "#11111b" and .palette.dark'
+check "the pane follows the app's theme" 5 '.look == "theme"'
 check "the resize grip shows" 5 '.panes[0].handle_visible'
-check "the header button offers Light" 5 '.panes[0].look_icon == "weather-clear-symbolic"'
+check "the app is dark: the header button offers light (the sun)" 5 '.palette.dark and .panes[0].look_icon == "weather-clear-symbolic"'
 sleep 1
 dock_shot usage-dark
 cmd look next
-check "the header button makes it Light" 10 '.look == "light" and .palette.base == "#e6e9ef" and (.palette.dark | not)'
-check "then offers the theme's colours" 5 '.panes[0].look_icon == "preferences-desktop-appearance-symbolic"'
+check "the header button makes everything light, the pane too" 15 '(.palette.dark | not) and .panes[0].look_icon == "weather-clear-night-symbolic"'
+saved dock.appearance light && ok "Appearance: Light is saved" || fail "Appearance: Light is saved ($(jq -c . "$SETTINGS" 2>/dev/null | cut -c1-300))"
 sleep 1
 dock_shot usage-light
-saved dock.usage.look light && ok "Light is saved" || fail "Light is saved ($(jq -c . "$SETTINGS" 2>/dev/null | cut -c1-300))"
 perm=$(stat -c %a "$SETTINGS" 2>/dev/null)
 [ "$perm" = 600 ] && ok "settings.json is 0600" || fail "settings.json is 0600 ($perm)"
-# Settings → Usage pane look drives the same setting (its widget, as
-# app.dock-setting does).
-cmd $'setting dock.usage.look\tdark'
-check "Settings → Usage makes it Dark again" 10 '.look == "dark" and .palette.base == "#11111b"'
-# Match Theme: the sidebar's theme, Catppuccin Latte.
-cmd $'setting dock.theme\tCatppuccin Latte'
+cmd look next
+check "...and dark again (no Dazzle)" 15 '.palette.dark and .panes[0].look_icon == "weather-clear-symbolic"'
+saved dock.appearance dark && ok "Appearance: Dark is saved" || fail "Appearance: Dark is saved"
+# Settings → Usage has no look of its own any more.
+cmd $'setting dock.usage.look\tlight'
 sleep 1.2
-cmd $'setting dock.usage.look\ttheme'
-check "Match Theme takes Latte's colours" 15 '.look == "theme" and .palette.base == "#eff1f5" and .palette.text == "#4c4f69" and (.palette.dark | not)'
-saved dock.usage.look theme && ok "Match Theme is saved" || fail "Match Theme is saved"
+check "Settings → Usage has no pane look (the pane stays with the app)" 5 '.look == "theme" and .palette.dark'
+# A light theme picked in Settings: the pane takes its colours.
+cmd $'setting dock.theme\tCatppuccin Latte'
+check "the pane takes Catppuccin Latte's colours" 15 '.look == "theme" and .palette.base == "#eff1f5" and .palette.text == "#4c4f69" and (.palette.dark | not)'
 sleep 1.5
 dock_shot usage-match-latte
 # The By model card on Long Term, at the narrowest pane: whole names.
@@ -240,7 +241,7 @@ kill -0 "$DOCK_PID" 2>/dev/null && kill -KILL "$DOCK_PID"
 rm -f "$DUMP" "$SURF"
 dock_launch "$DOCK_BIN"
 dock_wait_window 30 >/dev/null || fail "the window opens again"
-check "Match Theme after a relaunch" 20 '.look == "theme" and .palette.base == "#eff1f5"'
+check "Latte's colours after a relaunch" 20 '.look == "theme" and .palette.base == "#eff1f5"'
 grep -E "panic|Segmentation|CRITICAL|Theme parser" "$DOCK_TMP/app.log" | head -5 | sed 's/^/      log: /'
 
 finish
