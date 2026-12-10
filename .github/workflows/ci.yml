@@ -44,6 +44,18 @@ jobs:
         run: swift test
       - name: File viewer page
         run: bash tests/viewer-test.sh
+      - name: Crash reports
+        run: bash tests/crash-report-test.sh
+      - name: Tab holder
+        run: bash tests/hold-test.sh
+      - name: Agents wait for a pause in your typing
+        run: bash tests/screen-gate-test.sh
+      - name: Moving sessions into the Dock
+        run: bash tests/move-test.sh
+      - name: Remote Control titles
+        run: bash tests/rc-titles-test.sh
+      - name: Memory leaks (static checks)
+        run: bash tests/leak-test.sh
 
   linux:
     name: Linux (GTK) build and tests

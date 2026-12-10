@@ -54,6 +54,12 @@ final class OrderingTests: XCTestCase {
         XCTAssertEqual(moved, ["d", "b", "c", "a"])
     }
 
+    func testMoveKeepsNewRowShownOnTopWhereItIs() {
+        // "n" is new (not dragged yet) and shown on top; dragging "c" must not send it to the end.
+        let moved = DockOrdering.move("c", before: "a", visible: ["n", "a", "b", "c"], manual: ["a", "b", "c"])
+        XCTAssertEqual(moved, ["n", "c", "a", "b"])
+    }
+
     func testMoveToEndAndKeepsClosedRows() {
         let moved = DockOrdering.move("b", before: nil, visible: ["b", "c"], manual: ["x", "b", "c"])
         XCTAssertEqual(moved, ["c", "b", "x"])

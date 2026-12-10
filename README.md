@@ -2,8 +2,8 @@
 
 Ghostty with a Chrome-style vertical tab sidebar: one window, one Dock icon,
 every Claude Code session as a tab, coloured by status (needs you, running,
-finished, idle, shell) and sorted by name so rows stay put. Give a session one of
-20 colours and its row and terminal both take it. Ctrl-Opt-J jumps to the
+finished, idle, shell) and listed by name so rows stay put. Give a session one of
+28 colours and its row and terminal both take it. Ctrl-Opt-J jumps to the
 next session waiting for you.
 
 **Help:** [cloudscale.consulting/ghostty-dock](https://cloudscale.consulting/ghostty-dock/)
@@ -335,7 +335,7 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
 
 - Under "Sessions", a counter per state (needs you, running, finished, idle,
   shell, and undocked when there are any) shows how many tabs are in it.
-- Click a row to switch to it; ✕ closes it; + opens a new tab.
+- Click a row to switch to it; ✕ closes it; the terminal button in the header (⌘T) opens a new tab.
 - Each row shows its status, how long it has been in it, and **context size**
   (e.g. `168k ctx`: the tokens its last reply read, so you can see which
   sessions are near compaction).
@@ -364,9 +364,15 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
 - **Images** (at the foot of the sidebar): the selected session's pasted
   images, the newest two. Swipe with two fingers over them (or turn the
   scroll wheel) to step back and forward one at a time; "3–4 of 51" shows
-  where you are, and clicking it goes back to the newest. **More** shows them
-  all in a grid; click one to open it.
-- Click a row's **Undock** icon (↗, beside ✕; or right-click → Undock) to move that session out
+  where you are, and clicking it goes back to the newest. With the pointer
+  over the strip, ← → step through and Esc folds it. An image on the
+  clipboard that is not pasted yet comes first, with a flashing green
+  border. **More** shows them all in a grid. Double-click an image (or
+  right-click → Open) to see it in Ghostty Dock's own viewer; Esc closes it.
+  **Copy** and **Save to Downloads** sit in its top right corner: on a
+  thumbnail while the pointer is over it, always in the viewer. Saved copies
+  are named `Image #84.png` and never replace a file.
+- Click a row's **Undock** icon (↗, under ✕; or right-click → Undock to Its Own Window) to move that session out
   to its own Ghostty window: claude is stopped and resumed there at once.
 - **Undocked**: Claude Code sessions in their own Ghostty windows are listed
   under the tabs, grey with a dashed outline. Click one to show its window, or
@@ -386,9 +392,10 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
   it, and a single-choice question one button per choice. The notification
   has the same buttons (hover it, or Options). A button only answers the
   wait it was drawn for, never a newer prompt.
-- **Two sessions in one folder** each show "Same folder as …" in orange, as
-  both can edit the same files. Click it, or right-click → **New Session in
-  a Worktree…**, for a session in its own copy of the repo (`claude
+- **Edits clash**: when another session in the same folder has edited the
+  same files and not committed them, the row says "Edits clash with another
+  session" in orange. Click it, or right-click → **New Session in a
+  Worktree…**, for a session in its own copy of the repo (`claude
   --worktree <name>`: a new branch in `.claude/worktrees/<name>`).
 - **History** (the bar at the foot of the sidebar): sessions closed in the
   last 3 months; click one to reopen it. Its search matches names, folders
@@ -397,11 +404,11 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
   ⇅ beside the search flips it to oldest first. A click anywhere else folds
   it away.
 - **Cost**: each row ends with what the session has cost so far, subagents
-  included, priced like the Cost Sidebar below. Off in Settings.
+  included, priced like the Cost Sidebar below. Off in Settings, Sidebar.
 - **Branch, pull request and ports**: a line under each row like
   `main ↑2 ●3 · #42 · :3000` (commits not pushed, files changed, the open PR
   via `gh`, ports the session's processes listen on). Right-click to open
-  the PR or the port. Off in Settings.
+  the PR or the port. Off in Settings, Sidebar.
 - **View Changes** (right-click, or click the git line when files changed):
   what the session changed, to review before you keep it. **Since It
   Started** shows every change since the session began, its commits
@@ -410,7 +417,7 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
   files to keep, write a message and **Commit** (⌘↩): only the ticked files
   are committed, and anything else staged stays staged. Right-click a file
   to **Discard** its changes (asks first; a new file goes to the Trash).
-- **Spend alerts and a cap** (Settings, Notifications, Spend): a
+- **Spend alerts and a cap** (Settings, Alerts, Spend): a
   notification when a session passes $25 and when today passes $100, again
   at each multiple, and, if you set one, a cap that stops a running
   session's turn (Escape, as you would press it). Type to carry on; it stops
@@ -422,19 +429,26 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
   Right-click a row → **Mute Notifications** to silence one session (no
   macOS notifications and no window raising; 🔕 on its status line, and
   the 🔔 list still gets its lines). Each notification is titled with the
-  session's name.
-- **The tab you are in** has a gold ring; **other running sessions** have a chrome one. A glint runs round the ring while the session works.
+  session's name. Settings, Bell sets whether the 🔔 shows, how many it keeps
+  (200), what goes in it, and whether going to a session marks its ones read.
+- **The tab you are in** has a blue ring, gold while it runs (Settings,
+  Sidebar, Selected row border: 8 colours each); **other running sessions**
+  have a chrome one. A glint runs round the ring while the session works.
 - **Esc stops a turn**: Claude Code runs no hook when you interrupt it, so
   the Dock reads the transcript and shows the session as idle within a few
   seconds.
+- **Esc closes Ghostty Dock's own windows** (Settings, Agents, Overview,
+  View Changes, Prompts, Daily Recap, a crash report, an image), like a
+  dialog. Terminals and the browser still get Esc.
 - **Header buttons** each have their own colour; point at one and the
   counters line says what it does, so no tooltip covers a button.
 - **Loading screen** at startup: a turning gold ring and "Loading…" with how many sessions are back, until they all are (Skip to dismiss).
 - **Filter by state**: click a counter under the header (needs you, running,
   finished, idle, shell) to show only those sessions; click it again to show
   all.
-- **Find (⌘P or the magnifier)**: type part of a name, folder or question;
-  ↑↓ and Return. Closed sessions are in the list too.
+- **Find** (the field under the counters, or ⌘P): type part of a name or
+  folder and the rows narrow to the matches; Return goes to the first, Esc
+  clears it. With the sidebar hidden, ⌘P opens a Find panel instead.
 - **Agents (⌘⇧A or the 👥 button)**: the 👥 button turns green with a count
   while your sessions' agents are running. Four tiles at the top (spending now,
   today, agents running, sessions that need you; click that one to go to
@@ -485,7 +499,9 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
   each Claude session, on until you hide it (× asks first; ⌘⇧I brings it
   back; shell tabs hide it, and ⌘⇧I on one shows it there too). » folds it
   to a slim strip of cost, context and $/hour; drag its edge by the grip to
-  widen it. Three tabs:
+  widen it. It follows the app's theme; the sun/moon/sparkles button in its header
+  switches the whole app between light, dark and Dazzle (see [Themes](#themes)). Each card has its
+  own colour and icon. Three tabs:
   - *This Session*: what it has spent (agents too), its $/hour and turns.
     **Context** shows the size once, large, with the share of the window in
     brackets (`97k (10%)`), coloured like a traffic light with a label:
@@ -503,27 +519,33 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
     that cost a cache rewrite, cache hit, costly turns), today across every
     session (spend and where the day will end, what pauses cost, a typical
     day by hour, the 5-hour block and its burn rate, each session's spend,
-    the costliest turns and why), and the plan and Claude Burst: its route,
+    the costliest turns and why), and **Plan and proxy** (Claude Burst): its route,
     today's requests and recent alerts, failures in red. Without Burst it
     links to setting it up.
   - *Long Term*: spend by day over 7, 30 or 60 days against the span
-    before, the peak, this week and month, a pie by model, projects over 30
-    or 7 days, and this Mac's memory.
+    before, the peak, this week and month, **By model** (a ring with each
+    model's share and dollars over 30 days; the key goes under it when the
+    pane is narrow), projects over 30 or 7 days, this Mac's memory (with
+    the **Optimise for Memory Use** switch and any parked sessions), and each
+    Claude session's memory.
   - *Scripts*: every command a Claude session is running, with a count on
     the tab (green while any run). A summary tile on top gives the totals
     across every session: commands running, sessions, CPU and memory. Then
     this tab's session comes first, then the
     others by their newest command; each session's commands are grouped,
     newest first. Each shows how long it has run, its CPU and memory
-    (everything it started counted), its busiest process, and a **Stop**
-    button that ends it and all it started (asks first).
+    (everything it started counted; CPU is a share of one core, so it can
+    pass 100%), its busiest process, and a **Stop** button that ends it and
+    all it started (asks first). The scripts a command started show in
+    panels of their own under it, on a dotted line.
 
   Read from Claude Code's transcripts (the first 60-day read takes a minute
   or so, then only what is new). Claude Burst makes the context breakdown
   and compaction point exact when it runs here. The pane replaces the
   [Claude Code Cost Sidebar](https://github.com/andrewbakercloudscale/claude-code-cost-sidebar):
   with that text panel installed, Ghostty Dock asks once, at launch,
-  whether to swap.
+  whether to swap (Settings, Sidebar, Cost usage panel has Install… and
+  Remove…).
 - **Daily Recap (⌘⇧Y or the 📅 button)**: what the day's sessions did. Tiles
   for spend, how long Claude worked, prompts, sessions, files changed and
   commits, then one card per repo (sessions in its subfolders and worktrees
@@ -541,21 +563,28 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
   is listed under the session, with a dotted line, whatever the sort; `exit`
   closes it, and you land back on its session. Right-click a child → **Stand on Its Own** to make it a row like
   any other, for good.
-- **Colour a session** with the 🎨 header button, right-click → Colourise
-  (pick straight from the menu) or right-click → Colour…:
-  20 colours that sit well together. Its row is tinted in it and its
+- **Colour a session** with the 🎨 header button or right-click → Colourise
+  (pick straight from the menu): 28 colours in four rows of seven, the third
+  electric and the fourth super high contrast (white, black, pure red, yellow
+  and blue, deep green, oxblood), and a pattern of lines or dots over it if
+  you like. Its row is tinted in it and its
   terminal's background takes a little of it, so you can tell at a glance
   which session you are typing in. None takes it off. Settings → Sidebar →
   Session colours sets how strongly: Subtle (a pale wash), Vivid (about half
   the colour) or Electric (the row filled with the full colour, its text dark
-  or light to read, and a much stronger terminal tint). The third row of the
-  picker holds the 7 electric colours.
+  or light to read, and a much stronger terminal tint).
 
-  <img src="docs/colour-picker.png" width="340" alt="Colour picker: 20 colours for the selected session">
+  <img src="docs/colour-picker.png" width="340" alt="Colour picker: colours for the selected session">
 
   ![A violet session: its row and its terminal are both tinted](docs/colour-tint.png)
 - **Drag rows** by the ⋮⋮ grip on their right to put them in your own order
   (the sort becomes "As you drag them"), or right-click → Move Up / Move Down.
+  In that order a row never moves by itself, so you never type into the
+  wrong session: a new session is fixed where it first appears (Settings,
+  Sidebar, **New sessions go**: at the top, or at the bottom), and a tab
+  keeps its place when its session changes.
+- **View Prompts** (right-click): what you typed to the session, oldest
+  first.
 - **Groups** (Settings): fold rows under their folder (the project's parent
   folder) or their colour. Click a heading to fold it; a folded group still
   shows how many need you. Right-click a heading → **Rename Group…** to name
@@ -580,13 +609,16 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
   current login, once it has been quiet for a while, with its flags and
   conversation; checked every minute. Plain shells are left as they are.
 - **macOS permissions in one go**: until Full Disk Access and Notifications
-  are granted, the sidebar shows **Grant All**. It asks for notifications,
+  are granted, the sidebar shows **Grant All** and **Details…**. It asks for notifications,
   then opens Full Disk Access in System Settings, which covers every
   Desktop, Documents, Downloads and drive prompt for the app and what its
   tabs run. At launch without Full Disk Access (a new Mac), Ghostty
   Dock starts no session or shell until it is on: it opens that page and
   waits, so a new install never shows a storm of folder prompts. Continue
-  Without goes on anyway. Settings, App, Permissions lists each one. An ad-hoc signed
+  Without goes on anyway. **Details…** (or Settings, App, Permissions, **Show
+  All…**) opens the Permissions sheet: Full Disk Access (recommended), the
+  Desktop, Documents and Downloads folders and Notifications, each with its
+  state and an Allow or Open Settings button, and Grant All. An ad-hoc signed
   build loses these at each rebuild; a stable signing identity
   (`scripts/sign-id.sh`) keeps them.
   On Linux there is nothing to grant but notifications: Full Disk Access,
@@ -594,7 +626,7 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
   Permissions only says whether GNOME lets Ghostty Dock's notifications
   show (Open Settings goes to GNOME's Notifications page). The Finder Quick
   Actions are Mac only too.
-- **Permissions skipped** (Settings, on by default): new, restarted, moved
+- **Permissions skipped** (Settings, App, on by default): new, restarted, moved
   and reopened sessions start with `--dangerously-skip-permissions`, unless
   given a `--permission-mode`. Saved as `CLAUDE_PANEL_BYPASS_PERMISSIONS` in
   `~/.config/claude-panel/options`, which `ghostty-claude-launcher` reads too.
@@ -617,6 +649,16 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
   taking focus), and when no Ghostty Dock window is active the same comes
   as a notification with Go Now and Not Now. The countdown reads GNOME's
   idle time (Mutter's IdleMonitor).
+- **Remote Control on every session** (Settings, App, Remote Control for new
+  sessions): **Always on** (the default) gives every new, restarted, moved
+  and reopened session `--remote-control <repo>`. **Remembered per repo**
+  turns it on in a repo once used there (right-click → Remote Control in This
+  Repo). **Off** leaves sessions as started. Saved as
+  `CLAUDE_PANEL_REMOTE_CONTROL` in `~/.config/claude-panel/options`.
+- **Optimise for Memory Use** (Settings, App; on by default on Macs with 8 GB
+  or less; needs Keep tabs running): a Claude session idle for 30 minutes,
+  not selected and running nothing, is parked. Claude ends, freeing about
+  400 MB, and the tab stays; any key resumes it.
 - **Remote Control reconnects by itself** (Settings, App, on by default):
   when a session's Remote Control drops because the server was unreachable
   or the connection kept dropping, Ghostty Dock types `/remote-control` into
@@ -625,7 +667,7 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
   that need you (another device took over, the session was ended elsewhere,
   your login changed) are left alone. Each try is logged to
   `~/.local/state/ghostty-dock/rc-reconnect.log`.
-- **Remote Control names** (Settings, off by default): every five minutes,
+- **Remote Control names** (Settings, App, off by default): every five minutes,
   each running session's title on the phone is set to its repo, so the
   phone's AI titles are undone. The title lives on Anthropic's server, and
   neither `--remote-control <name>` nor a rename from the Mac changes one the
@@ -633,11 +675,130 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
   Claude Code itself makes, using your Claude login from the Keychain. It is
   an internal API and may change. Sessions are not restarted; the grey line
   under each title is the phone app's.
+
+## Agents: getting started
+
+An agent is a helper with its own instructions that a Claude session can hand
+work to. The Agents window (⌘⇧A, or 👥 at the top of the sidebar) has three
+tabs: **Activity** shows what agents are doing and what they cost, **Set Up**
+shows the agents you have, and **Find Agents** has 647 ready-made ones.
+
+1. **Find one.** Open Agents → **Find Agents**. Type what you need (reviewer,
+   react, security, sql…) or choose a kind from **All kinds**. Click a row to
+   read what the agent does, whether it can run commands, and its full
+   instructions.
+2. **Install it.** Tick the agents you want. Under **Install to**, choose
+   **Every project** (`~/.claude/agents`) or one open project
+   (`<project>/.claude/agents`), then press **Install** (or Return). Installed
+   rows get a green tick.
+3. **Use it.** In any session, ask for it by name, for example *"Use the
+   code-reviewer agent to review my last commit"*. The agent's detail shows
+   that line with a **Copy** button. Or use **Start a Session as It** to
+   open a new tab running `claude --agent <name>`, where the whole session is
+   that agent.
+4. **Watch it.** **Activity** lists each agent as it runs: what it is doing,
+   its model, tool calls, tokens and cost. Click a row to go to its session.
+   While agents run, the 👥 button turns green and shows a count.
+5. **Change it.** In **Set Up**, pick an agent to edit its description (which
+   Claude uses to decide when to call it), model, colour, tools and
+   instructions. **Duplicate as Mine** copies a plugin's agent so you can
+   change it. **+** makes a new one, and **Move to Trash** removes one.
+
+Sessions start in the folder they were opened in, so an agent installed for
+one project is only offered there. Agents for every project are offered
+everywhere. Installed files are as their authors wrote them, so read the
+instructions before you install, especially when the agent is flagged as able
+to run commands.
+
+## Keyboard shortcuts
+
+| Keys | Does |
+|---|---|
+| ⌘1 – ⌘8, ⌘9 | Go to that session in the sidebar, or the last one |
+| ⌃⇥ / ⌃⇧⇥, ⌘⇧] / ⌘⇧[ | Next / previous session, in the sidebar's order |
+| ⌘⇧J (⌃⌥J from any app) | Next session that needs you, then finished ones |
+| ⌘⇧R | Restart this session |
+| ⌘⇧U | Undock this session to its own window |
+| ⌘⇧S | Show or hide the sidebar |
+| ⌘P | Find a session by name or folder |
+| ⌘⇧A | Agents across all sessions |
+| ⌘⇧O | Overview: every session on one screen |
+| ⌘⇧Y | Daily recap |
+| ⌘⇧T | Reopen the last closed session |
+| ⌘⇧B | Show or hide this tab's browser |
+| ⌘⇧E | Show or hide this tab's file viewer |
+| ⌘⇧I | Show or hide the Usage pane |
+| ⌘-click a file name | Open it in the file viewer (web links open as before) |
+
+While the sidebar is hidden, ⌘1–9 and the next/previous keys are Ghostty's
+own again (tab order). Everything else in Ghostty (⌘T, ⌘W, splits) is unchanged.
+
+**Change any of them** in Settings → Shortcuts: click a shortcut and press the
+new keys (Esc cancels, Delete removes it, ↺ puts it back). A key already used
+by another shortcut moves to the new one, and the page says which lost it.
+**Reset All** restores the defaults; **Export…** and **Import…** save and load
+them as a JSON file. ⌘1–⌘9 are fixed.
+Double-clicking the title bar zooms the window; ⌥-double-click a tab to rename
+it, or use its right-click menu.
+
+**In Finder:** right-click a folder → **Quick Actions** → **Launch Claude Code
+in Ghostty** or **Continue last Claude Code session in Ghostty** opens it as a
+tab. `install.sh` adds both if they are missing. Settings → Shortcuts → In
+Finder gives each a key (**Add Shortcut**, **Remove Shortcut**), with a picture
+of the menu.
+
+## Browser
+
+⌘⇧B opens a Chromium browser beside the tab's terminal, for watching the app
+a session is building. Each terminal tab has its own, with tabs of its own:
+**+** for a new one, × on a tab to close it, and links that open a new tab or
+window open as one. Drag its left edge to resize it.
+
+Settings, App, **Clicking a web link** decides where a link goes: **Ask,
+with a menu** (the default: open in Ghostty Dock, open in your browser, or
+copy it), or always one of them. Opened in Ghostty Dock, web links come here
+as a new tab with the browser shown: a link you
+⌘-click in the terminal, one you click in Claude Code, a web link in a file
+in the viewer, and a page a program opens, such as Claude Code's `/login`.
+Ghostty Dock sets `$BROWSER` in its terminals to `ghostty-dock-browse`,
+which Claude Code, `gh` and Python's `webbrowser` follow; it falls back to
+your usual browser when the app does not answer. A `$BROWSER` Ghostty Dock
+was started with is kept. `ghostty-dock url <url>` opens a page from a
+script.
+
+⌘⇧B again hides it, and its pages keep running out of sight. The × at the end
+of the address bar closes the browser and all its tabs. Chromium starts the
+first time a browser opens, and its shared helpers run until Ghostty Dock
+quits.
+
+Every Claude Code session in a Ghostty Dock tab knows it is there and can
+drive it. `install.sh` adds the **dock-browser** tools for every Claude Code
+(`claude mcp add --scope user dock-browser`), which run `chrome-devtools-mcp`
+against the browser's debugging port, `127.0.0.1:9223` (not Chrome's usual
+9222, which a Chrome of your own may hold). They start the browser beside
+the session's tab the first time Claude uses them, so a session that never
+needs a browser does not start one. And a `SessionStart` hook
+(`ghostty-dock-context`) tells each session in a dock tab about the browser
+and its tools; elsewhere it says nothing. They need Node.js.
+
+Clicks and screenshots work on tabs you are not looking at, and while the
+browser is hidden. A page Claude opens (`new_page`) appears as a tab in its
+own terminal tab's browser; one it closes loses only its tab. Pages never
+take the keyboard from the terminal when they load: only clicking in a page
+does. Claude sees the pages of every terminal tab's browser on the one port,
+and is told to keep to its own.
+
+## File viewer
+
+⌘-click a file name in a terminal, such as the `plan.md` Claude Code just
+wrote, and it opens beside the terminal, left of the browser:
+
 - Markdown is rendered, with tables, task lists and highlighted code blocks.
 - Source and text files show with line numbers and highlighting, and are
   never run: a ⌘-clicked `.sh` used to offer to run it in Terminal.
 - Images and PDFs show as they are.
-- HTML files, web links and anything else open in their usual app, as before.
+- HTML files and anything else open in their usual app, as before; web
+  links follow Clicking a web link (see [Browser](#browser)).
 
 **Right-click → View** on selected text does the same without ⌘: a selected
 file name opens in the viewer, a folder is listed there (click a file to open
@@ -693,33 +854,72 @@ in your Ghostty config. Your Ghostty config is never edited: the choice is
 written to `~/.local/state/ghostty-dock/theme.conf`, which only Ghostty Dock
 loads.
 
+**Appearance** (Settings → Theme): **As the theme is** (the default: a light
+theme makes the app light, a dark one dark), **Light**, **Dark**, **Follow
+macOS** or **Dazzle ✨**. With Light, Dark or Follow macOS you pick a **Light theme** and a
+**Dark theme**, and everything (terminal, sidebar, Usage pane, menus and
+windows) switches together; with Follow macOS it changes when macOS does.
+Picking a theme by hand sets the appearance to its side. **Dazzle** is the
+bling mode: dark, on an Electric theme (**Dazzle theme**, Synthwave unless you
+pick another), with neon on top: a ring of neon turns slowly round the tab
+you are in, and the Usage pane's cards are edged in glowing neon. And it celebrates, over
+the row and never moving it: **confetti and "Done! 🎉"** when a session
+finishes, **a neon ripple and "👋 Your turn!"** when one needs you,
+**sparkles** for a new session, and **fireworks with "All done! ✨"** over the
+sidebar when the last running session stops. It opens with a show over the
+whole window: out of hyperspace, a synthwave sun rising over a neon grid, the
+icon flipping in with a flash and a sonic boom, "Ghostty Dock" dropping in
+letter by letter, rockets and a glitter finale (a click skips it). Then comes an
+encore, one of thirty acts picked at random: fireworks, flowers, streamers,
+fairies, pixie dust, a moonwalk, a dancing elephant, a cat conga, a UFO
+beaming up a cow, a stomping dinosaur, a unicorn dash, pizza rain and more. **Be
+Dazzled ✨** in Settings → Theme switches Dazzle on with that show; **Dazzle me!**
+plays it again, with a random encore. Until you try it, a **Try Bedazzled Mode**
+banner at the top of the sidebar offers it (× hides it for good). It holds
+still with Reduce Motion on and while another app is in front. The button in
+the Usage pane's header goes light → dark → Dazzle → light.
+
 ## Settings (Cmd-,)
 
 <img src="docs/settings.png" width="420" alt="Ghostty Dock Settings">
 
-Five tabs: **Sidebar** (with Compaction), **Theme**, **Notifications**,
-**Shortcuts** and **App**.
+Eight tabs: **Sidebar** (session colours, selected row border, Usage,
+Compaction), **Theme** (with Appearance), **Alerts**, **Bell**, **Shortcuts**
+(rebindable), **App** (with Permissions and Agents Using the Screen), **Logs**
+(logs and where updates come from) and **About**.
 
 | Setting | Default | What it does |
 |---|---|---|
 | Show the sessions sidebar | on | The tab list on the left. Off gives you plain Ghostty tabs. |
-| Sort | Alphabetical | **Alphabetical**: by name, rows never move. **Needs you first**: needs you, then most recently idle, running last. **Running first**: running, then needs you, then idle. **Tab order**: as the tabs are arranged. **As you drag them**: your own order; dragging a row switches to it. |
+| Sort | Alphabetical (rows stay put) | **Alphabetical**: by name, rows never move. **Needs you, then recently idle, running last**: finished and idle together, most recently stopped first. **Running first, then needs you, then recently idle**. **Tab order**: as the tabs are arranged. **As you drag them**: your own order; dragging a row switches to it, and no row moves by itself. |
+| New sessions go | At the top | Only with As you drag them: where a new session's row appears. It stays there. |
 | Groups | No groups | Fold rows under their **folder** (the project's parent folder) or their **colour**. Pinned rows get a group at the top. |
 | Show what each session has cost | on | The $ figure at the end of each row's status line. |
 | Show git branch, pull request and ports | on | The line under each row's status. |
 | Also show Ghostty's tab bar | off | Ghostty's own tab strip along the top, as well as the sidebar. |
+| Show the selected session's pasted images | on | The Images strip at the foot of the sidebar. |
+| Session colours: strength | Subtle | **Subtle**, **Vivid** or **Electric**: how strongly a colour tints its row and terminal. |
+| Selected row border | Blue, Gold while running | The ring round the session you are in, idle or waiting, and while it runs. |
+| Show the Usage pane | on | The panel at the right of each Claude session (⌘⇧I). |
 | ⌃⌥J jumps to the next session that needs you | on | A global hotkey, from any app. With none waiting it goes to the next finished one. |
 | Dock icon shows how many sessions need you | on | The red badge on the Dock icon. |
 | Notify me when a session needs me / finishes | on | macOS notifications, not for the session on screen. If Claude Code already notifies you through the terminal, turn one off. |
 | Bring the window to the front when a session needs me / finishes | on | Un-minimises Ghostty Dock and shows that session's tab, over whatever app you are in. Never while you are already looking at Ghostty Dock, so it can't switch tabs as you type. It waits until you have not typed or moved the mouse for 10 seconds, then a note at the top of the screen says it is coming up in 3 seconds (**Show now**, **Not now**; typing puts it off again). The window then fades in as it rises into place over about a second and a half. |
 | …only once no session is running | on | Holds the window back until every session is idle or waiting on you, so it comes up once, when there is nothing left to wait for. |
+| Show the 🔔 in the sidebar / Keep the last | on / 200 | The notification list in the header. Settings, Bell also picks what goes in it (needs me, finishes, a script sends one) and whether going to a session marks its ones read. |
 | Tell me when a session passes / today passes | $25 / $100 | A notification and a line in the 🔔, again at each multiple. Off turns it off. |
 | Stop a session's turn when it passes | Off | Presses Escape in a running session that passes the amount (costs are read every 15 seconds, so it can land a little past it). Type to carry on; the next stop is at the next multiple. |
-| Reopen Claude sessions when Ghostty Dock starts | on | The app records its open sessions every 10 seconds; after a quit, crash or update they come back as tabs with `claude --resume`. Sessions already running elsewhere are skipped. |
-| Keep tabs running when Ghostty Dock quits | on | Every tab runs in a small holder (`ghostty-dock-hold`, inside the app) instead of in the app itself. Closing a tab ends what runs in it, as usual; a quit, crash or restart does not. Shells, dev servers and Claude sessions carry on, and the next app reattaches a tab to each, replaying the last 4 MB of its output so scrollback and search still work. Applies to tabs opened after you change it. |
+| Reopen Claude sessions when Ghostty Dock starts | on | The app records its open sessions when they change, and otherwise once a minute; after a quit, crash or update they come back as tabs with `claude --resume`. Sessions already running elsewhere are skipped. |
+| Keep tabs running when Ghostty Dock quits | on | Every tab runs in a small holder (`ghostty-dock-hold`, inside the app) instead of in the app itself. Closing a tab ends what runs in it, as usual; a quit, crash or restart does not. Shells, dev servers and Claude sessions carry on, and the next app reattaches a tab to each, replaying the last 4 MB of its output (1 MB on Macs with 8 GB or less) so scrollback and search still work. Applies to tabs opened after you change it. |
+| Optimise for Memory Use | on with 8 GB or less | Parks a Claude session idle for 30 minutes, not selected and running nothing: Claude ends, the tab stays, any key resumes it. Needs Keep tabs running. |
+| Start every session with permissions skipped | on | `--dangerously-skip-permissions`, unless a `--permission-mode` is given. |
+| Remote Control for new sessions | Always on | **Always on**, **Remembered per repo** or **Off**. |
+| Reconnect Remote Control when it drops / Name every Remote Control session after its repo | on / off | See [Sidebar](#sidebar). |
+| Clicking a web link | Ask, with a menu | Open in Ghostty Dock's browser, in your own browser, or ask each time. |
+| Agents Using the Screen: wait for a pause | on, 10 s | How long since you last typed or moved the mouse before an agent may drive the browser or the mouse (3–60 s). |
 | Keep the Mac awake while sessions run | on | New, resumed and moved sessions start under `caffeinate -i`, so the Mac does not sleep mid-turn (the display still can). Saved as `CLAUDE_PANEL_CAFFEINATE` in `~/.config/claude-panel/options`. |
 | Open Ghostty Dock at login | off | Adds it to macOS Login Items. |
-| Version / About and Updates… | | The version, and an **Update…** button when GitHub has something newer. |
+| Version / About and Updates… | | The version, and an **Update…** button when GitHub (or your mirror) has something newer. |
 | Edit Ghostty Config… | | Fonts, colours and keys live in Ghostty's own config file. |
 
 Unlike stock Ghostty, programs cannot draw a progress bar along the top of
@@ -755,7 +955,9 @@ The **Restart** button (↻) is always at the top of the sidebar; it turns
 into a filled green circle when a newer build is installed under the running
 app (for example after `scripts/build-terminal.sh --no-open`). It asks first, then restarts once
 no session has been busy and you have not typed for 10 seconds (a key press
-starts the 10 seconds again), and reopens them as tabs. While it waits, a
+starts the 10 seconds again), and reopens them as tabs. While the tabs come
+back the app stays in the background; it comes forward once, when all are
+back, if you were in it. While it waits, a
 flashing red ⏳ replaces the Restart button and an orange line under the
 header says what for: "Restart waits for ghostty-dock to finish", then a
 countdown ("Restarting in 8s"). Click the ⏳ to restart now (what is running
@@ -812,20 +1014,29 @@ type a password if asked.
     bash tests/crash-report-test.sh                  # crash reports found and made readable (macOS)
     bash tests/viewer-test.sh                        # the file viewer's page (macOS, after a build)
     swift test --package-path tests/dock-logic       # sidebar order, groups, cost (after a build)
+    bash tests/hold-test.sh                          # the tab holder: reattach, replay, stalls
+    bash tests/move-test.sh                          # moving sessions in stops none that can't land
+    bash tests/rc-titles-test.sh                     # Remote Control titles set to the repo
+    bash tests/cpu-test.sh                           # background CPU budget (no polling loops)
+    swift test                                       # DockCore: Ghostty config, resume, rows (after a build)
     bash tests/patch-test.sh --latest                # the patch still applies to Ghostty
     bash tests/leak-test.sh [--live]                 # memory leaks (--live measures the running app)
 
-GitHub Actions runs them all on every push, and the patch check every Monday
-against the newest Ghostty release.
+Every one runs offline, in a sandbox, without touching the running app (except
+`leak-test.sh --live`). GitHub Actions runs all but `cpu-test.sh` (timing
+depends on the machine) and `leak-test.sh --live` on every push, and the patch
+check every Monday against the newest Ghostty release. `--latest` also says
+when a newer Ghostty is out that the patch does not apply to yet.
 
 ## When sessions don't come back
 
 - A restart or restore checks every session started; one that didn't is opened
   once more, and any still missing are listed in
   `~/.local/state/ghostty-dock/missing-sessions.tsv`. The sidebar then shows
-  **"N sessions didn't come back"** with **Reopen** (same as
-  `ghostty-dock-restart --reopen-missing`) and **Dismiss**, and a macOS
-  notification says so.
+  **Didn't reopen (N)** with **Reopen All** (same as
+  `ghostty-dock-restart --reopen-missing`) and **Dismiss**, each session with
+  its own Reopen and × (History still has it), and a macOS notification says
+  so. A session you closed by hand is never reopened or listed.
 - A restart while the screen is off waits for it to come on: terminals opened
   with the screen off can't start.
 - A tab whose terminal failed to start says why and offers **Try Again** (same
@@ -853,6 +1064,16 @@ against the newest Ghostty release.
   minutes after start. A main thread stuck for 2 seconds or more is noted in
   `stalls.log` with what the kernel says it waits on (no sampling: a
   debugger attached to the app is not safe there).
+- **Settings → Logs** shows where they are, opens each log, and **Save
+  Logs…** zips them with the crash notes and the last hour of the app's own
+  log for a bug report. Home folder and user names are replaced unless you
+  turn on **Include names and paths when saving**. **Report on GitHub…** opens
+  a new issue.
+- **Updates** on the same tab: from GitHub (the default) or **your
+  organisation's mirror** (an `https://` or `s3://` address, written to
+  `~/.config/ghostty-dock/update.conf`). **Save & Check** checks at once. If
+  IT has set `/Library/Application Support/Ghostty Dock/update.conf`, that
+  wins and is shown read-only.
 
 ## When it crashes
 
@@ -903,5 +1124,6 @@ reopen specific ones.
 
 ## Do not
 
-Quit or restart Ghostty Dock while sessions run in it: that ends them. Use
-`scripts/restart-dock.sh`, which waits until they are quiet and resumes them.
+Quit Ghostty Dock while sessions run in tabs opened before Keep tabs running
+was on: that ends them (held tabs carry on). Use `scripts/restart-dock.sh`,
+which waits until they are quiet and resumes them.

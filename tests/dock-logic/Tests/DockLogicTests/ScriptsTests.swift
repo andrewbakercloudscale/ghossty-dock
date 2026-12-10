@@ -107,7 +107,10 @@ final class ScriptsTests: XCTestCase {
         let lines = DockScripts.parse(ps: String(decoding: data, as: UTF8.self))
         XCTAssertGreaterThan(lines.count, 50)
         let found = DockScripts.scripts(lines)
-        XCTAssertFalse(found.isEmpty, "this test runs inside a Claude shell")
+        // Only a Claude shell has scripts to find; CI's runner has none.
+        if ProcessInfo.processInfo.environment["CI"] == nil {
+            XCTAssertFalse(found.isEmpty, "this test runs inside a Claude shell")
+        }
         for f in found { print("SCRIPT", f.owner, f.cpu, f.rss / 1_048_576, "MB", f.command.prefix(100)) }
     }
 }

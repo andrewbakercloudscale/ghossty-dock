@@ -94,14 +94,17 @@ function main() {
     check "read-only tool goes straight on" "$r" "0 "
     r=$(run_gate 0 "$(hook_json mcp__computer-use__screenshot)")
     check "a desktop screenshot goes straight on" "$r" "0 "
+    # 3 or 4 seconds means it waited for the pause. (A function: bash 3.2
+    # cannot parse a case inside $(...).)
+    waited() { case "${1%% *}" in 3|4) echo ok ;; *) echo "${1%% *}s" ;; esac; }
     # These bring a window up: Chrome fronts the tab it photographs, and
     # Playwright opens its browser on its first call, whatever it is.
     r=$(run_gate 30 "$(hook_json mcp__claude-in-chrome__computer '{"action":"screenshot"}' s7)")
     check "a Chrome screenshot waits like any action" \
-        "$(case "${r%% *}" in (3 | 4) echo ok ;; (*) echo "${r%% *}s" ;; esac)" "ok"
+        "$(waited "$r")" "ok"
     r=$(run_gate 30 "$(hook_json mcp__playwright__browser_snapshot '{}' s8)")
     check "a Playwright snapshot waits like any action" \
-        "$(case "${r%% *}" in (3 | 4) echo ok ;; (*) echo "${r%% *}s" ;; esac)" "ok"
+        "$(waited "$r")" "ok"
 
     touch "$TMP/state/screen-gate-off"
     r=$(run_gate 0 "$(hook_json mcp__claude-in-chrome__navigate '{"url":"https://example.com"}')")
@@ -110,7 +113,7 @@ function main() {
 
     r=$(run_gate 30 "$(hook_json mcp__claude-in-chrome__navigate '{"url":"https://example.com"}')")
     check "already quiet: shows the panel briefly (3s), then goes" \
-        "$(case "${r%% *}" in (3 | 4) echo ok ;; (*) echo "${r%% *}s" ;; esac)" "ok"
+        "$(waited "$r")" "ok"
 
     r=$(run_gate 0 "$(hook_json mcp__claude-in-chrome__computer '{"action":"left_click"}')")
     check "same session straight after has the lease" "$r" "0 "
