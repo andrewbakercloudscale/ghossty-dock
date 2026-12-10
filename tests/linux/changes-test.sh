@@ -145,12 +145,91 @@ sleep 1
 dock_shot changes-images-more
 cmd "img-less"
 check "and it closes" 5 '.images.strips[0].grid == false'
+
+# --- Copy and Save to Downloads ---------------------------------------------
+# What the clipboard offers, as another app sees it: its types, and the
+# image read back ("texture <w> <h>").
+cat >"$DOCK_TMP/clipread.py" <<'EOF'
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gtk, Gdk, GLib
+Gtk.init()
+cb = Gdk.Display.get_default().get_clipboard()
+loop = GLib.MainLoop()
+def done(c, res):
+    try:
+        t = c.read_texture_finish(res)
+        print("texture", t.get_width(), t.get_height())
+    except Exception as e:
+        print("error", e)
+    loop.quit()
+def go():
+    print("formats", " ".join(cb.get_formats().get_mime_types() or []))
+    cb.read_texture_async(None, done)
+    return False
+GLib.timeout_add(500, go)
+GLib.timeout_add(5000, loop.quit)
+loop.run()
+EOF
+# xclip when there is one (as a person would check), else GTK's own view.
+function clip_types() {
+    if command -v xclip >/dev/null; then
+        timeout 5 xclip -selection clipboard -t TARGETS -o 2>/dev/null | tr '\n' ' '
+    else
+        GDK_BACKEND=x11 timeout 10 python3 "$DOCK_TMP/clipread.py" 2>/dev/null | sed -n 's/^formats //p'
+    fi
+}
+DL="$HOME/Downloads"
+cmd "img-copy 0"
+check "Copy on a tile copies the image" 5 '.images.copies == 1'
+types=$(clip_types)
+[[ " $types " == *" image/png "* ]] && ok "the clipboard holds an image (image/png)" ||
+    fail "the clipboard holds an image (types: $types)"
+read_back=$(GDK_BACKEND=x11 timeout 10 python3 "$DOCK_TMP/clipread.py" 2>/dev/null | grep '^texture')
+[ "$read_back" = "texture 480 300" ] && ok "and it pastes back as the image (480x300)" ||
+    fail "and it pastes back as the image (got '$read_back')"
+check "our own copy is not offered as a new clipboard image" 2 '.images.clip == false'
+cmd "img-save 0"
+check "Save to Downloads on a tile saves Image #3.png" 5 '.images.saved == ($ENV.HOME + "/Downloads/Image #3.png")'
+cmp -s "$DL/Image #3.png" "$DOCK_TMP/img3.png" && ok "the saved file is the image" || fail "the saved file is the image"
+[ "$(stat -c %a "$DL/Image #3.png" 2>/dev/null)" = 600 ] && ok "and only the user can read it (0600)" ||
+    fail "and only the user can read it (0600)"
+echo "keep me" >"$DL/Image #2.png"
+cmd "img-save 1"
+check "a name already taken gets a number: Image #2 2.png" 5 '.images.saved == ($ENV.HOME + "/Downloads/Image #2 2.png")'
+[ "$(cat "$DL/Image #2.png")" = "keep me" ] && ok "and the file already there is left alone" ||
+    fail "and the file already there is left alone"
+cmp -s "$DL/Image #2 2.png" "$DOCK_TMP/img2.png" && ok "the second copy is image #2" || fail "the second copy is image #2"
+
 cmd "img-open 0"
 check "clicking a tile opens it" 5 '.images.viewer and (.images.viewer_file | test("^sid-proj-1111111.-0[.]png$"))'
+check "the viewer always shows Copy and Save" 2 '.images.viewer_actions and .images.viewer_save_tip == "Save a copy to Downloads"'
 sleep 1
 dock_shot changes-image-viewer
+cmd "img-save viewer"
+check "Save in the viewer: Image #3 2.png, and it says so" 5 \
+    '.images.saved == ($ENV.HOME + "/Downloads/Image #3 2.png") and .images.viewer_save_tip == "Saved as Image #3 2.png in Downloads. Click to show it"'
+check "the tick goes after a moment" 8 '.images.viewer_save_tip == "Save a copy to Downloads"'
+cmd "img-copy viewer"
+check "Copy in the viewer copies the image" 5 '.images.copies == 2'
+[ "$(ls "$DL" | wc -l)" = 4 ] && ok "nothing else landed in Downloads" || fail "nothing else landed in Downloads ($(ls "$DL" | tr '\n' ' '))"
 xdotool key Escape
 check "Escape closes the viewer" 5 '.images.viewer == false'
+# With the real pointer: the buttons show on the tile under it, and a click
+# on Save saves without opening the image.
+check "a tile's buttons are hidden without the pointer" 2 '.images.strips[0].tiles[0].actions == false'
+xy=$(jq -r '.images.strips[0].tiles[0].at | "\(.[0]) \(.[1])"' "$CH")
+xdotool mousemove --window "$WID" $xy
+check "the pointer on a tile shows its Copy and Save" 5 '.images.strips[0].tiles[0] | .actions and .save_at != null'
+dock_shot changes-image-hover
+sxy=$(jq -r '.images.strips[0].tiles[0].save_at | "\(.[0]) \(.[1])"' "$CH")
+xdotool mousemove --window "$WID" $sxy click 1
+check "clicking Save on the tile saves it (Image #3 3.png)" 5 '.images.saved == ($ENV.HOME + "/Downloads/Image #3 3.png")'
+sleep 0.5
+check "and does not open the image" 2 '.images.viewer == false'
+xdotool mousemove --window "$WID" 5 5
+check "the buttons go with the pointer" 5 '.images.strips[0].tiles[0].actions == false'
 cmd "img-toggle"
 check "the bar folds the strip" 5 '.images.strips[0].open == false'
 cmd "img-toggle"
