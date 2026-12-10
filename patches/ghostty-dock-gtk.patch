@@ -33224,7 +33224,7 @@ index 0000000..64a3c6c
 +    _ = Tab;
 +}
 diff --git a/src/apprt/gtk/class/surface.zig b/src/apprt/gtk/class/surface.zig
-index 4b31c43..551dce4 100644
+index 4b31c43..41c8848 100644
 --- a/src/apprt/gtk/class/surface.zig
 +++ b/src/apprt/gtk/class/surface.zig
 @@ -36,6 +36,9 @@ const Window = @import("window.zig").Window;
@@ -33284,7 +33284,44 @@ index 4b31c43..551dce4 100644
      pub fn core(self: *Self) ?*CoreSurface {
          const priv = self.private();
          return priv.core_surface;
-@@ -1596,6 +1632,27 @@ pub const Surface = extern struct {
+@@ -778,7 +814,9 @@ pub const Surface = extern struct {
+         if (priv.config) |config_obj| {
+             // Setup our cwd if configured to inherit
+             if (apprt.surface.shouldInheritWorkingDirectory(context, config_obj.get())) {
+-                if (parent.rt_surface.surface.getPwd()) |pwd| {
++                const from: ?[:0]const u8 = parent.rt_surface.surface.getPwd() orelse
++                    dockFolderOf(parent.rt_surface.surface);
++                if (from) |pwd| {
+                     priv.pwd = glib.ext.dupeZ(u8, pwd);
+                     self.as(gobject.Object).notifyByPspec(properties.pwd.impl.param_spec);
+                 }
+@@ -786,6 +824,25 @@ pub const Surface = extern struct {
+         }
+     }
+ 
++    /// Ghostty Dock: the folder of a terminal whose shell never said (no
++    /// OSC 7): a tab that runs claude itself, as restore opens it. The
++    /// folder its claude last reported (its hook file), else the one it was
++    /// opened in. A new tab from it opened in the home folder before.
++    fn dockFolderOf(s: *Self) ?[:0]const u8 {
++        const st = @import("dock_state.zig").DockState.get();
++        if (st.sessions.get(s.getDockId())) |sess| if (sess.cwd) |c| if (c.len > 0) {
++            const S = struct {
++                var buf: [std.fs.max_path_bytes:0]u8 = undefined;
++            };
++            if (c.len < S.buf.len) {
++                @memcpy(S.buf[0..c.len], c);
++                S.buf[c.len] = 0;
++                return S.buf[0..c.len :0];
++            }
++        };
++        return s.private().overrides.working_directory;
++    }
++
+     /// Force the surface to redraw itself. Ghostty often will only redraw
+     /// the terminal in reaction to internal changes. If there are external
+     /// events that invalidate the surface, such as the widget moving parents,
+@@ -1596,6 +1653,27 @@ pub const Surface = extern struct {
              );
          }
  
@@ -33312,7 +33349,7 @@ index 4b31c43..551dce4 100644
          // This is a hack because it ties ourselves (optionally) to the
          // Window class. The right solution we should do is emit a signal
          // here where the handler can modify our EnvMap, but boxing the
-@@ -1733,7 +1790,7 @@ pub const Surface = extern struct {
+@@ -1733,7 +1811,7 @@ pub const Surface = extern struct {
          defer notification.unref();
          notification.setBody(body);
  
@@ -33321,7 +33358,7 @@ index 4b31c43..551dce4 100644
          defer icon.unref();
          notification.setIcon(icon.as(gio.Icon));
  
-@@ -1760,6 +1817,10 @@ pub const Surface = extern struct {
+@@ -1760,6 +1838,10 @@ pub const Surface = extern struct {
  
          const priv = self.private();
  
@@ -33332,7 +33369,7 @@ index 4b31c43..551dce4 100644
          // Initialize some private fields so they aren't undefined
          priv.rt_surface = .{ .surface = self };
          priv.precision_scroll = false;
-@@ -3836,6 +3897,9 @@ const Clipboard = struct {
+@@ -3836,6 +3918,9 @@ const Clipboard = struct {
          if (state == .paste) {
              const formats = clipboard.getFormats();
              if (formats.containGtype(gobject.ext.types.string) == 0) {
