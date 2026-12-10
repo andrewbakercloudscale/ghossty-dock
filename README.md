@@ -259,6 +259,18 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
 - **Reopen Closed** is **Ctrl+Shift+Alt+T** (Ghostty binds Ctrl+Shift+T to
   New Tab on Linux) and reopens the last closed tab at once: GTK Ghostty
   has no undo of a close.
+- **Settings → Logs**: the logs are the state folder's `*.log` files and
+  the journal (`journalctl --user -t ghostty-dock`); each opens in the file
+  viewer. **Save Logs…** zips them (no `zip` program needed). **Report on
+  GitHub…** only shows once Settings → Automation names an issue page
+  (`dock.crash.reportURL`): there is none by default. The managed update
+  source is `/etc/ghostty-dock/update.conf` (read by `scripts/update-config.sh`
+  too), not `/Library/Application Support/Ghostty Dock/update.conf`.
+- **Shortcuts** you change are kept in `settings.json` (`dock.shortcuts`).
+  A dock shortcut needs Ctrl, Alt or Super, and may not take a key the
+  terminal needs (Ctrl+letter) or Ghostty's copy, paste, new tab, close
+  tab and new window. **Appearance** has **Follow the system** (GNOME's
+  dark style) in place of Follow macOS, and no Dazzle.
 
 <img src="docs/linux/viewer-browser.png" width="800" alt="The Markdown viewer and the WebKit browser beside a tab, and the Usage pane">
 
@@ -291,10 +303,9 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
   Overview and opening the Daily Recap. It has not happened again since and
   has no known cause yet.
 - Small visual faults: the Agents Activity "Needs you" card sits about 7 px
-  lower than the other three; the Settings tab labels are cut off
-  ("Notificat…", "Viewer …", "Automat…"); the Usage and Viewer settings
-  pages are not in boxed lists like the others; Settings → Shortcuts shows
-  `Shift+Ctrl+Left Tab` (GTK's name for Shift+Tab).
+  lower than the other three; two Settings tab labels are cut off
+  ("Viewer & …", "Automati…"); the Usage and Viewer settings pages are not
+  in boxed lists like the others.
 - Tested headless on Xvfb (X11, no window manager), not on a real GNOME
   Wayland desktop. On Wayland the window only fades in (it cannot slide),
   and `present()` without an activation token may only show a "ready"

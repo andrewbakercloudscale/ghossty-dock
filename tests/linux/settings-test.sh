@@ -14,7 +14,10 @@
 # (GHOSTTY_DOCK_UPDATE_SCRIPT) says 1.0.999 is out. Checks: settings land in
 # settings.json, the options file and the autostart entry; a theme is
 # written to theme.conf, colours the sidebar and the terminal, and survives
-# a restart; the banner and About show. Screenshots:
+# a restart; the banner and About show; Appearance picks the side's theme;
+# a shortcut is given new keys and they work (a key another had moves, a
+# terminal key is refused); Save Logs writes a zip with names taken out;
+# a mirror is saved to update.conf, and a managed one wins. Screenshots:
 # build/screenshots/settings-*.png.
 
 source "$(dirname "$0")/lib.sh"
@@ -30,6 +33,10 @@ export GHOSTTY_DOCK_DEBUG_SETTINGS="$DOCK_TMP/settings-debug.json"
 export GHOSTTY_DOCK_DEBUG_DUMP="$DOCK_TMP/dump.json"
 export GHOSTTY_DOCK_UPDATE_SCRIPT="$DOCK_TMP/update.sh"
 export GHOSTTY_DOCK_UPDATE_DELAY=2
+# Save Logs reads the app's journal through this (the test's journal is not ours).
+export GHOSTTY_DOCK_JOURNALCTL="$DOCK_TMP/journalctl"
+# No organisation's update.conf unless the test makes one.
+export DOCK_MANAGED_CONF="$DOCK_TMP/no-managed.conf"
 DBG="$GHOSTTY_DOCK_DEBUG_SETTINGS"
 SETTINGS="$XDG_CONFIG_HOME/ghostty-dock/settings.json"
 THEME_CONF="$GHOSTTY_DOCK_STATE/theme.conf"
@@ -48,6 +55,11 @@ printf 'commit\tfff9999\t2026-12-08T09:00:00Z\tSettings: themes and About\n'
 printf 'commit\teee8888\t2026-12-07T09:00:00Z\tThe update banner\n'
 EOF
 chmod +x "$GHOSTTY_DOCK_UPDATE_SCRIPT"
+cat >"$GHOSTTY_DOCK_JOURNALCTL" <<JEOF
+#!/usr/bin/env bash
+echo "2026-12-10T10:00:00+0000 host ghostty-dock[1]: opened $HOME/proj for $(id -un)"
+JEOF
+chmod +x "$GHOSTTY_DOCK_JOURNALCTL"
 
 # A unique instance (lib.sh's dock_launch is not one), so its actions are
 # on the bus.
@@ -151,8 +163,8 @@ sleep 1
 xdotool key ctrl+comma
 check_json "Ctrl+, opens Settings" "$DBG" 10 '.window.open == true'
 if xdotool search --name "^Ghostty Dock Settings$" >/dev/null 2>&1; then ok "its window is called Ghostty Dock Settings"; else fail "its window is called Ghostty Dock Settings"; fi
-check_json "Settings has the five tabs and About, in order" "$DBG" 5 \
-    '[.window.pages[] | select(. == "settings.sidebar" or . == "settings.theme" or . == "settings.notifications" or . == "settings.shortcuts" or . == "settings.app" or . == "about.page")] == ["settings.sidebar","settings.theme","settings.notifications","settings.shortcuts","settings.app","about.page"]'
+check_json "Settings has the six tabs and About, in the Mac's order (Logs before About)" "$DBG" 5 \
+    '[.window.pages[] | select(. == "settings.sidebar" or . == "settings.theme" or . == "settings.notifications" or . == "settings.shortcuts" or . == "settings.app" or . == "settings.logs" or . == "about.page")] == ["settings.sidebar","settings.theme","settings.notifications","settings.shortcuts","settings.app","settings.logs","about.page"]'
 act dock-settings sidebar
 check_json "app.dock-settings sidebar shows the Sidebar page" "$DBG" 5 '.window.page == "settings.sidebar"'
 sleep 1
@@ -252,6 +264,130 @@ check_json "following the config again empties dock.theme" "$SETTINGS" 5 '.["doc
 [ ! -s "$THEME_CONF" ] && ok "...and theme.conf" || fail "...and theme.conf ($(cat "$THEME_CONF"))"
 check_json "...and the sidebar is Dracula again" "$DBG" 5 '.theme.sidebar == "Dracula"'
 
+# 10. Appearance: Light and Dark pick the side's theme; a pick by hand moves it.
+act dock-setting $'dock.appearance\tlight'
+check_json "Appearance Light is saved" "$SETTINGS" 5 '.["dock.appearance"] == "light"'
+check_json "...and goes to a light theme (Dracula has no light partner: Catppuccin Latte)" "$DBG" 10 \
+    '.theme.appearance == "light" and .theme.selected == "Catppuccin Latte" and .theme.sidebar == "Catppuccin Latte"'
+check_file "...written to theme.conf" "$THEME_CONF" 5 '^theme = Catppuccin Latte$'
+check_json "...and the app's own windows are light" "$DBG" 5 '.theme.app_dark == false'
+act dock-setting $'dock.appearance\tdark'
+check_json "Dark goes to the light theme's partner (Catppuccin Mocha)" "$DBG" 10 \
+    '.theme.selected == "Catppuccin Mocha" and .theme.app_dark == true'
+act dock-setting $'dock.theme.dark\tNord'
+check_json "a Dark theme picked for the dark side is used and remembered" "$DBG" 10 \
+    '.theme.selected == "Nord" and .theme.dark == "Nord"'
+act dock-setting $'dock.theme\tGruvbox Light'
+check_json "picking a light theme by hand sets Appearance to Light and remembers it" "$DBG" 10 \
+    '.theme.appearance == "light" and .theme.light == "Gruvbox Light" and .theme.selected == "Gruvbox Light"'
+act dock-setting $'dock.appearance\tdark'
+check_json "...and Dark again brings Nord back" "$DBG" 10 '.theme.selected == "Nord"'
+act dock-settings theme
+sleep 1
+dock_shot settings-appearance
+act dock-setting $'dock.appearance\ttheme'
+act dock-setting $'dock.theme\t'
+check_json "As the theme is, following the config again" "$DBG" 10 \
+    '.theme.appearance == "theme" and .theme.selected == "" and .theme.sidebar == "Dracula"'
+
+# 11. Shortcuts: new keys, saved and in effect at once.
+function sidebar_visible() { jq -r '.windows[0].visible' "$GHOSTTY_DOCK_DEBUG_DUMP" 2>/dev/null; }
+function press_in_window() {
+    xdotool windowactivate --sync "$WID" 2>/dev/null || xdotool windowfocus "$WID"
+    sleep 0.5
+    xdotool key "$1"
+}
+act dock-settings shortcuts
+check_json "the Shortcuts page lists the sidebar's keys" "$DBG" 5 '.shortcuts["toggle-sidebar"] == ["<Ctrl><Shift>s"]'
+act dock-setting $'shortcut.toggle-sidebar\t<Ctrl><Alt>b'
+check_json "new keys for Show or hide the sidebar are saved in settings.json" "$SETTINGS" 5 \
+    '.["dock.shortcuts"]["toggle-sidebar"] == "<Ctrl><Alt>b"'
+check_json "...and are in effect" "$DBG" 5 '.shortcuts["toggle-sidebar"] == ["<Ctrl><Alt>b"]'
+sleep 0.5
+dock_shot settings-shortcuts-changed
+close_settings
+check_json "the sidebar shows" "$GHOSTTY_DOCK_DEBUG_DUMP" 5 '.windows[0].visible == true'
+press_in_window ctrl+alt+b
+check_json "Ctrl+Alt+B now hides the sidebar" "$GHOSTTY_DOCK_DEBUG_DUMP" 5 '.windows[0].visible == false'
+press_in_window ctrl+alt+b
+check_json "...and shows it again" "$GHOSTTY_DOCK_DEBUG_DUMP" 5 '.windows[0].visible == true'
+press_in_window ctrl+shift+s
+sleep 1.5
+[ "$(sidebar_visible)" = true ] && ok "its old keys (Ctrl+Shift+S) no longer do" || fail "its old keys (Ctrl+Shift+S) no longer do"
+act dock-setting $'shortcut.restart-session\t<Ctrl><Alt>b'
+check_json "keys another shortcut had move to the new one" "$SETTINGS" 5 \
+    '.["dock.shortcuts"]["restart-session"] == "<Ctrl><Alt>b" and .["dock.shortcuts"]["toggle-sidebar"] == ""'
+check_json "...and the page says which lost them" "$DBG" 5 \
+    '(.shortcut_note | test("Show or hide the sidebar.*no keys now")) and .shortcuts["toggle-sidebar"] == []'
+act dock-setting $'shortcut.toggle-sidebar\t<Ctrl>p'
+check_json "a terminal key (Ctrl+P) is refused, and says why" "$DBG" 5 \
+    '(.shortcut_note | test("terminal.s own key")) and .shortcuts["toggle-sidebar"] == []'
+act dock-setting $'shortcut.toggle-sidebar\t<Ctrl><Shift>v'
+check_json "so is Ghostty's paste" "$DBG" 5 '(.shortcut_note | test("paste")) and .shortcuts["toggle-sidebar"] == []'
+act dock-setting $'shortcuts.resetAll\t1'
+check_json "Reset All puts every key back" "$DBG" 5 \
+    '.shortcuts["toggle-sidebar"] == ["<Ctrl><Shift>s"] and .shortcuts["restart-session"] == ["<Ctrl><Shift>r"]'
+check_json "...and leaves nothing in settings.json" "$SETTINGS" 5 'has("dock.shortcuts") | not'
+close_settings
+press_in_window ctrl+shift+s
+check_json "Ctrl+Shift+S hides the sidebar again" "$GHOSTTY_DOCK_DEBUG_DUMP" 5 '.windows[0].visible == false'
+press_in_window ctrl+shift+s
+check_json "...and shows it" "$GHOSTTY_DOCK_DEBUG_DUMP" 5 '.windows[0].visible == true'
+
+# 12. Logs: Save Logs makes a zip, names and paths taken out unless asked.
+ME=$(id -un)
+printf 'update from %s/proj by %s\n' "$HOME" "$ME" >"$GHOSTTY_DOCK_STATE/update.log"
+printf 'a crash in %s/.local\n' "$HOME" >"$GHOSTTY_DOCK_STATE/crashes.log"
+echo '{}' >"$GHOSTTY_DOCK_STATE/not-a-log.json"
+act dock-settings logs
+check_json "app.dock-settings logs shows Logs" "$DBG" 5 '.window.page == "settings.logs"'
+check_json "Report on GitHub… is hidden with no issue page set" "$DBG" 5 '.logs.report == false'
+sleep 1
+dock_shot settings-logs
+ZIP="$DOCK_TMP/out/logs.zip"
+mkdir -p "$DOCK_TMP/out"
+act dock-save-logs "$ZIP"
+check_json "Save Logs writes the zip" "$DBG" 15 ".logs.saved == \"$ZIP\""
+[ "$(mode_of "$ZIP")" = 600 ] && ok "...0600" || fail "...0600 ($(mode_of "$ZIP"))"
+function zip_names() { python3 -I -c 'import sys,zipfile; print("\n".join(sorted(zipfile.ZipFile(sys.argv[1]).namelist())))' "$1"; }
+function zip_cat() { python3 -I -c 'import sys,zipfile; sys.stdout.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode())' "$1" "$2"; }
+NAMES=$(zip_names "$ZIP" | tr '\n' ' ')
+# (stalls.log may be there too: the stall watch writes it under load.)
+[[ "$NAMES" == *"ghostty-dock-logs/app.log ghostty-dock-logs/crashes.log "*"ghostty-dock-logs/update.log ghostty-dock-logs/version.txt "* &&
+    "$NAMES" != *not-a-log* ]] &&
+    ok "...with the logs, the app's journal and the version (not other files)" || fail "...with the logs, the journal and the version (got: $NAMES)"
+UPD=$(zip_cat "$ZIP" ghostty-dock-logs/update.log)
+[ "$UPD" = "update from ~/proj by user" ] && ok "the home folder and user name are taken out" || fail "names taken out (got: $UPD)"
+APPLOG=$(zip_cat "$ZIP" ghostty-dock-logs/app.log)
+[[ "$APPLOG" == *"opened ~/proj for user"* ]] && ok "...from the journal too" || fail "...from the journal too (got: $APPLOG)"
+python3 -I -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); sys.exit(any(sys.argv[2].encode() in z.read(n) for n in z.namelist()))' "$ZIP" "$HOME" &&
+    ok "no entry names the home folder" || fail "no entry names the home folder"
+[[ "$(zip_cat "$ZIP" ghostty-dock-logs/version.txt)" == "Ghostty Dock "* ]] && ok "version.txt says which build" || fail "version.txt says which build"
+act dock-setting $'logs.includePrivate\ttrue'
+act dock-save-logs "$DOCK_TMP/out/logs-private.zip"
+check_json "with Include names and paths on, it saves again" "$DBG" 15 ".logs.saved == \"$DOCK_TMP/out/logs-private.zip\" and .logs.include_private == true"
+[ "$(zip_cat "$DOCK_TMP/out/logs-private.zip" ghostty-dock-logs/update.log)" = "update from $HOME/proj by $ME" ] &&
+    ok "...and keeps the names" || fail "...and keeps the names"
+
+# 13. Updates: a mirror saved to update.conf, checked at once.
+UPDATE_CONF="$HOME/.config/ghostty-dock/update.conf"
+printf 'mode = download\n' >"$UPDATE_CONF"
+act dock-setting $'updates.url\thttps://mirror.example.com/dock'
+check_file "a mirror is saved to ~/.config/ghostty-dock/update.conf" "$UPDATE_CONF" 5 '^url = https://mirror.example.com/dock$'
+grep -q '^mode = download$' "$UPDATE_CONF" && ok "...keeping its other lines" || fail "...keeping its other lines"
+[ "$(mode_of "$UPDATE_CONF")" = 600 ] && ok "...0600" || fail "...0600 ($(mode_of "$UPDATE_CONF"))"
+check_json "...and says so" "$DBG" 5 '.logs.update_note == "Updates come from https://mirror.example.com/dock." and .logs.mirror == true'
+act dock-setting $'updates.url\thttp://insecure.example.com'
+check_json "an http:// address is refused" "$DBG" 5 '.logs.update_note | test("^Use s3://")'
+grep -q '^url = https://mirror.example.com/dock$' "$UPDATE_CONF" && ok "...and the file is left as it was" || fail "...and the file is left as it was"
+act dock-setting $'updates.url\tgithub'
+check_json "GitHub again" "$DBG" 5 '.logs.update_note == "Updates come from GitHub." and .logs.mirror == false'
+grep -q '^url' "$UPDATE_CONF" && fail "...takes the url line out" || ok "...takes the url line out"
+act dock-setting $'updates.url\ts3://acme-tools/dock'
+check_file "an s3:// mirror is saved" "$UPDATE_CONF" 5 '^url = s3://acme-tools/dock$'
+UPDATE_SOURCE=$(source "$DOCK_ROOT/scripts/update-config.sh" && dock_update_config && dock_update_source_name)
+[ "$UPDATE_SOURCE" = s3://acme-tools/dock ] && ok "scripts/update-config.sh reads it" || fail "scripts/update-config.sh reads it (got $UPDATE_SOURCE)"
+
 if grep -qiE "panic|segmentation|critical" "$DOCK_TMP/app.log"; then
     fail "no panics or criticals in the log"
     grep -iE "panic|segmentation|critical" "$DOCK_TMP/app.log" | head -5 | sed 's/^/      /'
@@ -259,6 +395,23 @@ else
     ok "no panics or criticals in the log"
 fi
 
+kill "$DOCK_PID" 2>/dev/null
+for _ in $(seq 50); do kill -0 "$DOCK_PID" 2>/dev/null || break; sleep 0.2; done
+kill -9 "$DOCK_PID" 2>/dev/null
+
+# 14. An organisation's update.conf (/etc/ghostty-dock/update.conf) wins and is shown read-only.
+export DOCK_MANAGED_CONF="$DOCK_TMP/managed.conf"
+printf 'url = https://dock.acme.example/mirror\n' >"$DOCK_MANAGED_CONF"
+rm -f "$DBG"
+launch
+WID=$(dock_wait_window 30) || { fail "the window opens with a managed update.conf"; finish; exit 1; }
+act dock-settings logs
+check_json "the managed update source is shown, read-only" "$DBG" 15 \
+    '.window.page == "settings.logs" and .logs.managed == "https://dock.acme.example/mirror" and .logs.mirror == false'
+UPDATE_SOURCE=$(source "$DOCK_ROOT/scripts/update-config.sh" && dock_update_config && echo "$(dock_update_source_name) $DOCK_UPDATE_MANAGED")
+[ "$UPDATE_SOURCE" = "https://dock.acme.example/mirror true" ] && ok "...and wins in scripts/update-config.sh" || fail "...and wins in update-config.sh (got $UPDATE_SOURCE)"
+sleep 1
+dock_shot settings-logs-managed
 kill "$DOCK_PID" 2>/dev/null
 for _ in $(seq 50); do kill -0 "$DOCK_PID" 2>/dev/null || break; sleep 0.2; done
 kill -9 "$DOCK_PID" 2>/dev/null
