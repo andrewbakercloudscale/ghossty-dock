@@ -256,6 +256,12 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
   [When it crashes](#when-it-crashes).
 - **Held tabs** (`ghostty-dock-hold`) each ask systemd for a scope of their
   own so they outlive the app, in place of the Mac's launchd job.
+- **The Usage pane's look** is its own: **Dark** (the default), **Light**,
+  or **Match the sidebar theme** (its colours follow Settings → Theme, a
+  light theme included), whatever the rest of the app is. The moon / sun /
+  half-circle button in its header goes Dark → Light → theme → Dark, and
+  Settings → Usage has the same choice (`dock.usage.look`). The Mac's
+  whole-app Appearance and Dazzle are not ported.
 - **Reopen Closed** is **Ctrl+Shift+Alt+T** (Ghostty binds Ctrl+Shift+T to
   New Tab on Linux) and reopens the last closed tab at once: GTK Ghostty
   has no undo of a close.
@@ -284,9 +290,6 @@ tell the two apart by `/proc/<pid>/exe` lying under a `ghostty-dock` folder.
 
 #### Known limitations
 
-- **The Usage pane does not follow a light theme.** With a light terminal
-  theme (Catppuccin Latte, for one) the sidebar follows it, but the Usage
-  pane stays dark.
 - An intermittent crash was seen once in four runs, right after closing the
   Overview and opening the Daily Recap. It has not happened again since and
   has no known cause yet.
