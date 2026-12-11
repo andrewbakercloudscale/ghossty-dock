@@ -2,7 +2,7 @@
 
 # Claude Code hook: records what each session is doing so Ghostty Dock can
 # show it. Registered for SessionStart, UserPromptSubmit, PreToolUse,
-# PostToolUse, Notification, Stop and SessionEnd. It reads the hook's JSON on
+# PostToolUse, Notification, Stop, StopFailure (a turn ended by an API error) and SessionEnd. It reads the hook's JSON on
 # stdin and writes one small file per terminal under $STATE_DIR/sessions.
 #
 # It must never get in Claude's way: no output, always exit 0, and nothing
@@ -241,7 +241,7 @@ def clip: tostring | split("\n")[0] | if length > 160 then .[0:157] + "..." else
      (if $nt == "permission_prompt" or $nt == "elicitation_dialog" then "waiting"
       elif $nt == "" and ($msg | test("permission"; "i")) then "waiting"
       else null end)
-   elif $ev == "Stop" then "done"
+   elif $ev == "Stop" or $ev == "StopFailure" then "done"
    elif $ev == "SessionStart" then
      (if ($in.source // "") == "compact" then ($o.status // "running") else "idle" end)
    elif $ev == "SessionEnd" then

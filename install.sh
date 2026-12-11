@@ -18,7 +18,7 @@ STATE_DIR="$HOME/.local/state/ghostty-dock"
 AGENT_LABEL="consulting.cloudscale.ghosttydock"
 AGENT_PLIST="$HOME/Library/LaunchAgents/$AGENT_LABEL.plist"
 APP="$HOME/Applications/Ghostty Dock.app"
-HOOK_EVENTS=(SessionStart UserPromptSubmit PreToolUse PostToolUse Notification Stop SessionEnd)
+HOOK_EVENTS=(SessionStart UserPromptSubmit PreToolUse PostToolUse Notification Stop StopFailure SessionEnd)
 # Claude Code's tools for the browser beside a tab (bin/ghostty-dock-browser-mcp).
 MCP_NAME="dock-browser"
 

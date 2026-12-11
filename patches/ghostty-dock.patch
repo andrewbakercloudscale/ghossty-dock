@@ -12842,10 +12842,10 @@ index 0000000..2667587
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..4cd56c7
+index 0000000..38a7da3
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2531 @@
+@@ -0,0 +1,2510 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -14051,28 +14051,7 @@ index 0000000..4cd56c7
 +        let end = (try? h.seekToEnd()) ?? 0
 +        try? h.seek(toOffset: end > 65536 ? end - 65536 : 0)
 +        guard let data = try? h.readToEnd() else { return false }
-+        let f = Self.iso
-+        // Written after the hook last said busy.
-+        func current(_ o: [String: Any]) -> Bool {
-+            guard let at = (o["timestamp"] as? String).flatMap(f.date) else { return true }
-+            return Int(at.timeIntervalSince1970) >= since - 1
-+        }
-+        for line in data.split(separator: UInt8(ascii: "\n")).reversed() {
-+            guard let o = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
-+                  let type = o["type"] as? String, o["isSidechain"] as? Bool != true else { continue }
-+            if type == "system", o["subtype"] as? String == "turn_duration" { return current(o) }
-+            guard type == "user" || type == "assistant" else { continue }
-+            guard type == "user", let message = o["message"] as? [String: Any] else { return false }
-+            let marker = "[Request interrupted by user"
-+            var stopped = false
-+            if let text = message["content"] as? String { stopped = text.hasPrefix(marker) }
-+            for item in message["content"] as? [[String: Any]] ?? [] {
-+                let text = item["text"] as? String ?? item["content"] as? String ?? ""
-+                if text.hasPrefix(marker) { stopped = true }
-+            }
-+            return stopped && current(o)
-+        }
-+        return false
++        return DockTurnEnd.ended(data, since: since)
 +    }
 +
 +    /// Each session's cost so far and context size, read off the main
@@ -19355,6 +19334,51 @@ index 0000000..0a5e412
 +            if let field = v as? NSTextField { if field.isEditable { return true } }
 +            else if v is NSControl { return true }
 +            view = v.superview
++        }
++        return false
++    }
++}
+diff --git a/macos/Sources/Features/Dock/DockTurnEnd.swift b/macos/Sources/Features/Dock/DockTurnEnd.swift
+new file mode 100644
+index 0000000..2d25cf4
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockTurnEnd.swift
+@@ -0,0 +1,39 @@
++import Foundation
++
++/// Whether a transcript's last turn is over, from its tail: for a session
++/// the hooks still call busy. Foundation only, so it is tested.
++enum DockTurnEnd {
++    private static let iso: ISO8601DateFormatter = {
++        let f = ISO8601DateFormatter()
++        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
++        return f
++    }()
++
++    /// The tail's last main-thread entry, written after `since` (when the
++    /// hook last said busy), ends the turn: the turn's end marker,
++    /// "[Request interrupted by user…]", or an API error Claude Code gave
++    /// up on (no Stop hook follows it, so the row spun on for good).
++    static func ended(_ tail: Data, since: Int) -> Bool {
++        func current(_ o: [String: Any]) -> Bool {
++            guard let at = (o["timestamp"] as? String).flatMap(iso.date) else { return true }
++            return Int(at.timeIntervalSince1970) >= since - 1
++        }
++        for line in tail.split(separator: UInt8(ascii: "\n")).reversed() {
++            guard let o = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
++                  let type = o["type"] as? String, o["isSidechain"] as? Bool != true else { continue }
++            if type == "system", o["subtype"] as? String == "turn_duration" { return current(o) }
++            guard type == "user" || type == "assistant" else { continue }
++            if type == "assistant" { return o["isApiErrorMessage"] as? Bool == true && current(o) }
++            guard let message = o["message"] as? [String: Any] else { return false }
++            let marker = "[Request interrupted by user"
++            var stopped = false
++            if let text = message["content"] as? String { stopped = text.hasPrefix(marker) }
++            for item in message["content"] as? [[String: Any]] ?? [] {
++                let text = item["text"] as? String ?? item["content"] as? String ?? ""
++                if text.hasPrefix(marker) { stopped = true }
++            }
++            return stopped && current(o)
 +        }
 +        return false
 +    }

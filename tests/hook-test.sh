@@ -84,6 +84,10 @@ function main() {
     fire '{"hook_event_name":"Stop","session_id":"s1","cwd":"/x/my-proj"}'
     check "stop is done" "$f" '.status' "done"
 
+    fire '{"hook_event_name":"UserPromptSubmit","session_id":"s1","cwd":"/x/my-proj","prompt":"again"}'
+    fire '{"hook_event_name":"StopFailure","session_id":"s1","cwd":"/x/my-proj","error":"server_error"}'
+    check "a turn ended by an API error is done" "$f" '.status' "done"
+
     fire '{"hook_event_name":"Notification","session_id":"s1","cwd":"/x/my-proj","notification_type":"idle_prompt","message":"Claude is waiting for your input"}'
     check "idle reminder changes nothing" "$f" '.status' "done"
 
