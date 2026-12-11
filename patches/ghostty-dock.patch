@@ -16611,10 +16611,10 @@ index 0000000..0a3ead7
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..6a670f2
+index 0000000..5dee019
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,2046 @@
+@@ -0,0 +1,1961 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -16711,8 +16711,12 @@ index 0000000..6a670f2
 +            DockPermissionsBanner()
 +            DockDazzleBanner()
 +            if !model.missing.isEmpty { missingBanner }
++            // A plain stack, not lazy: a few dozen rows at most, and a lazy
++            // one guessed the height of rows it had not laid out, so the
++            // list changed length (and jumped) as the sidebar moved from
++            // tab to tab.
 +            ScrollView {
-+                LazyVStack(spacing: 2) {
++                VStack(spacing: 2) {
 +                    ForEach(model.groups, id: \.id) { group in
 +                        if !group.title.isEmpty && !model.shown(group.items).isEmpty {
 +                            DockGroupHeader(group: group, collapsed: model.collapsed.contains(group.id)) {
@@ -18536,128 +18540,39 @@ index 0000000..6a670f2
 +    }
 +}
 +
-+/// Every tab is its own window with its own sidebar, so clicking a row
-+/// showed that tab's sidebar scrolled to the top. One scroll position,
-+/// shared: the sidebar you scroll records it, and each one takes it up
-+/// when its window comes to the front.
++/// Keeps the sidebar's place as it moves from tab to tab. There is one
++/// sidebar per window, lent to the tab in front (DockSidebarSlot), so
++/// switching tabs takes it out of one window and puts it in the next; the
++/// list is put back where the last one to leave a window was (the same one,
++/// or a new one made when there was no spare). Nothing else: no other
++/// sidebars to follow, no settling time, no guessing which scrolls were yours.
 +struct DockScrollKeeper: NSViewRepresentable {
-+    /// Every sidebar follows it as it changes, hidden tabs too, so the tab
-+    /// you click is already in place when it comes to the front: put there
-+    /// only then, it showed at the top or short for a frame and bounced.
-+    @MainActor static var offset: CGFloat = 0 {
-+        didSet {
-+            guard offset != oldValue else { return }
-+            NotificationCenter.default.post(name: moved, object: nil)
-+        }
-+    }
-+    static let moved = Notification.Name("DockScrollKeeper.moved")
-+
 +    func makeNSView(context: Context) -> KeeperView { KeeperView() }
 +    func updateNSView(_ nsView: KeeperView, context: Context) {}
 +
++    @MainActor private static var kept: CGFloat?
++
 +    final class KeeperView: NSView {
-+        private var observers: [NSObjectProtocol] = []
-+        private weak var clip: NSClipView?
-+        private var restoring = false
-+        /// While a sidebar moves into a tab and lays out it sits at the top
-+        /// for a moment, and recording that sent the next tab to the top
-+        /// too: clicking a row lower down jumped the list to the top.
-+        private var settleUntil = Date.distantPast
++        override func viewWillMove(toWindow newWindow: NSWindow?) {
++            if window != nil, let clip = enclosingScrollView?.contentView { DockScrollKeeper.kept = clip.bounds.origin.y }
++            super.viewWillMove(toWindow: newWindow)
++        }
 +
 +        override func viewDidMoveToWindow() {
 +            super.viewDidMoveToWindow()
-+            observers.forEach(NotificationCenter.default.removeObserver)
-+            observers = []
-+            guard let window, let scroll = enclosingScrollView else { return }
-+            let clip = scroll.contentView
-+            self.clip = clip
-+            clip.postsBoundsChangedNotifications = true
-+            observers.append(NotificationCenter.default.addObserver(
-+                forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak self] _ in
-+                    MainActor.assumeIsolated { self?.record() }
-+                })
-+            observers.append(NotificationCenter.default.addObserver(
-+                forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
-+                    MainActor.assumeIsolated { self?.restore() }
-+                })
-+            observers.append(NotificationCenter.default.addObserver(
-+                forName: DockScrollKeeper.moved, object: nil, queue: .main) { [weak self] _ in
-+                    MainActor.assumeIsolated {
-+                        guard let self, self.window?.isKeyWindow != true else { return }
-+                        self.apply()
-+                    }
-+                })
-+            // Dragging the scroller, or a trackpad: only you scroll live.
-+            observers.append(NotificationCenter.default.addObserver(
-+                forName: NSScrollView.didLiveScrollNotification, object: scroll, queue: .main) { [weak self] _ in
-+                    MainActor.assumeIsolated { self?.record(live: true) }
-+                })
-+            // The rows lay out lazily, so the list can be too short to
-+            // reach the place at first (the bottom rows most of all): put
-+            // it there again as it grows, until it has settled.
-+            if let doc = scroll.documentView {
-+                doc.postsFrameChangedNotifications = true
-+                observers.append(NotificationCenter.default.addObserver(
-+                    forName: NSView.frameDidChangeNotification, object: doc, queue: .main) { [weak self] _ in
-+                        MainActor.assumeIsolated {
-+                            guard let self, Date() < self.settleUntil else { return }
-+                            self.apply()
-+                        }
-+                    })
-+            }
-+            restore()
++            guard window != nil, let y = DockScrollKeeper.kept else { return }
++            put(y)
++            // SwiftUI lays the list out again in its new window a moment
++            // later; once more after that, unless you have scrolled since.
++            DispatchQueue.main.async { [weak self] in self?.put(y) }
 +        }
 +
-+        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
-+
-+        /// Before the frame is drawn, not after: while the rows settle, a
-+        /// sidebar is put in place as it lays out, so it never shows elsewhere.
-+        override func viewWillDraw() {
-+            if Date() < settleUntil { apply() }
-+            super.viewWillDraw()
-+        }
-+
-+        override func layout() {
-+            super.layout()
-+            if Date() < settleUntil { apply() }
-+        }
-+
-+        /// Only the window in front records: a hidden tab's sidebar laying
-+        /// itself out must not move everyone else's.
-+        private func record(live: Bool = false) {
-+            guard !restoring, Date() >= settleUntil, let clip, window?.isKeyWindow == true else { return }
-+            // Only you scrolling counts: the wheel or trackpad, the scroller
-+            // (live), or the keyboard. A click on a row that swaps tabs
-+            // rebuilds the list at the top, and must not be remembered; nor
-+            // a drag, as a click that moves a little is one.
-+            if !live {
-+                switch NSApp.currentEvent?.type {
-+                case .scrollWheel?, .keyDown?, .swipe?: break
-+                default: return
-+                }
-+            }
-+            DockScrollKeeper.offset = clip.bounds.origin.y
-+        }
-+
-+        /// Again after a moment, as the rows lay out lazily.
-+        private func restore() {
-+            settleUntil = Date().addingTimeInterval(1.0)
-+            clip?.documentView?.layoutSubtreeIfNeeded()
-+            apply()
-+            DispatchQueue.main.async { [weak self] in self?.apply() }
-+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.apply() }
-+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.apply() }
-+        }
-+
-+        private func apply() {
-+            guard let clip, let doc = clip.documentView else { return }
-+            let maxY = max(0, doc.frame.height - clip.bounds.height)
-+            let y = min(DockScrollKeeper.offset, maxY)
-+            guard abs(clip.bounds.origin.y - y) > 0.5 else { return }
-+            restoring = true
-+            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
-+            clip.enclosingScrollView?.reflectScrolledClipView(clip)
-+            restoring = false
++        private func put(_ y: CGFloat) {
++            guard let clip = enclosingScrollView?.contentView, let doc = clip.documentView else { return }
++            let target = min(y, max(0, doc.frame.height - clip.bounds.height))
++            guard abs(clip.bounds.origin.y - target) > 0.5, NSApp.currentEvent?.type != .scrollWheel else { return }
++            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: target))
++            enclosingScrollView?.reflectScrolledClipView(clip)
 +        }
 +    }
 +}
@@ -24200,10 +24115,43 @@ index b6e1c63..0515ee6 100644
                  if viewModel.updateOverlayIsVisible {
                      UpdateOverlay()
 diff --git a/macos/Sources/Features/Terminal/Window Styles/TerminalWindow.swift b/macos/Sources/Features/Terminal/Window Styles/TerminalWindow.swift
-index e19d671..ea8d897 100644
+index e19d671..20e3b80 100644
 --- a/macos/Sources/Features/Terminal/Window Styles/TerminalWindow.swift	
 +++ b/macos/Sources/Features/Terminal/Window Styles/TerminalWindow.swift	
-@@ -180,6 +180,11 @@ class TerminalWindow: NSWindow {
+@@ -25,8 +25,12 @@ class TerminalWindow: NSWindow {
+     private let updateAccessory = NSTitlebarAccessoryViewController()
+ 
+     /// Visual indicator that mirrors the selected tab color.
+-    private lazy var tabColorIndicator: NSHostingView<TabColorIndicatorView> = {
+-        let view = NSHostingView(rootView: TabColorIndicatorView(tabColor: tabColor))
++    /// Ghostty Dock: a plain view, not SwiftUI. Every tab carries one, and
++    /// AppKit moves the whole tab bar into the window you switch to: with
++    /// twenty tabs, twenty hosting views each rebuilt their focus loop on
++    /// every switch, a good part of a slow click.
++    private lazy var tabColorIndicator: TabColorDot = {
++        let view = TabColorDot()
+         view.translatesAutoresizingMaskIntoConstraints = false
+         return view
+     }()
+@@ -63,7 +67,7 @@ class TerminalWindow: NSWindow {
+     var tabColor: TerminalTabColor = .none {
+         didSet {
+             guard tabColor != oldValue else { return }
+-            tabColorIndicator.rootView = TabColorIndicatorView(tabColor: tabColor)
++            tabColorIndicator.color = tabColor.displayColor
+             invalidateRestorableState()
+         }
+     }
+@@ -158,7 +162,7 @@ class TerminalWindow: NSWindow {
+         // Setup the accessory view for tabs that shows our keyboard shortcuts,
+         // zoomed state, etc. Note I tried to use SwiftUI here but ran into issues
+         // where buttons were not clickable.
+-        tabColorIndicator.rootView = TabColorIndicatorView(tabColor: tabColor)
++        tabColorIndicator.color = tabColor.displayColor
+ 
+         let stackView = NSStackView()
+         stackView.orientation = .horizontal
+@@ -180,6 +184,11 @@ class TerminalWindow: NSWindow {
      override var canBecomeMain: Bool { return true }
  
      override func sendEvent(_ event: NSEvent) {
@@ -24215,7 +24163,7 @@ index e19d671..ea8d897 100644
          if tabTitleEditor.handleMouseDown(event) {
              return
          }
-@@ -196,12 +201,14 @@ class TerminalWindow: NSWindow {
+@@ -196,12 +205,14 @@ class TerminalWindow: NSWindow {
      override func becomeKey() {
          super.becomeKey()
          resetZoomTabButton.contentTintColor = .controlAccentColor
@@ -24230,7 +24178,7 @@ index e19d671..ea8d897 100644
      }
  
      override func becomeMain() {
-@@ -255,6 +262,8 @@ class TerminalWindow: NSWindow {
+@@ -255,6 +266,8 @@ class TerminalWindow: NSWindow {
          // it. This has been verified to work on macOS 12 to 26
          if isTabBar(childViewController) {
              childViewController.identifier = Self.tabBarIdentifier
@@ -24239,13 +24187,43 @@ index e19d671..ea8d897 100644
              tabBarDidAppear()
          }
      }
-@@ -398,6 +407,7 @@ class TerminalWindow: NSWindow {
+@@ -398,6 +411,7 @@ class TerminalWindow: NSWindow {
              /// Check ``titlebarFont`` down below
              /// to see why we need to check `hasMoreThanOneTabs` here
              titlebarTextField?.usesSingleLineMode = !hasMoreThanOneTabs
 +            DockCenteredTitle.update(self)
          }
      }
+ 
+@@ -677,21 +691,14 @@ extension TerminalWindow {
+ 
+ /// A small circle indicator displayed in the tab accessory view that shows
+ /// the user-assigned tab color. When no color is set, the view is hidden.
+-private struct TabColorIndicatorView: View {
+-    /// The tab color to display.
+-    let tabColor: TerminalTabColor
+-
+-    var body: some View {
+-        if let color = tabColor.displayColor {
+-            Circle()
+-                .fill(Color(color))
+-                .frame(width: 6, height: 6)
+-        } else {
+-            Circle()
+-                .fill(Color.clear)
+-                .frame(width: 6, height: 6)
+-                .hidden()
+-        }
++/// The tab's colour as a 6pt dot; nothing drawn (the space kept) without one.
++final class TabColorDot: NSView {
++    var color: NSColor? { didSet { if color != oldValue { needsDisplay = true } } }
++    override var intrinsicContentSize: NSSize { NSSize(width: 6, height: 6) }
++    override func draw(_ dirtyRect: NSRect) {
++        guard let color else { return }
++        color.setFill()
++        NSBezierPath(ovalIn: bounds.insetBy(dx: max(0, (bounds.width - 6) / 2), dy: max(0, (bounds.height - 6) / 2))).fill()
+     }
+ }
  
 diff --git a/macos/Sources/Ghostty/Ghostty.App.swift b/macos/Sources/Ghostty/Ghostty.App.swift
 index 2f0644b..f114256 100644
