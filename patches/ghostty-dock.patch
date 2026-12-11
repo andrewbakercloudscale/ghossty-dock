@@ -2303,7 +2303,7 @@ index 0000000..8586465
 +}
 diff --git a/macos/Sources/Features/Dock/DockAgentsView.swift b/macos/Sources/Features/Dock/DockAgentsView.swift
 new file mode 100644
-index 0000000..02bda7e
+index 0000000..9aad47c
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockAgentsView.swift
 @@ -0,0 +1,788 @@
@@ -2960,7 +2960,7 @@ index 0000000..02bda7e
 +        .background(hover ? DockPalette.surface.opacity(0.5) : Color.clear)
 +        .contentShape(Rectangle())
 +        .onHover { hover = $0 }
-+        .onTapGesture { DockSessions.shared.select(row) }
++        .onTapGesture { DockSessions.shared.click(row) }
 +        .help(tooltip)
 +        .contextMenu {
 +            Button("Go to \(row.name)") { DockSessions.shared.select(row) }
@@ -13033,10 +13033,10 @@ index 0000000..2667587
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..08a43ac
+index 0000000..9b13202
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2546 @@
+@@ -0,0 +1,2579 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -14602,6 +14602,9 @@ index 0000000..08a43ac
 +            }
 +        }
 +        closeWhenEmpty = closeWhenEmpty.filter { id, _ in built.contains { $0.id == id } }
++        if let p = pendingSelect, built.contains(where: { $0.id == p }) {
++            for i in built.indices { built[i].selected = built[i].id == p }
++        }
 +        var grouped = DockOrdering.grouped(built, by: DockSettings.grouping, pinned: \.pinned,
 +                                           folder: { $0.project.flatMap(DockOrdering.folder(ofProject:)) },
 +                                           tag: \.tag)
@@ -14630,7 +14633,37 @@ index 0000000..08a43ac
 +        if let row = rows.first(where: { $0.sessionId == sid }) { select(row) }
 +    }
 +
++    /// The row you just clicked, shown selected before its tab has come
++    /// up: until then a refresh keeps it selected rather than the old one.
++    private var pendingSelect: ObjectIdentifier?
++
++    /// A click, key or search pick: the row lights up at once, and its tab
++    /// is brought up just after, once the sidebar has drawn that, however
++    /// long the tab then takes.
++    func click(_ row: Row) {
++        let target = row.id
++        pendingSelect = target
++        func mark(_ r: inout Row) { r.selected = r.id == target }
++        if rows.contains(where: { $0.selected != ($0.id == target) }) {
++            var flat = rows
++            for i in flat.indices { mark(&flat[i]) }
++            rows = flat
++            var g = groups
++            for i in g.indices { for j in g[i].items.indices { mark(&g[i].items[j]) } }
++            groups = g
++        }
++        // A timer, not main.async: it fires on the next turn of the run
++        // loop, after the sidebar's redraw has been committed to the screen.
++        DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { [weak self] in
++            guard let self, self.pendingSelect == target else { return }
++            let current = self.rows.first { $0.id == target } ?? row
++            self.pendingSelect = nil
++            self.select(current)
++        }
++    }
++
 +    func select(_ row: Row) {
++        pendingSelect = nil
 +        guard let controller = row.controller, let window = controller.window else { return }
 +        if let sid = row.sessionId { DockNotices.shared.readAll(sessionId: sid) }
 +        window.makeKeyAndOrderFront(nil)
@@ -16376,7 +16409,7 @@ index 0000000..9e310ca
 +}
 diff --git a/macos/Sources/Features/Dock/DockShortcuts.swift b/macos/Sources/Features/Dock/DockShortcuts.swift
 new file mode 100644
-index 0000000..0a3ead7
+index 0000000..01bcfc7
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockShortcuts.swift
 @@ -0,0 +1,290 @@
@@ -16492,14 +16525,14 @@ index 0000000..0a3ead7
 +    private static func go(to index: Int) {
 +        let rows = model.visibleRows
 +        guard rows.indices.contains(index) else { NSSound.beep(); return }
-+        model.select(rows[index])
++        model.click(rows[index])
 +    }
 +
 +    private static func step(_ by: Int) {
 +        let rows = model.visibleRows
 +        guard !rows.isEmpty else { return }
 +        let at = rows.firstIndex(where: \.selected) ?? (by > 0 ? -1 : 0)
-+        model.select(rows[(at + by + rows.count) % rows.count])
++        model.click(rows[(at + by + rows.count) % rows.count])
 +    }
 +
 +    /// Runs the shortcut for this key-down, if there is one. True when it
@@ -16672,7 +16705,7 @@ index 0000000..0a3ead7
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..752aa55
+index 0000000..2b604e5
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
 @@ -0,0 +1,1966 @@
@@ -16897,7 +16930,7 @@ index 0000000..752aa55
 +                    DockChildLine(start: parentIndent(row), width: indent(row), moreBelow: moreBelow)
 +                }
 +            }
-+            .onTapGesture { model.select(row) }
++            .onTapGesture { model.click(row) }
 +            // Raised: a little larger, drawn above its neighbours. Its
 +            // height stays the same: 3pt more above and below pushed every
 +            // row under it down and back as you clicked from row to row.
@@ -17062,7 +17095,7 @@ index 0000000..752aa55
 +                .onSubmit {
 +                    if let row = model.visibleRows.first {
 +                        model.query = ""
-+                        model.select(row)
++                        model.click(row)
 +                    }
 +                }
 +                .onExitCommand {
@@ -17561,7 +17594,7 @@ index 0000000..752aa55
 +                        .truncationMode(.middle)
 +                        .underline(hoverGit && (workspace?.dirty ?? 0) > 0)
 +                        .onHover { hoverGit = $0 }
-+                        .onTapGesture { if (workspace?.dirty ?? 0) > 0 { viewDiff() } else { DockSessions.shared.select(row) } }
++                        .onTapGesture { if (workspace?.dirty ?? 0) > 0 { viewDiff() } else { DockSessions.shared.click(row) } }
 +                        .dockTip((workspace?.dirty ?? 0) > 0 ? "View the uncommitted changes" : "No uncommitted changes")
 +                }
 +                // What it is waiting on, so you know before you switch.
