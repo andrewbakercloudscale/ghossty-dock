@@ -201,8 +201,9 @@ reports each session's status.
 - **Compact** (⤡, above Restart; or right-click → Compact (Pauseless)) types
   `/compact-async` into the session, so [Claude Burst](https://github.com/andrewbakercloudscale/claude-burst)'s
   Pauseless Compaction summarises it in the background and swaps the summary
-  in with your next prompt. Only while the session is at its prompt (finished
-  or idle), so it never answers a question or queues behind a running turn.
+  in with your next prompt. Never greyed out: clicked while the session is
+  running or asking, it waits (a spinner) and is typed in as soon as the session
+  is back at its prompt, so it never answers a question or queues behind a turn.
   Needs Claude Burst: without it the button offers to set it up (see below).
 - **Restart** (↻, beside Undock; or right-click → Restart Session) stops claude
   and resumes the same session in a fresh tab at once. Same as
@@ -368,7 +369,7 @@ reports each session's status.
     or **Expensive** (40% of the window), red **Auto compaction soon** (90%) or
     **Wasteful** (70% of the window); "79% of the way to auto compaction" under it.
     A **Compact** button beside the size does what the row's Compact does
-    (Pauseless, via Claude Burst; only while claude is at its prompt). Under
+    (Pauseless, via Claude Burst; queued until claude is at its prompt). Under
     it, the context by part against the window, with where it gets
     expensive, wasteful and compacts. Then **Turns**, newest first (20, then
     More, All and Fewer), coloured as in the old panel (context: green,

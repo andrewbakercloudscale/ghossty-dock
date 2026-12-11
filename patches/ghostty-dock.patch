@@ -12998,10 +12998,10 @@ index 0000000..2667587
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..c747547
+index 0000000..08a43ac
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2520 @@
+@@ -0,0 +1,2546 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -13746,19 +13746,44 @@ index 0000000..c747547
 +
 +    /// Types /compact-async into the session, so Claude Burst summarises it
 +    /// in the background (Pauseless Compaction) and swaps the summary in
-+    /// with the next prompt.
++    /// with the next prompt. Never refused: a session that is busy or
++    /// asking gets it as soon as it is back at its prompt (typing into it
++    /// now would queue behind the turn or answer its question).
 +    @MainActor func compact(_ row: Row) {
 +        guard Self.burstInstalled else { offerBurst(); return }
-+        guard canCompact(row), let sid = row.sessionId, let controller = row.controller,
++        guard let sid = row.sessionId else { NSSound.beep(); return }
++        if compacting.contains(sid) || pendingCompact.contains(sid) { return }
++        if canCompact(row), sendCompact(row) { return }
++        pendingCompact.insert(sid)
++        DockLog.sessions.notice("compact \(sid, privacy: .public): queued until it is at its prompt")
++    }
++
++    /// Sessions whose Compact waits for them to be back at their prompt.
++    @Published private(set) var pendingCompact: Set<String> = []
++
++    @MainActor private func sendCompact(_ row: Row) -> Bool {
++        guard let sid = row.sessionId, let controller = row.controller,
 +              let surface = (controller.focusedSurface ?? controller.surfaceTree.first)?.surfaceModel
-+        else { NSSound.beep(); return }
++        else { return false }
 +        surface.sendText("/compact-async")
 +        surface.sendKeyEvent(Ghostty.Input.KeyEvent(key: .enter, action: .press, mods: []))
 +        surface.sendKeyEvent(Ghostty.Input.KeyEvent(key: .enter, action: .release, mods: []))
++        pendingCompact.remove(sid)
 +        compacting.insert(sid)
 +        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
 +            self?.compacting.remove(sid)
 +            self?.refreshCosts()
++        }
++        return true
++    }
++
++    /// Sends the queued Compacts whose sessions are back at their prompt;
++    /// drops those whose session has gone.
++    @MainActor private func sendPendingCompacts(_ rows: [Row]) {
++        guard !pendingCompact.isEmpty else { return }
++        for sid in pendingCompact {
++            guard let row = rows.first(where: { $0.sessionId == sid }) else { pendingCompact.remove(sid); continue }
++            if canCompact(row) { _ = sendCompact(row) }
 +        }
 +    }
 +
@@ -14555,6 +14580,7 @@ index 0000000..c747547
 +        notify(flat, appActive: appActive)
 +        noticeFailed(flat)
 +        if flat != rows { rows = flat }
++        MainActor.assumeIsolated { sendPendingCompacts(flat) }
 +        noticeFresh(flat)
 +        DockTint.shared.apply(flat)
 +        checkLoading(flat)
@@ -16611,10 +16637,10 @@ index 0000000..0a3ead7
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..5dee019
+index 0000000..752aa55
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,1961 @@
+@@ -0,0 +1,1966 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -16816,6 +16842,7 @@ index 0000000..5dee019
 +                    remote: row.sessionId.flatMap { remote.states[$0] },
 +                    workspace: showWorkspace ? model.workspaces[row.key] : nil,
 +                    compacting: row.sessionId.map(model.compacting.contains) ?? false,
++                    compactQueued: row.sessionId.map(model.pendingCompact.contains) ?? false,
 +                    canCompact: model.canCompact(row),
 +                    onCompact: { model.compact(row) },
 +                    onClose: { model.closeTab(row) },
@@ -17415,6 +17442,7 @@ index 0000000..5dee019
 +    var remote: DockRemoteReconnect.State? = nil
 +    var workspace: DockWorkspace?
 +    var compacting: Bool
++    var compactQueued: Bool
 +    var canCompact: Bool
 +    var onCompact: () -> Void
 +    var onClose: () -> Void
@@ -17538,13 +17566,14 @@ index 0000000..5dee019
 +            HStack(alignment: .bottom, spacing: 2) {
 +                if row.sessionId != nil {
 +                    VStack(spacing: 0) {
-+                        DockIconButton(symbol: "arrow.down.right.and.arrow.up.left", busy: compacting,
++                        DockIconButton(symbol: "arrow.down.right.and.arrow.up.left", busy: compacting || compactQueued,
 +                                       help: compacting ? "Compacting…"
++                                           : compactQueued ? "Compacts when it is back at its prompt"
 +                                           : !DockSessions.burstInstalled ? "Compact without the pause: set up Claude Burst"
 +                                           : canCompact ? "Compact: Claude Burst's Pauseless Compaction (/compact-async)"
-+                                           : "Compact: once it is at its prompt",
++                                           : "Compact: sent when it is back at its prompt",
++                                       disableWhenBusy: false,
 +                                       action: onCompact)
-+                            .opacity(canCompact || compacting || !DockSessions.burstInstalled ? 1 : 0.35)
 +                        DockIconButton(symbol: "arrow.clockwise", busy: restarting,
 +                                       help: restarting ? "Restarting…" : "Restart: resume it in a fresh tab",
 +                                       action: onRestart)
@@ -17698,7 +17727,7 @@ index 0000000..5dee019
 +            Divider()
 +            if row.sessionId != nil {
 +                if DockSessions.burstInstalled {
-+                    Button(action: onCompact) { Self.item("Compact (Pauseless)", "arrow.down.right.and.arrow.up.left", .systemOrange) }.disabled(!canCompact || compacting)
++                    Button(action: onCompact) { Self.item("Compact (Pauseless)", "arrow.down.right.and.arrow.up.left", .systemOrange) }
 +                } else {
 +                    Button(action: onCompact) { Self.item("Compact (Pauseless)… needs Claude Burst", "arrow.down.right.and.arrow.up.left", .systemOrange) }
 +                }
@@ -18096,6 +18125,8 @@ index 0000000..5dee019
 +    var symbol: String
 +    var busy: Bool
 +    var help: String
++    /// Compact is never disabled: a click while busy does nothing harmful.
++    var disableWhenBusy = true
 +    var action: () -> Void
 +    @State private var hover = false
 +
@@ -18113,7 +18144,7 @@ index 0000000..5dee019
 +            .background(RoundedRectangle(cornerRadius: 4).fill(hover ? DockPalette.surface.opacity(1.6) : Color.clear))
 +        }
 +        .buttonStyle(.plain)
-+        .disabled(busy)
++        .disabled(busy && disableWhenBusy)
 +        .onHover { hover = $0 }
 +        .dockTip(help)
 +    }
@@ -21279,10 +21310,10 @@ index 0000000..db91afc
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..1769afb
+index 0000000..52d1378
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1661 @@
+@@ -0,0 +1,1662 @@
 +import Charts
 +import SwiftUI
 +
@@ -21810,17 +21841,18 @@ index 0000000..1769afb
 +    @ViewBuilder private var compactButton: some View {
 +        if let row, let sid = row.sessionId {
 +            let busy = sessions.compacting.contains(sid)
-+            let can = sessions.canCompact(row)
++            let queued = sessions.pendingCompact.contains(sid)
 +            Button { sessions.compact(row) } label: {
-+                Label(busy ? "Compacting…" : "Compact", systemImage: "arrow.down.right.and.arrow.up.left")
++                Label(busy ? "Compacting…" : queued ? "Compact queued" : "Compact",
++                      systemImage: "arrow.down.right.and.arrow.up.left")
 +                    .font(.system(size: 11, weight: .semibold))
 +            }
 +            .buttonStyle(.bordered).controlSize(.small)
-+            .disabled(busy || (DockSessions.burstInstalled && !can))
 +            .help(busy ? "Compacting…"
++                  : queued ? "Compacts when it is back at its prompt"
 +                  : !DockSessions.burstInstalled ? "Compact without the pause: set up Claude Burst"
-+                  : can ? "Compact: Claude Burst's Pauseless Compaction (/compact-async)"
-+                  : "Compact: once it is at its prompt")
++                  : sessions.canCompact(row) ? "Compact: Claude Burst's Pauseless Compaction (/compact-async)"
++                  : "Compact: sent when it is back at its prompt")
 +        }
 +    }
 +
