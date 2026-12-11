@@ -12842,10 +12842,10 @@ index 0000000..2667587
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..38a7da3
+index 0000000..c747547
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2510 @@
+@@ -0,0 +1,2520 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -14292,8 +14292,14 @@ index 0000000..38a7da3
 +            // Claude's own count of what it is waiting on, when it shows one:
 +            // background agents are not shell children, so the process count
 +            // misses them.
++            // Its count goes stale: a turn that ended in an API error left
++            // "3 background agents still running" up for good, with every
++            // agent long finished. Agents count only while their transcripts
++            // say one is at work (not finished, written in the last 15 min).
 +            let background = (status == .idle || status == .unread)
-+                ? focused.flatMap { Self.backgroundWait($0.cachedVisibleContents.get()) } : nil
++                ? focused.flatMap { Self.backgroundWait($0.cachedVisibleContents.get()) }
++                    .flatMap { w in w.kind == "agent" && !(best?.sid).map(withAgents.contains).isTrue ? nil : w }
++                : nil
 +            if let left = markedUnread[key] {
 +                if status == .running || status == .waiting || status == .unread {
 +                    // It has something new of its own now.
@@ -15355,6 +15361,10 @@ index 0000000..38a7da3
 +        }
 +        return s.trimmingCharacters(in: .whitespaces)
 +    }
++}
++
++private extension Optional where Wrapped == Bool {
++    var isTrue: Bool { self == true }
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
