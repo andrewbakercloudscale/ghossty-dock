@@ -16705,10 +16705,10 @@ index 0000000..01bcfc7
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..2b604e5
+index 0000000..310026b
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,1966 @@
+@@ -0,0 +1,1973 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -16998,10 +16998,17 @@ index 0000000..2b604e5
 +                    .help("Ghostty Dock restarts into the new build once every session has been quiet "
 +                          + "for 10 seconds and you have not typed for 10 (typing starts the count again)")
 +                if updates.restarting, line != "Restarting now…" {
-+                    Button("Cancel Restart") { updates.cancelRestart() }
-+                        .buttonStyle(.bordered)
-+                        .controlSize(.small)
-+                        .help("Stop the restart; the sessions carry on as they are")
++                    Button { updates.cancelRestart() } label: {
++                        Label("Cancel Restart", systemImage: "xmark")
++                            .font(.system(size: 11.5, weight: .bold))
++                            .foregroundStyle(DockPalette.base)
++                            .padding(.horizontal, 12)
++                            .padding(.vertical, 5)
++                            .background(Capsule().fill(DockPalette.peach))
++                            .contentShape(Capsule())
++                    }
++                    .buttonStyle(.plain)
++                    .help("Stop the restart; the sessions carry on as they are")
 +                }
 +            }
 +            // A new install whose Claude Code isn't logged in (or isn't
@@ -19599,10 +19606,10 @@ index 0000000..2d25cf4
 +}
 diff --git a/macos/Sources/Features/Dock/DockUpdates.swift b/macos/Sources/Features/Dock/DockUpdates.swift
 new file mode 100644
-index 0000000..10e9f43
+index 0000000..d293506
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUpdates.swift
-@@ -0,0 +1,457 @@
+@@ -0,0 +1,463 @@
 +import AppKit
 +import Combine
 +
@@ -20012,7 +20019,13 @@ index 0000000..10e9f43
 +                try? h.seek(toOffset: logOffset)
 +                let data = (try? h.read(upToCount: Int(end - logOffset))) ?? Data()
 +                logOffset = end
-+                let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").map { String($0.dropFirst(9)) }
++                // Only update.sh's own lines, "HH:MM:SS what": the build and
++                // restart-dock.sh write theirs here too, and cutting 9
++                // characters off one of those made "restarting in the
++                // background…" read "g in the background…", a failure.
++                let lines = String(decoding: data, as: UTF8.self).split(separator: "\n")
++                    .filter { $0.range(of: #"^\d\d:\d\d:\d\d "#, options: .regularExpression) != nil }
++                    .map { String($0.dropFirst(9)) }
 +                if let last = lines.last { progress = last }
 +            }
 +        }
