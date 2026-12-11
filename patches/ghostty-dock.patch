@@ -4341,6 +4341,56 @@ index 0000000..38589ea
 +        return label
 +    }
 +}
+diff --git a/macos/Sources/Features/Dock/DockClaudeTheme.swift b/macos/Sources/Features/Dock/DockClaudeTheme.swift
+new file mode 100644
+index 0000000..dd84217
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockClaudeTheme.swift
+@@ -0,0 +1,44 @@
++import Foundation
++
++/// Claude Code's own theme setting, kept in step with Ghostty Dock's.
++/// Foundation only, so it is tested.
++enum DockClaudeTheme {
++    /// settings.json with its theme set to light or dark, edited in place so
++    /// the rest of the file keeps its order and layout; nil when it already
++    /// matches. Swaps Ghostty Dock's own pair (custom:ghostty-dock-dark /
++    /// -light) as well as Claude's, keeping any variant (daltonized, ansi).
++    /// No theme key means Claude Code's default, dark.
++    static func settings(_ text: String, dark: Bool) -> String? {
++        let want = dark ? "dark" : "light"
++        let pattern = #""theme"\s*:\s*"(?:custom:ghostty-dock-)?(dark|light)([^"]*)""#
++        guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
++        let ns = text as NSString
++        if let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) {
++            let kind = m.range(at: 1)
++            if ns.substring(with: kind) == want { return nil }
++            return ns.replacingCharacters(in: kind, with: want)
++        }
++        guard !dark, let brace = text.firstIndex(of: "{") else { return nil }
++        let rest = text[text.index(after: brace)...]
++        let empty = rest.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("}")
++        return String(text[...brace]) + "\n  \"theme\": \"light\"" + (empty ? "" : ",") + rest
++    }
++
++    /// The highlight Claude Code draws behind text selected with the mouse in
++    /// its fullscreen view. Its default is a pale blue whatever the theme, so
++    /// its light grey text all but vanished on a dark theme: a deep blue on
++    /// dark, a pale one on light, each readable with that theme's text.
++    static func selection(dark: Bool) -> String { dark ? "#264f78" : "#b4d5ff" }
++
++    /// One of Ghostty Dock's Claude Code theme files (ghostty-dock-dark.json)
++    /// with its selection colour added; nil when it has one already or is
++    /// not JSON. A colour the user set is kept.
++    static func withSelection(_ data: Data, dark: Bool) -> Data? {
++        guard var json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
++        var overrides = json["overrides"] as? [String: Any] ?? [:]
++        guard overrides["selectionBg"] == nil else { return nil }
++        overrides["selectionBg"] = selection(dark: dark)
++        json["overrides"] = overrides
++        return try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
++    }
++}
 diff --git a/macos/Sources/Features/Dock/DockCleanRestart.swift b/macos/Sources/Features/Dock/DockCleanRestart.swift
 new file mode 100644
 index 0000000..68f7fcb
@@ -4462,6 +4512,112 @@ index 0000000..68f7fcb
 +    /// The restart was cancelled: the handovers stay, the restart does not.
 +    nonisolated static func forget() {
 +        try? FileManager.default.removeItem(at: manifest)
++    }
++}
+diff --git a/macos/Sources/Features/Dock/DockContrast.swift b/macos/Sources/Features/Dock/DockContrast.swift
+new file mode 100644
+index 0000000..f64b60b
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockContrast.swift
+@@ -0,0 +1,100 @@
++import Foundation
++
++/// Lifts the colours of a Ghostty theme that are hard to read against its
++/// background, as config lines loaded after the theme (which they beat):
++/// text, each palette colour, and selected text on its highlight. Measured
++/// as WCAG contrast. Foundation only, so it is tested.
++enum DockContrast {
++    struct RGB: Equatable {
++        var r, g, b: Double
++        init(_ r: Double, _ g: Double, _ b: Double) { self.r = r; self.g = g; self.b = b }
++        init?(hex: String) {
++            let h = hex.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: "")
++            guard h.count == 6, let v = Int(h, radix: 16) else { return nil }
++            self.init(Double((v >> 16) & 0xff) / 255, Double((v >> 8) & 0xff) / 255, Double(v & 0xff) / 255)
++        }
++        var hex: String {
++            String(format: "#%02x%02x%02x", Int((r * 255).rounded()), Int((g * 255).rounded()), Int((b * 255).rounded()))
++        }
++        var luminance: Double {
++            func lin(_ c: Double) -> Double { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
++            return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
++        }
++        func mix(_ o: RGB, _ t: Double) -> RGB { RGB(r + (o.r - r) * t, g + (o.g - g) * t, b + (o.b - b) * t) }
++    }
++
++    static func ratio(_ a: RGB, _ b: RGB) -> Double {
++        let (x, y) = (a.luminance, b.luminance)
++        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
++    }
++
++    /// Text at least this against the background; palette colours (used for
++    /// words, not just decoration) at least `colour`; selected text `selection`.
++    static let text = 7.0, colour = 3.0, selection = 4.5
++
++    /// `c` moved toward white or black, whichever reads better on `against`,
++    /// just far enough to reach `target` (a hair over, so rounding to hex
++    /// keeps it there): the hue stays, it only lightens or darkens. Black or
++    /// white when even that falls short (a mid-tone background); unchanged
++    /// when it already reads.
++    static func lift(_ c: RGB, against: RGB, to target: Double) -> RGB {
++        guard ratio(c, against) < target else { return c }
++        let (white, black) = (RGB(1, 1, 1), RGB(0, 0, 0))
++        let away = ratio(white, against) >= ratio(black, against) ? white : black
++        var t = 0.0
++        while t < 1 {
++            t = min(1, t + 0.01)
++            let m = c.mix(away, t)
++            if ratio(m, against) >= target + 0.03 { return m }
++        }
++        return away
++    }
++
++    /// The most `target` can be against `bg`: black or white, whichever reads.
++    static func reachable(_ target: Double, against bg: RGB) -> Double {
++        min(target, max(ratio(RGB(1, 1, 1), bg), ratio(RGB(0, 0, 0), bg)))
++    }
++
++    /// The config lines that fix `theme` (a Ghostty theme file's text).
++    static func fixes(_ theme: String) -> [String] {
++        var keys: [String: RGB] = [:], palette: [Int: RGB] = [:]
++        for raw in theme.split(separator: "\n") {
++            let parts = raw.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
++            guard parts.count == 2 else { continue }
++            if parts[0] == "palette" {
++                let kv = parts[1].split(separator: "=", maxSplits: 1).map(String.init)
++                if kv.count == 2, let i = Int(kv[0]), let c = RGB(hex: kv[1]) { palette[i] = c }
++            } else if let c = RGB(hex: parts[1]) {
++                keys[parts[0]] = c
++            }
++        }
++        guard let bg = keys["background"] else { return [] }
++        var lines: [String] = []
++        let fg0 = keys["foreground"] ?? (bg.luminance > 0.18 ? RGB(0, 0, 0) : RGB(1, 1, 1))
++        let fg = lift(fg0, against: bg, to: text)
++        if fg != fg0 { lines.append("foreground = \(fg.hex)") }
++        // Black on a dark theme and white on a light one are the background's
++        // own shade by design: drawn as backgrounds, not words.
++        let light = bg.luminance > 0.18
++        let skip: Set<Int> = light ? [7, 15] : [0]
++        for i in 1...15 where !skip.contains(i) {
++            guard let c = palette[i] else { continue }
++            let fixed = lift(c, against: bg, to: colour)
++            if fixed != c { lines.append("palette = \(i)=\(fixed.hex)") }
++        }
++        // Selected text: its own colour if the theme names one, else the one
++        // of text and background that reads better on the highlight.
++        if let hl = keys["selection-background"] {
++            let named = keys["selection-foreground"]
++            let pick = named ?? (ratio(fg, hl) >= ratio(bg, hl) ? fg : bg)
++            if ratio(pick, hl) < selection {
++                let other = ratio(fg, hl) >= ratio(bg, hl) ? fg : bg
++                let best = ratio(other, hl) > ratio(pick, hl) ? other : pick
++                lines.append("selection-foreground = \(lift(best, against: hl, to: selection).hex)")
++            } else if named == nil {
++                lines.append("selection-foreground = \(pick.hex)")
++            }
++        }
++        return lines
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockCost.swift b/macos/Sources/Features/Dock/DockCost.swift
@@ -18811,10 +18967,10 @@ index 0000000..aed53d8
 +}
 diff --git a/macos/Sources/Features/Dock/DockTheme.swift b/macos/Sources/Features/Dock/DockTheme.swift
 new file mode 100644
-index 0000000..7848dd8
+index 0000000..7da3d3a
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockTheme.swift
-@@ -0,0 +1,343 @@
+@@ -0,0 +1,348 @@
 +import AppKit
 +import SwiftUI
 +
@@ -18997,7 +19153,14 @@ index 0000000..7848dd8
 +        let name = selected
 +        try? FileManager.default.createDirectory(at: overrideFile.deletingLastPathComponent(),
 +                                                 withIntermediateDirectories: true)
-+        DockLog.write(Data((name.isEmpty ? "" : "theme = \(name)\n").utf8), to: overrideFile)
++        // The theme, then its colours that are hard to read, lifted until
++        // they read (DockContrast).
++        let fixes = name.isEmpty ? [] : themeText(name).map(DockContrast.fixes) ?? []
++        if !fixes.isEmpty {
++            DockLog.files.notice("theme \(name, privacy: .public): \(fixes.count) colours lifted for contrast")
++        }
++        DockLog.write(Data((name.isEmpty ? "" : (["theme = \(name)"] + fixes).joined(separator: "\n") + "\n").utf8),
++                      to: overrideFile)
 +        cache = nil
 +        configCache = nil
 +        (NSApp.delegate as? AppDelegate)?.reloadConfig(nil)
@@ -19012,6 +19175,15 @@ index 0000000..7848dd8
 +    static func syncClaudeCode() {
 +        cache = nil
 +        configCache = nil
++        // Ghostty Dock's Claude Code themes: give older ones a readable
++        // highlight for mouse selection (DockClaudeTheme.selection).
++        let themes = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/themes")
++        for dark in [true, false] {
++            let url = themes.appendingPathComponent("ghostty-dock-\(dark ? "dark" : "light").json")
++            if let data = try? Data(contentsOf: url), let updated = DockClaudeTheme.withSelection(data, dark: dark) {
++                try? updated.write(to: url, options: .atomic)
++            }
++        }
 +        // Through a symlink to the real file (dotfiles), which an atomic write would replace with a copy.
 +        let file = FileManager.default.homeDirectoryForCurrentUser
 +            .appendingPathComponent(".claude/settings.json").resolvingSymlinksInPath()
@@ -19031,23 +19203,8 @@ index 0000000..7848dd8
 +        }
 +    }
 +
-+    /// settings.json with its theme set to light or dark, edited in place so
-+    /// the rest of the file keeps its order and layout; nil when it already
-+    /// matches. No theme key means Claude Code's default, dark.
 +    static func claudeSettings(_ text: String, dark: Bool) -> String? {
-+        let want = dark ? "dark" : "light"
-+        let pattern = #""theme"\s*:\s*"(dark|light)([^"]*)""#
-+        guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
-+        let ns = text as NSString
-+        if let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) {
-+            let kind = m.range(at: 1)
-+            if ns.substring(with: kind) == want { return nil }
-+            return ns.replacingCharacters(in: kind, with: want)
-+        }
-+        guard !dark, let brace = text.firstIndex(of: "{") else { return nil }
-+        let rest = text[text.index(after: brace)...]
-+        let empty = rest.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("}")
-+        return String(text[...brace]) + "\n  \"theme\": \"light\"" + (empty ? "" : ",") + rest
++        DockClaudeTheme.settings(text, dark: dark)
 +    }
 +
 +    /// The theme the config names when not overridden; with "light:A,dark:B"
@@ -19129,12 +19286,16 @@ index 0000000..7848dd8
 +        func mix(_ o: RGB, _ t: Double) -> RGB { RGB(r + (o.r - r) * t, g + (o.g - g) * t, b + (o.b - b) * t) }
 +    }
 +
-+    /// A Ghostty theme file: the user's own first, then the ones bundled.
-+    private static func read(_ name: String) -> (bg: RGB?, fg: RGB?, palette: [Int: RGB])? {
++    /// A Ghostty theme file's text: the user's own first, then the ones bundled.
++    static func themeText(_ name: String) -> String? {
 +        let home = FileManager.default.homeDirectoryForCurrentUser
 +        let places = [home.appendingPathComponent(".config/ghostty/themes/\(name)"),
 +                      Bundle.main.resourceURL?.appendingPathComponent("ghostty/themes/\(name)")].compactMap { $0 }
-+        guard let text = places.lazy.compactMap({ try? String(contentsOf: $0, encoding: .utf8) }).first else { return nil }
++        return places.lazy.compactMap({ try? String(contentsOf: $0, encoding: .utf8) }).first
++    }
++
++    private static func read(_ name: String) -> (bg: RGB?, fg: RGB?, palette: [Int: RGB])? {
++        guard let text = themeText(name) else { return nil }
 +        var bg: RGB?, fg: RGB?, palette: [Int: RGB] = [:]
 +        for raw in text.split(separator: "\n") {
 +            let parts = raw.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
@@ -24223,7 +24384,7 @@ index 47503dc..c914940 100644
                          let keys = Array(environmentVariables.keys)
                          let values = Array(environmentVariables.values)
 diff --git a/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift b/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift
-index 3129acf..259b5a8 100644
+index 3129acf..e1c87a2 100644
 --- a/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift	
 +++ b/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift	
 @@ -42,6 +42,10 @@ extension Ghostty {
@@ -24245,7 +24406,7 @@ index 3129acf..259b5a8 100644
              let surface = surface_cfg.withCValue(view: self) { surface_cfg_c in
                  ghostty_surface_new(app, &surface_cfg_c)
              }
-@@ -876,8 +881,25 @@ extension Ghostty {
+@@ -876,8 +881,55 @@ extension Ghostty {
              setSurfaceSize(width: UInt32(scaledSize.width), height: UInt32(scaledSize.height))
          }
  
@@ -24265,13 +24426,43 @@ index 3129acf..259b5a8 100644
 +            return text
 +        }
 +
++        /// When Shift went down on its own, for a tap of Shift: cleared by
++        /// any key, other modifier or click before it comes up.
++        private var shiftDownAt: Date?
++
++        /// A tap of Shift alone (down and up within 0.4s, nothing else) with
++        /// text selected types that text at the prompt, as a paste, without
++        /// Enter: the selection in this terminal, or what an app that takes
++        /// the mouse (Claude Code's full-screen view) copied when it was
++        /// dragged over. Once per selection.
++        private func shiftTapped() {
++            guard let surface else { return }
++            var text: String?
++            if ghostty_surface_has_selection(surface) {
++                var t = ghostty_text_s()
++                if ghostty_surface_read_selection(surface, &t) {
++                    text = String(cString: t.text)
++                    ghostty_surface_free_text(surface, &t)
++                }
++            } else {
++                text = appSelection()
++            }
++            // Trailing line ends would run it.
++            guard let text = text?.replacingOccurrences(of: "[\\r\\n]+$", with: "", options: .regularExpression),
++                  !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
++            pressedAt = nil
++            let len = text.utf8CString.count
++            text.withCString { ghostty_surface_text(surface, $0, UInt(len - 1)) }
++        }
++
          override func mouseDown(with event: NSEvent) {
              guard let surface = self.surface else { return }
++            shiftDownAt = nil
 +            pressedAt = (NSPasteboard.general.changeCount, Date())
              let mods = Ghostty.ghosttyMods(event.modifierFlags)
              ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, mods)
          }
-@@ -919,6 +941,10 @@ extension Ghostty {
+@@ -919,6 +971,10 @@ extension Ghostty {
          override func rightMouseDown(with event: NSEvent) {
              guard let surface = self.surface else { return super.rightMouseDown(with: event) }
  
@@ -24282,7 +24473,35 @@ index 3129acf..259b5a8 100644
              let mods = Ghostty.ghosttyMods(event.modifierFlags)
              if ghostty_surface_mouse_button(
                  surface,
-@@ -1495,40 +1521,102 @@ extension Ghostty {
+@@ -1075,6 +1131,7 @@ extension Ghostty {
+         }
+ 
+         override func keyDown(with event: NSEvent) {
++            shiftDownAt = nil
+             guard let surface = self.surface else {
+                 self.interpretKeyEvents([event])
+                 return
+@@ -1366,6 +1423,19 @@ extension Ghostty {
+             // If we're in the middle of a preedit, don't do anything with mods.
+             if hasMarkedText() { return }
+ 
++            // A tap of Shift alone puts the selection at the prompt (shiftTapped).
++            let others = event.modifierFlags.intersection([.control, .option, .command, .capsLock, .function])
++            if event.keyCode == 0x38 || event.keyCode == 0x3C, others.isEmpty {
++                if event.modifierFlags.contains(.shift) {
++                    shiftDownAt = Date()
++                } else if let at = shiftDownAt {
++                    shiftDownAt = nil
++                    if Date().timeIntervalSince(at) < 0.4 { shiftTapped() }
++                }
++            } else {
++                shiftDownAt = nil
++            }
++
+             // The keyAction function will do this AGAIN below which sucks to repeat
+             // but this is super cheap and flagsChanged isn't that common.
+             let mods = Ghostty.ghosttyMods(event.modifierFlags)
+@@ -1495,40 +1565,102 @@ extension Ghostty {
              // in a row without storing it all.
              var item: NSMenuItem
  
@@ -24402,7 +24621,7 @@ index 3129acf..259b5a8 100644
          @IBAction func copy(_ sender: Any?) {
              guard let surface = self.surface else { return }
              let action = "copy_to_clipboard"
-@@ -2300,42 +2388,52 @@ extension Ghostty.SurfaceView {
+@@ -2300,42 +2432,52 @@ extension Ghostty.SurfaceView {
  /// We use this to cache our surface content. This probably should be extracted some day
  /// to a more generic helper.
  class CachedValue<T> {

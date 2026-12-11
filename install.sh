@@ -225,15 +225,17 @@ function check_claude_login() {
 # 256-colour slots (255 light, 237 dark) rather than a fixed grey: in a tab
 # you coloured, Ghostty Dock makes that slot a strong shade of the colour,
 # so what you typed stands out from Claude's output. Elsewhere the slots
-# are the greys Claude uses anyway. Switches to them from plain light/dark.
+# are the greys Claude uses anyway. Text selected with the mouse sits on a
+# highlight that reads with each side's text (Claude's own is pale blue on
+# both, which hid light text). Switches to them from plain light/dark.
 function install_prompt_theme() {
-    local dir="$HOME/.claude/themes" base slot
+    local dir="$HOME/.claude/themes" base slot sel
     mkdir -p "$dir" || return 0
     for base in light dark; do
-        [ "$base" = light ] && slot=255 || slot=237
-        jq -n --arg base "$base" --arg c "ansi256($slot)" '{
+        [ "$base" = light ] && slot=255 sel="#b4d5ff" || slot=237 sel="#264f78"
+        jq -n --arg base "$base" --arg c "ansi256($slot)" --arg s "$sel" '{
             name: ("Ghostty Dock " + $base), base: $base,
-            overrides: {userMessageBackground: $c}
+            overrides: {userMessageBackground: $c, selectionBg: $s}
         }' >"$dir/ghostty-dock-$base.json" || return 0
     done
     local theme

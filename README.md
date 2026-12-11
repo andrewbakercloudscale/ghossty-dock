@@ -578,9 +578,16 @@ to run commands.
 | ⌘⇧E | Show or hide this tab's file viewer |
 | ⌘⇧I | Show or hide the Usage pane |
 | ⌘-click a file name | Open it in the file viewer (web links open as before) |
+| ⇧ (tap alone, with text selected) | Type the selection at the prompt, without Enter |
 
 While the sidebar is hidden, ⌘1–9 and the next/previous keys are Ghostty's
 own again (tab order). Everything else in Ghostty (⌘T, ⌘W, splits) is unchanged.
+
+**Tap Shift** (press and let go within 0.4s, no other key) with text selected
+in a terminal to type it at the prompt, as a paste, without pressing Enter:
+select a command, a path or an error, tap Shift, edit, then Enter. It works with
+Claude Code's full-screen view too (what it copied when you dragged over it),
+once per selection; trailing line ends are dropped so nothing runs.
 
 **Change any of them** in Settings → Shortcuts: click a shortcut and press the
 new keys (Esc cancels, Delete removes it, ↺ puts it back). A key already used
@@ -702,6 +709,16 @@ the sidebar change together, in every window. The default follows the `theme`
 in your Ghostty config. Your Ghostty config is never edited: the choice is
 written to `~/.local/state/ghostty-dock/theme.conf`, which only Ghostty Dock
 loads.
+
+Every theme is made readable: colours a theme draws too close to its
+background are lightened (dark themes) or darkened (light ones) in the same
+hue until they read (text 7:1, the 15 terminal colours 3:1, selected text
+4.5:1 on its highlight, as WCAG measures contrast), so dim blue on Shades Of
+Purple, Matrix's green text or Everforest Light's pale colours can be read.
+Themes that already read are untouched. Claude Code's own theme follows: its
+light or dark (Ghostty Dock's pair included) switches with the theme, and text
+you select with the mouse in its full-screen view sits on a deep blue on dark
+and a pale blue on light, not the pale blue on both that hid light text.
 
 **Appearance** (Settings → Theme): **As the theme is** (the default: a light
 theme makes the app light, a dark one dark), **Light**, **Dark**, **Follow
