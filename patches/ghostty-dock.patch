@@ -24483,7 +24483,7 @@ index 47503dc..c914940 100644
                          let keys = Array(environmentVariables.keys)
                          let values = Array(environmentVariables.values)
 diff --git a/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift b/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift
-index 3129acf..e1c87a2 100644
+index 3129acf..a6304d7 100644
 --- a/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift	
 +++ b/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift	
 @@ -42,6 +42,10 @@ extension Ghostty {
@@ -24580,13 +24580,18 @@ index 3129acf..e1c87a2 100644
              guard let surface = self.surface else {
                  self.interpretKeyEvents([event])
                  return
-@@ -1366,6 +1423,19 @@ extension Ghostty {
+@@ -1366,6 +1423,24 @@ extension Ghostty {
              // If we're in the middle of a preedit, don't do anything with mods.
              if hasMarkedText() { return }
  
 +            // A tap of Shift alone puts the selection at the prompt (shiftTapped).
++            // Only in the terminal you are typing in: every window's
++            // controller also hands modifier changes to its other surfaces
++            // (BaseTerminalController.localEventFlagsChanged), and a
++            // selection left in a background tab must not be typed there.
 +            let others = event.modifierFlags.intersection([.control, .option, .command, .capsLock, .function])
-+            if event.keyCode == 0x38 || event.keyCode == 0x3C, others.isEmpty {
++            let typingHere = window?.isKeyWindow == true && window?.firstResponder === self
++            if typingHere, event.keyCode == 0x38 || event.keyCode == 0x3C, others.isEmpty {
 +                if event.modifierFlags.contains(.shift) {
 +                    shiftDownAt = Date()
 +                } else if let at = shiftDownAt {
@@ -24600,7 +24605,7 @@ index 3129acf..e1c87a2 100644
              // The keyAction function will do this AGAIN below which sucks to repeat
              // but this is super cheap and flagsChanged isn't that common.
              let mods = Ghostty.ghosttyMods(event.modifierFlags)
-@@ -1495,40 +1565,102 @@ extension Ghostty {
+@@ -1495,40 +1570,102 @@ extension Ghostty {
              // in a row without storing it all.
              var item: NSMenuItem
  
@@ -24720,7 +24725,7 @@ index 3129acf..e1c87a2 100644
          @IBAction func copy(_ sender: Any?) {
              guard let surface = self.surface else { return }
              let action = "copy_to_clipboard"
-@@ -2300,42 +2432,52 @@ extension Ghostty.SurfaceView {
+@@ -2300,42 +2437,52 @@ extension Ghostty.SurfaceView {
  /// We use this to cache our surface content. This probably should be extracted some day
  /// to a more generic helper.
  class CachedValue<T> {
