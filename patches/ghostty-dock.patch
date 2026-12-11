@@ -16445,10 +16445,10 @@ index 0000000..0a3ead7
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 0000000..7409ca6
+index 0000000..6a670f2
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,2017 @@
+@@ -0,0 +1,2046 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -16666,10 +16666,10 @@ index 0000000..7409ca6
 +                }
 +            }
 +            .onTapGesture { model.select(row) }
-+            // Raised: a little larger and lifted, drawn above its neighbours.
-+            .scaleEffect(row.selected ? 1.025 : 1)
-+            .offset(y: row.selected ? -1 : 0)
-+            .padding(.vertical, row.selected ? 3 : 0)
++            // Raised: a little larger, drawn above its neighbours. Its
++            // height stays the same: 3pt more above and below pushed every
++            // row under it down and back as you clicked from row to row.
++            .scaleEffect(row.selected ? 1.02 : 1)
 +            .zIndex(row.selected ? 1 : 0)
 +            .onDrag { NSItemProvider(object: row.key as NSString) }
 +            .onDrop(of: [.text], delegate: DockRowDrop(target: row.key, hovered: $dropTarget))
@@ -18375,7 +18375,16 @@ index 0000000..7409ca6
 +/// shared: the sidebar you scroll records it, and each one takes it up
 +/// when its window comes to the front.
 +struct DockScrollKeeper: NSViewRepresentable {
-+    @MainActor static var offset: CGFloat = 0
++    /// Every sidebar follows it as it changes, hidden tabs too, so the tab
++    /// you click is already in place when it comes to the front: put there
++    /// only then, it showed at the top or short for a frame and bounced.
++    @MainActor static var offset: CGFloat = 0 {
++        didSet {
++            guard offset != oldValue else { return }
++            NotificationCenter.default.post(name: moved, object: nil)
++        }
++    }
++    static let moved = Notification.Name("DockScrollKeeper.moved")
 +
 +    func makeNSView(context: Context) -> KeeperView { KeeperView() }
 +    func updateNSView(_ nsView: KeeperView, context: Context) {}
@@ -18405,6 +18414,13 @@ index 0000000..7409ca6
 +                forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
 +                    MainActor.assumeIsolated { self?.restore() }
 +                })
++            observers.append(NotificationCenter.default.addObserver(
++                forName: DockScrollKeeper.moved, object: nil, queue: .main) { [weak self] _ in
++                    MainActor.assumeIsolated {
++                        guard let self, self.window?.isKeyWindow != true else { return }
++                        self.apply()
++                    }
++                })
 +            // Dragging the scroller, or a trackpad: only you scroll live.
 +            observers.append(NotificationCenter.default.addObserver(
 +                forName: NSScrollView.didLiveScrollNotification, object: scroll, queue: .main) { [weak self] _ in
@@ -18428,6 +18444,18 @@ index 0000000..7409ca6
 +
 +        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 +
++        /// Before the frame is drawn, not after: while the rows settle, a
++        /// sidebar is put in place as it lays out, so it never shows elsewhere.
++        override func viewWillDraw() {
++            if Date() < settleUntil { apply() }
++            super.viewWillDraw()
++        }
++
++        override func layout() {
++            super.layout()
++            if Date() < settleUntil { apply() }
++        }
++
 +        /// Only the window in front records: a hidden tab's sidebar laying
 +        /// itself out must not move everyone else's.
 +        private func record(live: Bool = false) {
@@ -18448,6 +18476,7 @@ index 0000000..7409ca6
 +        /// Again after a moment, as the rows lay out lazily.
 +        private func restore() {
 +            settleUntil = Date().addingTimeInterval(1.0)
++            clip?.documentView?.layoutSubtreeIfNeeded()
 +            apply()
 +            DispatchQueue.main.async { [weak self] in self?.apply() }
 +            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.apply() }
