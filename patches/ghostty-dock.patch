@@ -5138,10 +5138,11 @@ index 0000000..bd72c22
 +}
 diff --git a/macos/Sources/Features/Dock/DockDazzle.swift b/macos/Sources/Features/Dock/DockDazzle.swift
 new file mode 100644
-index 0000000..affd287
+index 0000000..119d56d
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockDazzle.swift
-@@ -0,0 +1,382 @@
+@@ -0,0 +1,417 @@
++import AppKit
 +import SwiftUI
 +
 +/// Dazzle, the bling appearance: an Electric theme, and neon on top. The
@@ -5159,7 +5160,10 @@ index 0000000..affd287
 +    static var on: Bool { DockTheme.appearance == .dazzle }
 +}
 +
-+/// A neon ring that turns, with a soft glow under it.
++/// A neon ring that turns, with a soft glow under it. Turning, it is a
++/// Core Animation layer (DockLayerAnimation): a SwiftUI TimelineView redrew
++/// it 20 times a second, and in the terminal window each frame laid out the
++/// window, which made everything slow with Dazzle on.
 +struct DockDazzleRing: View {
 +    var cornerRadius: CGFloat
 +    var lineWidth: CGFloat = 1.5
@@ -5169,17 +5173,48 @@ index 0000000..affd287
 +
 +    var body: some View {
 +        let still = !moving || reduceMotion || active == .inactive
-+        // 20 a second, not 30: a slow turn (6 seconds round) looks the
-+        // same, and each frame redraws the blurred glow under the ring.
-+        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: still)) { ctx in
-+            let turn = still ? 0 : ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 6) / 6 * 360
-+            let gradient = AngularGradient(colors: DockDazzle.neon, center: .center, angle: .degrees(turn))
-+            ZStack {
-+                RoundedRectangle(cornerRadius: cornerRadius)
-+                    .strokeBorder(gradient, lineWidth: lineWidth + 2)
-+                    .blur(radius: 4).opacity(0.75)
-+                RoundedRectangle(cornerRadius: cornerRadius)
-+                    .strokeBorder(gradient, lineWidth: lineWidth)
++        Group {
++            if still {
++                let gradient = AngularGradient(colors: DockDazzle.neon, center: .center)
++                ZStack {
++                    RoundedRectangle(cornerRadius: cornerRadius)
++                        .strokeBorder(gradient, lineWidth: lineWidth + 2)
++                        .blur(radius: 4).opacity(0.75)
++                    RoundedRectangle(cornerRadius: cornerRadius)
++                        .strokeBorder(gradient, lineWidth: lineWidth)
++                }
++            } else {
++                DockLayerAnimation(key: "dazzle-\(cornerRadius)-\(lineWidth)") { root, b, _ in
++                    let side = hypot(b.width, b.height)
++                    func band(_ width: CGFloat) -> CALayer {
++                        let sweep = CAGradientLayer()
++                        sweep.type = .conic
++                        sweep.startPoint = CGPoint(x: 0.5, y: 0.5)
++                        sweep.endPoint = CGPoint(x: 1, y: 0.5)
++                        sweep.colors = DockDazzle.neon.map { NSColor($0).cgColor }
++                        sweep.bounds = CGRect(x: 0, y: 0, width: side, height: side)
++                        sweep.position = CGPoint(x: b.midX, y: b.midY)
++                        sweep.add(DockLayerAnimation.repeating("transform.rotation.z", from: 0, to: -2 * Double.pi,
++                                                               seconds: 6), forKey: "turn")
++                        let layer = CALayer()
++                        layer.frame = b
++                        layer.addSublayer(sweep)
++                        let mask = CAShapeLayer()
++                        mask.frame = b
++                        mask.path = DockLayerAnimation.border(b, radius: cornerRadius, width: width)
++                        mask.fillColor = nil
++                        mask.strokeColor = NSColor.black.cgColor
++                        mask.lineWidth = width
++                        layer.mask = mask
++                        return layer
++                    }
++                    // The glow: a wider, fainter band under the ring (no blur,
++                    // which would be redrawn every frame).
++                    let glow = band(lineWidth + 3)
++                    glow.opacity = 0.4
++                    root.addSublayer(glow)
++                    root.addSublayer(band(lineWidth))
++                }
 +            }
 +        }
 +        .allowsHitTesting(false)
