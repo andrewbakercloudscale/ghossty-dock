@@ -21279,10 +21279,10 @@ index 0000000..db91afc
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..7b12724
+index 0000000..1769afb
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1640 @@
+@@ -0,0 +1,1661 @@
 +import Charts
 +import SwiftUI
 +
@@ -21805,6 +21805,25 @@ index 0000000..7b12724
 +            + [.init(name: "Other", tokens: small.map(\.tokens).reduce(0, +))]
 +    }
 +
++    /// Compact, as the sidebar row's button does: Claude Burst's Pauseless
++    /// Compaction, typed in only while claude sits at its prompt.
++    @ViewBuilder private var compactButton: some View {
++        if let row, let sid = row.sessionId {
++            let busy = sessions.compacting.contains(sid)
++            let can = sessions.canCompact(row)
++            Button { sessions.compact(row) } label: {
++                Label(busy ? "Compacting…" : "Compact", systemImage: "arrow.down.right.and.arrow.up.left")
++                    .font(.system(size: 11, weight: .semibold))
++            }
++            .buttonStyle(.bordered).controlSize(.small)
++            .disabled(busy || (DockSessions.burstInstalled && !can))
++            .help(busy ? "Compacting…"
++                  : !DockSessions.burstInstalled ? "Compact without the pause: set up Claude Burst"
++                  : can ? "Compact: Claude Burst's Pauseless Compaction (/compact-async)"
++                  : "Compact: once it is at its prompt")
++        }
++    }
++
 +    private func contextCard(context: Int, window: Int, limit: Int, burst: DockUsage.Burst?,
 +                             estimate: [DockUsage.Burst.Part]?, guess: Bool) -> some View {
 +        let pct = window > 0 ? Double(context) / Double(window) : 0
@@ -21824,6 +21843,8 @@ index 0000000..7b12724
 +                    .foregroundStyle(rag.color)
 +                    .lineLimit(1).fixedSize()
 +                    .help("\(tokens(context)) of the \(tokens(window)) window")
++                    .frame(maxWidth: .infinity, alignment: .leading)
++                    .overlay(alignment: .trailing) { compactButton }
 +                HStack(spacing: 8) {
 +                    Text(rag.label)
 +                        .font(.system(size: 11, weight: .semibold))
