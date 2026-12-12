@@ -31,6 +31,7 @@ DEST="$HOME/.local/share/ghostty-dock"
 # re-signed with its own identity lists that certificate in "signers".
 SIGNERS=(
     cd657e31a5b785053512ed8d8303656588a89dc4 # Ghostty Dock Local (release Mac)
+    66e498d4cb375533069a5346ce6290052f92c971 # Developer ID Application: Andrew Baker (6FFVAKTKNB)
 )
 APP="$HOME/Applications/Ghostty Dock.app"
 

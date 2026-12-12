@@ -60,6 +60,14 @@ function main() {
         echo "Error: the app was built from uncommitted changes ($commit); commit and rebuild" >&2
         exit 1
     fi
+    # v1.0.409 went out though the push before it had been refused: the
+    # release then names a commit main does not have.
+    if $publish; then
+        git -C "$ROOT" fetch -q origin main && git -C "$ROOT" merge-base --is-ancestor HEAD origin/main || {
+            echo "Error: this commit is not on GitHub's main; push it first" >&2
+            exit 1
+        }
+    fi
     # A leak once grew the app to 14.5 GB; never ship one the static checks catch.
     bash "$ROOT/tests/leak-test.sh" || { echo "Error: leak-test failed; fix it before releasing" >&2; exit 1; }
 
@@ -72,7 +80,7 @@ function main() {
     local signed="this Mac only"
     if [ -n "${DEVELOPER_ID:-}" ]; then
         echo "== sign: $DEVELOPER_ID"
-        codesign --force --deep --options runtime --timestamp --sign "$DEVELOPER_ID" "$dir/Ghostty Dock.app" || exit 1
+        bash "$ROOT/scripts/sign-developer-id.sh" "$dir/Ghostty Dock.app" "$DEVELOPER_ID" || exit 1
         signed="Developer ID"
     fi
     # get.sh installs only apps signed by a certificate in its SIGNERS list.

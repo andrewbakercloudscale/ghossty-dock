@@ -14,5 +14,6 @@ Ideas parked for later.
     finds; releases want a Developer ID plus notarization.
   - Hardened runtime (`--options runtime`) is on everywhere; only the
     release path adds `--timestamp` and notarization.
-  - `--deep` is used throughout. Apple now recommends signing nested
-    components one by one; check it once the CEF helper apps are bundled.
+  - In progress, 2026-12: `scripts/sign-developer-id.sh` signs each nested part
+    on its own, and get.sh accepts the Developer ID. Release once signed as
+    before, so every Mac has that get.sh, then switch.
