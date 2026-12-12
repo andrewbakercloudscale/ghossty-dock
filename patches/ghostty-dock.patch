@@ -8210,10 +8210,10 @@ index 0000000..b35bf4a
 +}
 diff --git a/macos/Sources/Features/Dock/DockImages.swift b/macos/Sources/Features/Dock/DockImages.swift
 new file mode 100644
-index 0000000..3f2d655
+index 0000000..634def6
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockImages.swift
-@@ -0,0 +1,735 @@
+@@ -0,0 +1,770 @@
 +import AppKit
 +import SwiftUI
 +
@@ -8336,6 +8336,8 @@ index 0000000..3f2d655
 +            }
 +            // Thumbnails only for what the strip shows: a few hundred
 +            // screenshots in memory would cost 100s of MB.
++            var once = Set<String>()
++            found = found.filter { once.insert($0.id).inserted }
 +            for i in found.indices.suffix(Self.keep) { found[i].thumb = Self.thumbnail(url: found[i].file) }
 +            let fresh = start == 0
 +            DispatchQueue.main.async {
@@ -8349,6 +8351,12 @@ index 0000000..3f2d655
 +                    self.clip = nil
 +                }
 +                var all = (fresh ? [] : self.images[sid] ?? []) + found
++                // The same image twice (queued, then a user message): the first.
++                var seen = Set<String>()
++                all = all.filter { seen.insert($0.id).inserted }
++                for i in all.indices.suffix(Self.keep) where all[i].thumb == nil {
++                    all[i].thumb = Self.thumbnail(url: all[i].file)
++                }
 +                if all.count > self.most { all.removeFirst(all.count - self.most) }
 +                for i in all.indices.dropLast(Self.keep) where all[i].thumb != nil { all[i].thumb = nil }
 +                self.images[sid] = all
@@ -8377,10 +8385,23 @@ index 0000000..3f2d655
 +        var out: [Pasted] = []
 +        for line in data.split(separator: 0x0A) where line.range(of: marker) != nil {
 +            guard let o = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
-+                  o["type"] as? String == "user", o["isMeta"] as? Bool != true,
-+                  let content = (o["message"] as? [String: Any])?["content"] as? [[String: Any]]
-+            else { continue }
-+            let ids = (o["imagePasteIds"] as? [Int]) ?? []
++                  o["isMeta"] as? Bool != true else { continue }
++            // Typed at the prompt: a user message. Sent while claude was
++            // busy: a queued_command attachment, its text and images under
++            // "prompt" (absorbed into the turn, it never becomes a user
++            // message of its own, so it was missing from the strip).
++            let content: [[String: Any]]
++            let ids: [Int]
++            if o["type"] as? String == "user",
++               let c = (o["message"] as? [String: Any])?["content"] as? [[String: Any]] {
++                content = c
++                ids = Self.pasteIds(o["imagePasteIds"])
++            } else if o["type"] as? String == "attachment",
++                      let a = o["attachment"] as? [String: Any], a["type"] as? String == "queued_command",
++                      let c = a["prompt"] as? [[String: Any]] {
++                content = c
++                ids = Self.pasteIds(a["imagePasteIds"])
++            } else { continue }
 +            let said = content.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
 +                .joined(separator: " ")
 +                .replacingOccurrences(of: #"\[Image #\d+\]"#, with: "", options: .regularExpression)
@@ -8392,14 +8413,28 @@ index 0000000..3f2d655
 +                guard let src = block["source"] as? [String: Any], src["type"] as? String == "base64",
 +                      let b64 = src["data"] as? String, let raw = Data(base64Encoded: b64) else { continue }
 +                let n = i < ids.count ? ids[i] : 0
-+                let uuid = (o["uuid"] as? String) ?? UUID().uuidString
 +                let ext = (src["media_type"] as? String)?.split(separator: "/").last.map(String.init) ?? "png"
-+                let file = cache.appendingPathComponent("\(sid.prefix(8))-\(uuid.prefix(8))-\(i).\(ext)")
++                // Named by what it is: a queued message that later also
++                // shows as a user message is the same image, kept once.
++                let digest = Self.digest(b64)
++                let file = cache.appendingPathComponent("\(sid.prefix(8))-\(digest).\(ext)")
 +                if !FileManager.default.fileExists(atPath: file.path) { try? raw.write(to: file) }
-+                out.append(Pasted(id: "\(uuid)-\(i)", number: n, said: said, when: when, thumb: nil, file: file))
++                out.append(Pasted(id: "\(sid.prefix(8))-\(digest)", number: n, said: said, when: when, thumb: nil, file: file))
 +            }
 +        }
 +        return out
++    }
++
++    /// imagePasteIds: numbers, though some versions wrote them as strings.
++    static func pasteIds(_ v: Any?) -> [Int] {
++        (v as? [Any] ?? []).compactMap { ($0 as? Int) ?? ($0 as? String).flatMap { Int($0) } }
++    }
++
++    /// A stable name for an image's bytes (FNV-1a of its base64 and length).
++    static func digest(_ b64: String) -> String {
++        var h: UInt64 = 0xcbf29ce484222325
++        for byte in b64.utf8 { h = (h ^ UInt64(byte)) &* 0x100000001b3 }
++        return String(h, radix: 16) + "-" + String(b64.utf8.count, radix: 16)
 +    }
 +
 +    /// A small copy, so a screenful of screenshots costs little memory.
