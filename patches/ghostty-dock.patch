@@ -19054,7 +19054,7 @@ index 0000000..aed53d8
 +}
 diff --git a/macos/Sources/Features/Dock/DockTheme.swift b/macos/Sources/Features/Dock/DockTheme.swift
 new file mode 100644
-index 0000000..7da3d3a
+index 0000000..03e69b0
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockTheme.swift
 @@ -0,0 +1,348 @@
@@ -19100,7 +19100,7 @@ index 0000000..7da3d3a
 +            case .light: return "Light"
 +            case .dark: return "Dark"
 +            case .system: return "Follow macOS"
-+            case .dazzle: return "Dazzle ✨"
++            case .dazzle: return "Be Dazzled ✨"
 +            }
 +        }
 +    }

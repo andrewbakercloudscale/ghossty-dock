@@ -725,7 +725,7 @@ and a pale blue on light, not the pale blue on both that hid light text.
 
 **Appearance** (Settings → Theme): **As the theme is** (the default: a light
 theme makes the app light, a dark one dark), **Light**, **Dark**, **Follow
-macOS** or **Dazzle ✨**. With Light, Dark or Follow macOS you pick a **Light theme** and a
+macOS** or **Be Dazzled ✨**. With Light, Dark or Follow macOS you pick a **Light theme** and a
 **Dark theme**, and everything (terminal, sidebar, Usage pane, menus and
 windows) switches together; with Follow macOS it changes when macOS does.
 Picking a theme by hand sets the appearance to its side. **Dazzle** is the
