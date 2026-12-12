@@ -13068,10 +13068,10 @@ index 0000000..2667587
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..9b13202
+index 0000000..a344156
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2579 @@
+@@ -0,0 +1,2602 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -13369,6 +13369,11 @@ index 0000000..9b13202
 +    private var timer: Timer?
 +    /// Tabs whose session was undocked: closed once claude has left them.
 +    private var closeWhenEmpty: [ObjectIdentifier: Date] = [:]
++    /// The session each tab last ran. Once its program has exited and that
++    /// session runs in another tab, the tab is a leftover and is closed: a
++    /// restart not started from the app (ghostty-dock-move --restart) has no
++    /// `closeWhenEmpty`, so "Process exited" tabs piled up as shells.
++    private var lastSession: [ObjectIdentifier: String] = [:]
 +    /// Child terminals (a plain shell opened from a session's menu), and the
 +    /// key of the row each sits under.
 +    private var children: [ObjectIdentifier: String] = [:]
@@ -14637,6 +14642,15 @@ index 0000000..9b13202
 +            }
 +        }
 +        closeWhenEmpty = closeWhenEmpty.filter { id, _ in built.contains { $0.id == id } }
++        for row in built { if let sid = row.sessionId { lastSession[row.id] = sid } }
++        lastSession = lastSession.filter { id, _ in built.contains { $0.id == id } }
++        for row in built where row.sessionId == nil && row.status == .shell {
++            guard let sid = lastSession[row.id], built.contains(where: { $0.sessionId == sid }),
++                  let tree = row.controller?.surfaceTree, tree.allSatisfy(\.processExited) else { continue }
++            DockLog.sessions.notice("closing the exited tab of \(sid, privacy: .public), which runs in another")
++            lastSession[row.id] = nil
++            row.controller?.window?.close()
++        }
 +        if let p = pendingSelect, built.contains(where: { $0.id == p }) {
 +            for i in built.indices { built[i].selected = built[i].id == p }
 +        }
@@ -14744,7 +14758,16 @@ index 0000000..9b13202
 +    /// colour, to the key it has now.
 +    private func carry(from old: String, to new: String, meta carryMeta: Bool = true) {
 +        var order = DockSettings.manualOrder
-+        if let i = order.firstIndex(of: old), !order.contains(new) {
++        if new.hasPrefix("dir:"), !old.hasPrefix("dir:") {
++            // A session's tab became a shell. The shell sits where the session
++            // was, and the session keeps its place too: one restarted from a
++            // script comes back in another tab, and went to the bottom.
++            if order.contains(old), !tabKeys.contains(where: { $0.value.key == new }) {
++                order.removeAll { $0 == new }
++                order.insert(new, at: (order.firstIndex(of: old) ?? 0) + 1)
++                UserDefaults.standard.set(order, forKey: DockSettings.manualOrderKey)
++            }
++        } else if let i = order.firstIndex(of: old), !order.contains(new) {
 +            order[i] = new
 +            UserDefaults.standard.set(order, forKey: DockSettings.manualOrderKey)
 +        }
@@ -15653,10 +15676,10 @@ index 0000000..9b13202
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 0000000..af03343
+index 0000000..bef1cb9
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,725 @@
+@@ -0,0 +1,733 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -15711,6 +15734,8 @@ index 0000000..af03343
 +    static let groupingKey = "dock.grouping"
 +    static let manualOrderKey = "dock.manualOrder"
 +    static let newOnTopKey = "dock.newOnTop"
++    /// Ask before closing one tab that has something running in it.
++    static let confirmCloseTabKey = "dock.confirmCloseTab"
 +    static let rowMetaKey = "dock.rowMeta"
 +    static let collapsedKey = "dock.collapsed"
 +    static let showCostKey = "dock.showCost"
@@ -15746,6 +15771,7 @@ index 0000000..af03343
 +            showSidebarKey: true,
 +            orderKey: Order.alphabetical.rawValue,
 +            newOnTopKey: true,
++            confirmCloseTabKey: true,
 +            showTabBarKey: false,
 +            jumpHotKeyKey: true,
 +            dockBadgeKey: true,
@@ -15782,6 +15808,7 @@ index 0000000..af03343
 +    }
 +    static var manualOrder: [String] { UserDefaults.standard.stringArray(forKey: manualOrderKey) ?? [] }
 +    static var newOnTop: Bool { UserDefaults.standard.bool(forKey: newOnTopKey) }
++    static var confirmCloseTab: Bool { UserDefaults.standard.bool(forKey: confirmCloseTabKey) }
 +    static var showCost: Bool { UserDefaults.standard.bool(forKey: showCostKey) }
 +    static var notifyWaiting: Bool { UserDefaults.standard.bool(forKey: notifyWaitingKey) }
 +    static var raiseWaiting: Bool { UserDefaults.standard.object(forKey: raiseWaitingKey) as? Bool ?? true }
@@ -15810,6 +15837,7 @@ index 0000000..af03343
 +    @AppStorage(DockSettings.showSidebarKey) private var showSidebar = true
 +    @AppStorage(DockSettings.orderKey) private var order = DockSettings.Order.alphabetical
 +    @AppStorage(DockSettings.newOnTopKey) private var newOnTop = true
++    @AppStorage(DockSettings.confirmCloseTabKey) private var confirmCloseTab = true
 +    @AppStorage(DockLinkMenu.key) private var linkClick = DockLinkMenu.Choice.ask
 +    @AppStorage(DockSettings.showTabBarKey) private var showTabBar = false
 +    @AppStorage(DockSettings.jumpHotKeyKey) private var jumpHotKey = true
@@ -16167,6 +16195,9 @@ index 0000000..af03343
 +                    .font(.callout)
 +            }
 +            Section {
++                Toggle("Ask before closing a tab", isOn: $confirmCloseTab)
++                Text("Only when something is running in it. Off, ✕ and ⌘W close the tab and end what runs in it at once. Closing a window of several tabs still asks.")
++                    .font(.callout)
 +                Toggle("Reopen Claude sessions when Ghostty Dock starts", isOn: $restoreSessions)
 +                Text("After a quit or crash, every session that was open comes back as a tab with claude --resume.")
 +                    .font(.callout)
@@ -24149,10 +24180,54 @@ index 0000000..fe75558
 +    }
 +}
 diff --git a/macos/Sources/Features/Terminal/BaseTerminalController.swift b/macos/Sources/Features/Terminal/BaseTerminalController.swift
-index d4b0ac0..4ec0c1d 100644
+index d4b0ac0..33280b5 100644
 --- a/macos/Sources/Features/Terminal/BaseTerminalController.swift
 +++ b/macos/Sources/Features/Terminal/BaseTerminalController.swift
-@@ -837,10 +837,27 @@ class BaseTerminalController: NSWindowController,
+@@ -320,8 +320,15 @@ class BaseTerminalController: NSWindowController,
+     func confirmClose(
+         messageText: String,
+         informativeText: String,
++        oneTab: Bool = false,
+         completion: @escaping () -> Void
+     ) {
++        // Ghostty Dock: closing a single tab need not ask (Settings, App).
++        if oneTab, !DockSettings.confirmCloseTab {
++            completion()
++            return
++        }
++
+         // If we already have an alert, we need to wait for that one.
+         guard alert == nil else { return }
+ 
+@@ -340,10 +347,17 @@ class BaseTerminalController: NSWindowController,
+         alert.addButton(withTitle: "Close")
+         alert.addButton(withTitle: "Cancel")
+         alert.alertStyle = .warning
++        if oneTab {
++            alert.showsSuppressionButton = true
++            alert.suppressionButton?.title = "Don’t ask again when closing a tab"
++        }
+         alert.beginSheetModal(for: window) { response in
+             let alertWindow = alert.window
+             self.alert = nil
+             if response == .alertFirstButtonReturn {
++                if oneTab, alert.suppressionButton?.state == .on {
++                    UserDefaults.standard.set(false, forKey: DockSettings.confirmCloseTabKey)
++                }
+                 // This is important so that we avoid losing focus when Stage
+                 // Manager is used (#8336)
+                 alertWindow.orderOut(nil)
+@@ -418,7 +432,8 @@ class BaseTerminalController: NSWindowController,
+         // being shown, and provides no callback to detect this.
+         confirmClose(
+             messageText: "Close Terminal?",
+-            informativeText: "The terminal still has a running process. If you close the terminal the process will be killed."
++            informativeText: "The terminal still has a running process. If you close the terminal the process will be killed.",
++            oneTab: true
+         ) { [weak self] in
+             if let self {
+                 self.removeSurfaceNode(node)
+@@ -837,10 +852,27 @@ class BaseTerminalController: NSWindowController,
  
      private func titleDidChange(to: String) {
          lastComputedTitle = to
@@ -24180,7 +24255,17 @@ index d4b0ac0..4ec0c1d 100644
          guard let window else { return }
  
          if let titleOverride {
-@@ -1230,6 +1247,7 @@ class BaseTerminalController: NSWindowController,
+@@ -1198,7 +1230,8 @@ class BaseTerminalController: NSWindowController,
+         // We require confirmation, so show an alert as long as we aren't already.
+         confirmClose(
+             messageText: "Close Terminal?",
+-            informativeText: "The terminal still has a running process. If you close the terminal the process will be killed."
++            informativeText: "The terminal still has a running process. If you close the terminal the process will be killed.",
++            oneTab: true
+         ) {
+             window.close()
+         }
+@@ -1230,6 +1263,7 @@ class BaseTerminalController: NSWindowController,
      }
  
      func windowDidBecomeKey(_ notification: Notification) {
@@ -24189,7 +24274,7 @@ index d4b0ac0..4ec0c1d 100644
          // want to move focus to our focused terminal surface. This works around
          // various weirdness with moving surfaces around.
 diff --git a/macos/Sources/Features/Terminal/TerminalController.swift b/macos/Sources/Features/Terminal/TerminalController.swift
-index 56b0b40..06f4e0a 100644
+index 56b0b40..29314cd 100644
 --- a/macos/Sources/Features/Terminal/TerminalController.swift
 +++ b/macos/Sources/Features/Terminal/TerminalController.swift
 @@ -1132,7 +1132,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
@@ -24201,7 +24286,17 @@ index 56b0b40..06f4e0a 100644
              }
          }
  
-@@ -1316,8 +1316,22 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
+@@ -1244,7 +1244,8 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
+ 
+         confirmClose(
+             messageText: "Close Tab?",
+-            informativeText: "The terminal still has a running process. If you close the tab the process will be killed."
++            informativeText: "The terminal still has a running process. If you close the tab the process will be killed.",
++            oneTab: true
+         ) {
+             self.closeTabImmediately()
+         }
+@@ -1316,8 +1317,22 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
          defaultSize.apply(to: window)
      }
  
@@ -24224,7 +24319,15 @@ index 56b0b40..06f4e0a 100644
  
          // We need to check all the windows in our tab group for confirmation
          // if we're closing the window. If we don't have a tabgroup for any
-@@ -1521,7 +1535,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
+@@ -1336,6 +1351,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
+         confirmController.confirmClose(
+             messageText: "Close Window?",
+             informativeText: "All terminal sessions in this window will be terminated.",
++            oneTab: windows.count == 1
+         ) {
+             self.closeWindowImmediately()
+         }
+@@ -1521,7 +1537,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
      @objc private func onCloseWindow(notification: SwiftUI.Notification) {
          guard let target = notification.object as? Ghostty.SurfaceView else { return }
          guard surfaceTree.contains(target) else { return }
