@@ -4095,10 +4095,10 @@ index 0000000..ad0b448
 +}
 diff --git a/macos/Sources/Features/Dock/DockBypass.swift b/macos/Sources/Features/Dock/DockBypass.swift
 new file mode 100644
-index 0000000..0700003
+index 0000000..cf026ff
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockBypass.swift
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,214 @@
 +import Foundation
 +
 +/// Every session starts with --dangerously-skip-permissions, as
@@ -4186,11 +4186,22 @@ index 0000000..0700003
 +        let text = all.sorted { $0.key < $1.key }.map { "\($0.value ? "on" : "off")\t\($0.key)" }.joined(separator: "\n") + "\n"
 +        try? FileManager.default.createDirectory(at: reposURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 +        try? text.write(to: reposURL, atomically: true, encoding: .utf8)
++        reposLock.lock(); reposCache = nil; reposLock.unlock()
 +        DockLog.sessions.notice("remote control \(on ? "on" : "off", privacy: .public) for \(folder, privacy: .public)")
 +    }
 +
++    private static let reposLock = NSLock()
++    private static var reposCache: (text: String, at: Date)?
++
++    /// Read at most every 2 s, for the same reason as DockOptions.
 +    private static func repos() -> [String: Bool] {
-+        let text = (try? String(contentsOf: reposURL, encoding: .utf8)) ?? ""
++        reposLock.lock()
++        let text: String
++        if let c = reposCache, Date().timeIntervalSince(c.at) < 2 { text = c.text } else {
++            text = (try? String(contentsOf: reposURL, encoding: .utf8)) ?? ""
++            reposCache = (text, Date())
++        }
++        reposLock.unlock()
 +        var out: [String: Bool] = [:]
 +        for line in text.split(separator: "\n") {
 +            let f = line.split(separator: "\t", maxSplits: 1).map(String.init)
@@ -4250,9 +4261,22 @@ index 0000000..0700003
 +        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/claude-panel/options").path
 +    }
 +
++    /// The file's text, read at most every 2 s: row menus asked for it once
++    /// per row on every sidebar render, about 19 file opens a time, on the
++    /// main thread (2026-12-13 review).
++    private static let lock = NSLock()
++    private static var cached: (text: String?, at: Date)?
++    private static func text() -> String? {
++        lock.lock(); defer { lock.unlock() }
++        if let c = cached, Date().timeIntervalSince(c.at) < 2 { return c.text }
++        let t = try? String(contentsOfFile: path, encoding: .utf8)
++        cached = (t, Date())
++        return t
++    }
++
 +    /// The key's last value; on unless it says false, 0, no or off.
 +    static func bool(_ key: String) -> Bool {
-+        guard let text = try? String(contentsOfFile: path, encoding: .utf8),
++        guard let text = text(),
 +              let line = text.split(separator: "\n").last(where: { $0.hasPrefix(key + "=") })
 +        else { return true }
 +        let v = line.dropFirst(key.count + 1).filter { !"\"' ".contains($0) }.lowercased()
@@ -4261,7 +4285,7 @@ index 0000000..0700003
 +
 +    /// The key's last value, unquoted, or nil without a line for it.
 +    static func value(_ key: String) -> String? {
-+        guard let text = try? String(contentsOfFile: path, encoding: .utf8),
++        guard let text = text(),
 +              let line = text.split(separator: "\n").last(where: { $0.hasPrefix(key + "=") })
 +        else { return nil }
 +        return String(line.dropFirst(key.count + 1).filter { !"\"' ".contains($0) })
@@ -4286,6 +4310,7 @@ index 0000000..0700003
 +        try? FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent,
 +                                                 withIntermediateDirectories: true)
 +        try? (lines.joined(separator: "\n") + "\n").write(toFile: path, atomically: true, encoding: .utf8)
++        lock.lock(); cached = nil; lock.unlock()
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockCenteredTitle.swift b/macos/Sources/Features/Dock/DockCenteredTitle.swift
@@ -8210,10 +8235,10 @@ index 0000000..b35bf4a
 +}
 diff --git a/macos/Sources/Features/Dock/DockImages.swift b/macos/Sources/Features/Dock/DockImages.swift
 new file mode 100644
-index 0000000..634def6
+index 0000000..1809750
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockImages.swift
-@@ -0,0 +1,770 @@
+@@ -0,0 +1,786 @@
 +import AppKit
 +import SwiftUI
 +
@@ -8858,12 +8883,10 @@ index 0000000..634def6
 +                    // and place, so when the strip's layout changed (the
 +                    // tile coming and going as you step through) the green
 +                    // box swept back and forth across every image, for ever.
-+                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { tl in
-+                        let t = tl.date.timeIntervalSinceReferenceDate
-+                        RoundedRectangle(cornerRadius: 5)
-+                            .strokeBorder(DockPalette.alert, lineWidth: 2.5)
-+                            .opacity(0.25 + 0.75 * (0.5 + 0.5 * sin(t * .pi / 0.6)))
-+                    }
++                    // In Core Animation: a 30 fps TimelineView redrew the
++                    // window for as long as an image sat on the clipboard,
++                    // which could be all day (2026-12-13 review).
++                    DockClipPulse()
 +                )
 +                .overlay(alignment: .topTrailing) {
 +                    Image(systemName: "doc.on.clipboard.fill")
@@ -8982,6 +9005,24 @@ index 0000000..634def6
 +        }
 +        .buttonStyle(.plain)
 +        .help(tip)
++    }
++}
++
++/// The clipboard tile's pulsing border, run by the window server.
++private struct DockClipPulse: View {
++    var body: some View {
++        let color = NSColor(DockPalette.alert).cgColor
++        DockLayerAnimation(key: "clip-\(color)") { root, b, _ in
++            let ring = CAShapeLayer()
++            ring.frame = b
++            ring.path = DockLayerAnimation.border(b, radius: 5, width: 2.5)
++            ring.fillColor = nil
++            ring.strokeColor = color
++            ring.lineWidth = 2.5
++            root.addSublayer(ring)
++            ring.add(DockLayerAnimation.repeating("opacity", from: 0.25, to: 1.0, seconds: 0.6,
++                                                 reverses: true, timing: .easeInEaseOut), forKey: "pulse")
++        }
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockLayerAnimation.swift b/macos/Sources/Features/Dock/DockLayerAnimation.swift
@@ -10716,10 +10757,10 @@ index 0000000..52a1cd5
 +}
 diff --git a/macos/Sources/Features/Dock/DockPermissions.swift b/macos/Sources/Features/Dock/DockPermissions.swift
 new file mode 100644
-index 0000000..c1da824
+index 0000000..c4153ca
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockPermissions.swift
-@@ -0,0 +1,362 @@
+@@ -0,0 +1,385 @@
 +import AppKit
 +import SwiftUI
 +import UserNotifications
@@ -10762,18 +10803,41 @@ index 0000000..c1da824
 +        }
 +    }
 +
++    private var checking = false
++
++    /// The folder checks list folders, on the main thread every 10 s: one
++    /// took 113 ms in a 2026-12-11 freeze, and more when security software
++    /// holds file access. They run off it now.
 +    func refresh() {
++        guard !checking else { return }
++        checking = true
++        let asked = ["desktop", "documents", "downloads"].filter {
++            UserDefaults.standard.bool(forKey: "dock.perm.asked.\($0)")
++        }
++        DispatchQueue.global(qos: .utility).async {
++            let fda = Self.hasFullDiskAccess()
++            var listable: [String: Bool] = [:]
++            if !fda { for id in asked { if let u = Self.folder(id) { listable[id] = Self.canList(u) } } }
++            DispatchQueue.main.async {
++                MainActor.assumeIsolated {
++                    self.checking = false
++                    self.apply(fda: fda, listable: listable)
++                }
++            }
++        }
++    }
++
++    private func apply(fda: Bool, listable: [String: Bool]) {
 +        let old = items.first { $0.id == "notifications" }?.state ?? .notAsked
-+        let fda = Self.hasFullDiskAccess()
 +        let list = [
 +            Item(id: "fda", title: "Full Disk Access",
 +                 why: "Lets your sessions read your Desktop, Documents, Downloads and other drives without macOS asking folder by folder, at every restart.",
 +                 state: fda ? .granted : .notAsked, symbol: "internaldrive", tag: "RECOMMENDED"),
 +            folderItem("desktop", "Desktop folder", "Sessions and scripts can read and write files on your Desktop.",
-+                       "menubar.dock.rectangle", fda),
-+            folderItem("documents", "Documents folder", "Sessions and scripts can work in Documents.", "doc.on.doc", fda),
++                       "menubar.dock.rectangle", fda, listable),
++            folderItem("documents", "Documents folder", "Sessions and scripts can work in Documents.", "doc.on.doc", fda, listable),
 +            folderItem("downloads", "Downloads folder", "Sessions and scripts can pick up and save files in Downloads.",
-+                       "arrow.down.circle", fda),
++                       "arrow.down.circle", fda, listable),
 +            // Answers asynchronously: keep the last known state until it does.
 +            Item(id: "notifications", title: "Notifications",
 +                 why: "Tells you when a session finishes or is waiting on you, with Allow and Deny on the banner.",
@@ -10796,16 +10860,16 @@ index 0000000..c1da824
 +
 +    /// Desktop, Documents and Downloads: granted with Full Disk Access, else
 +    /// read once asked (reading an answered folder never prompts again).
-+    private func folderItem(_ id: String, _ title: String, _ why: String, _ symbol: String, _ fda: Bool) -> Item {
++    private func folderItem(_ id: String, _ title: String, _ why: String, _ symbol: String, _ fda: Bool,
++                            _ listable: [String: Bool]) -> Item {
 +        let state: State
 +        if fda { state = .granted }
-+        else if UserDefaults.standard.bool(forKey: "dock.perm.asked.\(id)"), let u = Self.folder(id) {
-+            state = Self.canList(u) ? .granted : .denied
-+        } else { state = .notAsked }
++        else if let ok = listable[id] { state = ok ? .granted : .denied }
++        else { state = .notAsked }
 +        return Item(id: id, title: title, why: why, state: state, symbol: symbol, covered: true)
 +    }
 +
-+    private static func folder(_ id: String) -> URL? {
++    nonisolated private static func folder(_ id: String) -> URL? {
 +        let fm = FileManager.default
 +        switch id {
 +        case "desktop": return fm.urls(for: .desktopDirectory, in: .userDomainMask).first
@@ -10815,7 +10879,7 @@ index 0000000..c1da824
 +        }
 +    }
 +
-+    private static func canList(_ u: URL) -> Bool { (try? FileManager.default.contentsOfDirectory(atPath: u.path)) != nil }
++    nonisolated private static func canList(_ u: URL) -> Bool { (try? FileManager.default.contentsOfDirectory(atPath: u.path)) != nil }
 +
 +    /// Asks for notifications in place, then opens Full Disk Access, the one
 +    /// macOS only grants in System Settings (it covers the folders too).
@@ -12591,10 +12655,10 @@ index 0000000..1ed1409
 +}
 diff --git a/macos/Sources/Features/Dock/DockScripts.swift b/macos/Sources/Features/Dock/DockScripts.swift
 new file mode 100644
-index 0000000..410a052
+index 0000000..9da7b42
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockScripts.swift
-@@ -0,0 +1,232 @@
+@@ -0,0 +1,247 @@
 +import Darwin
 +import Foundation
 +
@@ -12609,16 +12673,31 @@ index 0000000..410a052
 +/// any still alive were left running.
 +enum DockScripts {
 +    private static var cache: [Int32: (at: Date, count: Int)] = [:]
++    private static var counting: Set<Int32> = []
++    private static let queue = DispatchQueue(label: "ghostty-dock.scripts", qos: .utility)
 +
 +    /// How many background commands `pid` has, checked at most every 5 s.
++    /// Called on the main thread from refresh(): the count is the last one
++    /// worked out, and a new one is worked out off it. proc_listchildpids
++    /// and a sysctl per child, for every idle session, held the main thread
++    /// for seconds (2026-12-11 stall samples).
 +    static func count(_ pid: Int32) -> Int {
-+        if let c = cache[pid], Date().timeIntervalSince(c.at) < 5 { return c.count }
-+        let n = children(of: pid).filter { isClaudeShell(args($0)) }.count
-+        let now = Date()
-+        // Keyed by pid: ended sessions' entries go, so it doesn't only grow.
-+        if cache.count > 64 { cache = cache.filter { now.timeIntervalSince($0.value.at) < 60 } }
-+        cache[pid] = (now, n)
-+        return n
++        let c = cache[pid]
++        if let c, Date().timeIntervalSince(c.at) < 5 { return c.count }
++        if !counting.contains(pid) {
++            counting.insert(pid)
++            queue.async {
++                let n = children(of: pid).filter { isClaudeShell(args($0)) }.count
++                DispatchQueue.main.async {
++                    counting.remove(pid)
++                    let now = Date()
++                    // Keyed by pid: ended sessions' entries go, so it doesn't only grow.
++                    if cache.count > 64 { cache = cache.filter { now.timeIntervalSince($0.value.at) < 60 } }
++                    cache[pid] = (now, n)
++                }
++            }
++        }
++        return c?.count ?? 0
 +    }
 +
 +    static func isClaudeShell(_ command: String) -> Bool {
@@ -13068,10 +13147,10 @@ index 0000000..2667587
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 0000000..a344156
+index 0000000..fa31e75
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2602 @@
+@@ -0,0 +1,2623 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -13649,8 +13728,12 @@ index 0000000..a344156
 +
 +    /// The stock Ghostty ghostty-dock-move docks windows from (GHOSTTY_APP).
 +    private static func stockGhosttyRunning() -> Bool {
++        // bundleURL asks LaunchServices, one call per app: across every
++        // running app that held the main thread for a second (2026-12-11
++        // stall). The identifier is local, so only Ghosttys are asked.
 +        NSWorkspace.shared.runningApplications.contains {
-+            $0.bundleURL?.standardizedFileURL.path == "/Applications/Ghostty.app"
++            $0.bundleIdentifier == "com.mitchellh.ghostty"
++                && $0.bundleURL?.standardizedFileURL.path == "/Applications/Ghostty.app"
 +        }
 +    }
 +
@@ -14420,6 +14503,23 @@ index 0000000..a344156
 +        return sessions
 +    }
 +
++    private var screens: [String: (at: Date, text: String)] = [:]
++
++    /// A terminal's screen for refresh(), read at most every 3 s. Reading
++    /// one waits on that terminal's lock, and refresh runs twice a second
++    /// on the main thread: reading every idle tab's screen each time was
++    /// most of a 2026-12-11 freeze. A trust prompt or a background-script
++    /// line shows up to 3 s later.
++    private func screen(_ view: Ghostty.SurfaceView) -> String {
++        let key = view.id.uuidString
++        if let s = screens[key], Date().timeIntervalSince(s.at) < 3 { return s.text }
++        let text = view.cachedVisibleContents.get()
++        let now = Date()
++        if screens.count > 64 { screens = screens.filter { now.timeIntervalSince($0.value.at) < 30 } }
++        screens[key] = (now, text)
++        return text
++    }
++
 +    func refresh() {
 +        loadSessions()
 +        let sessions = sessionSnapshot
@@ -14518,7 +14618,7 @@ index 0000000..a344156
 +            // not run yet, so it would read as a Shell named after the tab's
 +            // title. It is a Claude session waiting on you, named for its folder.
 +            let trusting = best == nil && parked == nil && !failed && !pwd.isEmpty
-+                && focused.map { Self.asksTrust($0.cachedVisibleContents.get()) } == true
++                && focused.map { Self.asksTrust(screen($0)) } == true
 +            let name = best?.name.isEmpty == false ? best!.name
 +                : parked != nil ? parked!.name
 +                : resuming != nil || trusting ? Self.folderName(pwd)
@@ -14553,7 +14653,7 @@ index 0000000..a344156
 +            // agent long finished. Agents count only while their transcripts
 +            // say one is at work (not finished, written in the last 15 min).
 +            let background = (status == .idle || status == .unread)
-+                ? focused.flatMap { Self.backgroundWait($0.cachedVisibleContents.get()) }
++                ? focused.flatMap { Self.backgroundWait(screen($0)) }
 +                    .flatMap { w in w.kind == "agent" && !(best?.sid).map(withAgents.contains).isTrue ? nil : w }
 +                : nil
 +            if let left = markedUnread[key] {
@@ -16415,49 +16515,66 @@ index 0000000..bef1cb9
 +}
 diff --git a/macos/Sources/Features/Dock/DockShellBadge.swift b/macos/Sources/Features/Dock/DockShellBadge.swift
 new file mode 100644
-index 0000000..9e310ca
+index 0000000..3de66af
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockShellBadge.swift
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,71 @@
++import AppKit
 +import SwiftUI
 +
 +/// A bold orange badge on the terminal itself while the session's turn is
 +/// over but a shell, script or background agent it started is still running.
 +/// Claude Code only says so in a grey line of text that is easy to miss.
 +struct DockShellBadge: View {
-+    @ObservedObject private var sessions = DockSessions.shared
 +    let surfaceView: Ghostty.SurfaceView
-+    @State private var pulse = false
-+
-+    private var row: DockSessions.Row? {
-+        sessions.rows.first { row in
-+            guard let c = row.controller else { return false }
-+            return (c.focusedSurface ?? c.surfaceTree.first) === surfaceView
-+        }
-+    }
++    /// Its row while it is running something, else nil. Kept, not looked up
++    /// in body: one badge per terminal each watching the whole sessions
++    /// model redrew them all at each of its changes (2026-12-13 review).
++    @State private var row: DockSessions.Row?
 +
 +    var body: some View {
++        ZStack { badge }
++            .onReceive(DockSessions.shared.$rows) { rows in
++                let r = rows.first { row in
++                    guard let c = row.controller else { return false }
++                    return (c.focusedSurface ?? c.surfaceTree.first) === surfaceView
++                }.flatMap { $0.scripting ? $0 : nil }
++                if r?.scripts != row?.scripts || r?.waitKind != row?.waitKind || (r == nil) != (row == nil) { row = r }
++            }
++    }
++
++    @ViewBuilder private var badge: some View {
 +        if let row, row.scripting {
 +            label(row)
 +                .font(.system(size: 13, weight: .bold))
 +                .foregroundStyle(.white)
 +                .padding(.horizontal, 12)
 +                .padding(.vertical, 6)
-+                .background(Capsule().fill(Color.orange))
-+                .overlay(
-+                    Capsule().stroke(Color.orange, lineWidth: 3)
-+                        .scaleEffect(pulse ? 1.25 : 1)
-+                        .opacity(pulse ? 0 : 0.8)
-+                )
-+                .shadow(color: .orange.opacity(0.6), radius: 8)
++                // The glow on the capsule alone: on the whole badge it was
++                // blurred again every frame of the pulse.
++                .background(Capsule().fill(Color.orange).shadow(color: .orange.opacity(0.6), radius: 8))
++                // The pulse in Core Animation: a SwiftUI repeatForever
++                // redrew the terminal's view every frame while it ran.
++                .overlay(DockLayerAnimation(key: "shell-pulse") { root, b, _ in
++                    let ring = CAShapeLayer()
++                    ring.frame = b
++                    let r = b.height / 2
++                    ring.path = CGPath(roundedRect: b.insetBy(dx: 1.5, dy: 1.5), cornerWidth: r - 1.5,
++                                       cornerHeight: r - 1.5, transform: nil)
++                    ring.fillColor = nil
++                    ring.strokeColor = NSColor.orange.cgColor
++                    ring.lineWidth = 3
++                    ring.opacity = 0
++                    root.addSublayer(ring)
++                    ring.add(DockLayerAnimation.repeating("transform.scale", from: 1.0, to: 1.25, seconds: 1.4,
++                                                         timing: .easeOut), forKey: "grow")
++                    ring.add(DockLayerAnimation.repeating("opacity", from: 0.8, to: 0.0, seconds: 1.4,
++                                                         timing: .easeOut), forKey: "fade")
++                })
 +                .padding(.top, 10)
 +                .padding(.trailing, 14)
 +                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
 +                .allowsHitTesting(false)
-+                .onAppear {
-+                    withAnimation(.easeOut(duration: 1.4).repeatForever(autoreverses: false)) { pulse = true }
-+                }
-+                .onDisappear { pulse = false }
 +                .help("Its turn is over, but what it started is still running")
 +        }
 +    }
@@ -21457,10 +21574,10 @@ index 0000000..db91afc
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 0000000..52d1378
+index 0000000..749f2a6
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1662 @@
+@@ -0,0 +1,1666 @@
 +import Charts
 +import SwiftUI
 +
@@ -21470,7 +21587,10 @@ index 0000000..52d1378
 +struct DockUsageSlot: View {
 +    let owner: AnyObject
 +    @ObservedObject private var model = DockUsageModel.shared
-+    @ObservedObject private var sessions = DockSessions.shared
++    /// Its tab's row, kept as it changes. Every tab has a slot, and each
++    /// watching the whole sessions model redrew all of them at each of its
++    /// changes (costs, contexts, ...) twice a second (2026-12-13 review).
++    @State private var row: DockSessions.Row?
 +    @AppStorage(DockUsageModel.widthKey) private var savedWidth: Double = 420
 +    @AppStorage(DockSettings.themeKey) private var themeName = ""
 +    @AppStorage(UsagePalette.lookKey) private var look = UsagePalette.Look.dark.rawValue
@@ -21480,9 +21600,6 @@ index 0000000..52d1378
 +    /// Narrower and the header (tabs, moon, fold, close) no longer fits.
 +    static let minWidth = 380.0
 +    private var paneWidth: Double { max(Self.minWidth, dragWidth ?? savedWidth) }
-+    private var row: DockSessions.Row? {
-+        sessions.rows.first { $0.controller.map(ObjectIdentifier.init) == ObjectIdentifier(owner) }
-+    }
 +    /// Beside Claude sessions; beside a shell only when asked for there.
 +    private var shown: Bool { model.open && (row?.sessionId != nil || model.shellToo) }
 +    private var width: Double { model.collapsed ? Self.railWidth : paneWidth + DockBrowserHandle.width }
@@ -21521,6 +21638,10 @@ index 0000000..52d1378
 +        }
 +        .frame(width: shown ? width : 0)
 +        .clipped()
++        .onReceive(DockSessions.shared.$rows) { rows in
++            let r = rows.first { $0.controller.map(ObjectIdentifier.init) == ObjectIdentifier(owner) }
++            if r != row { row = r }
++        }
 +    }
 +}
 +
