@@ -13147,10 +13147,10 @@ index 000000000..266758780
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 000000000..fa31e7559
+index 000000000..7b6ce8ae5
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2623 @@
+@@ -0,0 +1,2627 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -14639,8 +14639,12 @@ index 000000000..fa31e7559
 +                // The same tab keeps its place whatever its key becomes: a
 +                // row that moved by itself could take typing meant for
 +                // another. Its name and colour go with it only within one
-+                // folder.
-+                carry(from: old.key, to: key, meta: old.key.hasPrefix("dir:") || old.folder == folder)
++                // folder, or from shell to shell as you cd. A shell in one
++                // folder that becomes a session in another gave that
++                // session its colour: a home shell holding a quit session's
++                // colour turned row after row the same yellow.
++                carry(from: old.key, to: key, meta: old.folder == folder
++                      || (old.key.hasPrefix("dir:") && key.hasPrefix("dir:")))
 +            }
 +            tabKeys[id] = TabKey(key: key, folder: folder, controller: controller)
 +            let m = meta[key]
