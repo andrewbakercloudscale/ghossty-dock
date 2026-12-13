@@ -10,8 +10,8 @@
 
 SCRIPT_NAME=$(basename "$0")
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-GHOSTTY_TAG="v1.3.1"
-ZIG_VERSION="0.15.2"
+GHOSTTY_TAG="v1.4.0"
+ZIG_VERSION="0.17.0"
 APP_NAME="Ghostty Dock"
 BUNDLE_ID="consulting.cloudscale.ghosttydock"
 DEST="$HOME/Applications/$APP_NAME.app"
@@ -43,6 +43,11 @@ EOM
 function fetch_sources() {
     mkdir -p "$VENDOR" || exit 1
     source "$ROOT/scripts/update-config.sh" && dock_update_config
+    # A Ghostty that needs another Zig: the old one goes, the right one comes.
+    if [ -x "$VENDOR/zig/zig" ] && [ "$("$VENDOR/zig/zig" version 2>/dev/null)" != "$ZIG_VERSION" ]; then
+        echo "== zig $("$VENDOR/zig/zig" version 2>/dev/null) is not $ZIG_VERSION: replacing it"
+        rm -rf "$VENDOR/zig" || exit 1
+    fi
     if [ ! -x "$VENDOR/zig/zig" ]; then
         echo "== fetch zig $ZIG_VERSION"
         local tarball="zig-aarch64-macos-$ZIG_VERSION"
@@ -78,11 +83,10 @@ function save_patch() {
     mkdir -p "$(dirname "$PATCH")" || exit 1
     # Tool state (.omc) that other tools leave in the tree is not part of the fork.
     # src/Surface.zig: ⌘-click opens links while a program has the mouse.
-    # src/apprt/embedded.zig: free_text takes the surface the header says it does.
     # src/config/Config.zig: no progress bar by default (Claude Code's distracted).
     # src/App.zig, src/termio/mailbox.zig, src/renderer/generic.zig: the app
     # thread never waits forever on a full queue (the restore deadlock).
-    local only=(macos/Sources src/App.zig src/Surface.zig src/apprt/embedded.zig src/config/Config.zig src/renderer/generic.zig src/termio/mailbox.zig ':(exclude,glob)**/.omc/**')
+    local only=(macos/Sources src/App.zig src/Surface.zig src/config/Config.zig src/renderer/generic.zig src/termio/mailbox.zig ':(exclude,glob)**/.omc/**')
     git -C "$SRC" add -N -- "${only[@]}" || exit 1
     # Against the release tag, not HEAD: the fork's own commits are part of the patch.
     git -C "$SRC" diff "$GHOSTTY_TAG" -- "${only[@]}" >"$PATCH" || exit 1
@@ -90,8 +94,8 @@ function save_patch() {
 }
 
 # The newest macOS SDK older than the one xcrun picks, or nothing. Zig
-# 0.15.2 can't link against some newer SDKs (every libSystem symbol comes
-# back undefined), and Ghostty 1.3.1 needs exactly Zig 0.15.
+# 0.15.2 couldn't link against some newer SDKs (every libSystem symbol came
+# back undefined); kept as a fallback for Zig $ZIG_VERSION.
 function older_sdk() {
     local current major path
     current=$(xcrun --sdk macosx --show-sdk-version 2>/dev/null) || return
@@ -149,7 +153,7 @@ function build_lib() {
     cat >&2 <<'EOM'
 libghostty failed.
   Metal errors: xcodebuild -downloadComponent MetalToolchain
-  Undefined libSystem symbols: Zig 0.15.2 can't link this macOS SDK. Install
+  Undefined libSystem symbols: this Zig can't link this macOS SDK. Install
   an older one (Command Line Tools for Xcode 26 from developer.apple.com) and
   rerun, or point at one: GHOSTTY_DOCK_SDK=/path/to/MacOSX26.sdk ./install.sh
 EOM

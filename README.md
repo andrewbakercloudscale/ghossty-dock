@@ -45,8 +45,8 @@ Needs Xcode (for `swift` and `xcodebuild`); the build fetches Ghostty and zig it
     scripts/build-terminal.sh        # rebuild the app only
     ghostty-dock-move --detach       # move sessions from separate Ghostty apps into tabs
 
-Ghostty 1.3.1 needs Zig 0.15, which can't link against some newer macOS SDKs
-(every libSystem symbol comes back undefined). The build then retries against
+Ghostty 1.4.0 needs Zig 0.17. If Zig can't link against your macOS SDK
+(every libSystem symbol comes back undefined), the build retries against
 the newest older SDK it finds. If there is none, install Command Line Tools
 for an earlier Xcode from developer.apple.com, or name one:
 `GHOSTTY_DOCK_SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk ./install.sh`.
@@ -165,7 +165,7 @@ the new build before restarting into it. Maintainers releasing to GitHub use
 
 <img src="docs/statuses.png" width="268" alt="Session sidebar"> <img src="docs/icon.png" width="128" alt="Ghostty Dock icon">
 
-It is Ghostty 1.3.1 plus `patches/ghostty-dock.patch`, built as
+It is Ghostty 1.4.0 plus `patches/ghostty-dock.patch`, built as
 `~/Applications/Ghostty Dock.app`. A Claude Code hook (`bin/ghostty-dock-hook`)
 reports each session's status.
 
