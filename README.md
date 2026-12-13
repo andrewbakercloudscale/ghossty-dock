@@ -801,6 +801,10 @@ the window: Claude Code shows one sliding for its whole turn, which
 distracted from the text, and the sidebar already shows which sessions are
 working. Put `progress-style = true` in the Ghostty config to have it back.
 
+Selecting text copies it to the clipboard, as Ghostty did before 1.4.0
+(stock Ghostty 1.4.0 stopped doing this on macOS). Put
+`copy-on-select = none` in the Ghostty config to turn it off.
+
 The sidebar width is set by dragging its edge, not here. The settings are
 ordinary macOS defaults (`defaults read consulting.cloudscale.ghosttydock`).
 

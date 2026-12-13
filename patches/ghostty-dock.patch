@@ -25219,10 +25219,25 @@ index 369bb2399..ab709cac4 100644
      {
          // If we were previously over a link, we always update. We do this so that if the text
 diff --git a/src/config/Config.zig b/src/config/Config.zig
-index 19667ab70..3763ae898 100644
+index 19667ab70..c46595e33 100644
 --- a/src/config/Config.zig
 +++ b/src/config/Config.zig
-@@ -3895,10 +3895,13 @@ else
+@@ -2539,10 +2539,12 @@ keybind: Keybinds = .{},
+ /// `primary` on Linux and `clipboard` on macOS, and `false` is an alias for
+ /// `none`.
+ ///
+-/// The default value is `primary` on Linux and `none` otherwise.
++/// The default value is `primary` on Linux and `clipboard` otherwise.
++/// (Ghostty Dock: upstream 1.4 made it `none` on macOS, which quietly stopped
++/// selecting from copying. Dock keeps selecting as copying; set `none` to stop.)
+ @"copy-on-select": CopyOnSelect = switch (builtin.target.os.tag) {
+     .linux => .primary,
+-    else => .none,
++    else => .clipboard,
+ },
+ 
+ /// The action to take when the user right-clicks on the terminal surface.
+@@ -3895,10 +3897,13 @@ else
  /// notifications using certain escape sequences such as OSC 9 or OSC 777.
  @"desktop-notifications": bool = true,
  
