@@ -170,8 +170,17 @@ Built from $1. Signed: $2. Needs a Mac with Apple silicon.
 curl -fsSL https://raw.githubusercontent.com/andrewbakercloudscale/ghossty-dock/main/get.sh | bash
 \`\`\`
 
-Or download the zip, unzip it, and run \`bash "Ghostty Dock/install.sh"\` (a downloaded zip must first be allowed in System Settings → Privacy & Security unless it is notarized).
+Or download **Ghostty-Dock.zip** below, unzip it, and run \`bash "Ghostty Dock/install.sh"\`. $(notarized_note "$2")
 EOM
+}
+
+# What a downloaded zip needs before macOS opens it, by how it was signed.
+function notarized_note() {
+    if [[ "$1" == *notarized* ]]; then
+        echo "It is signed with Developer ID and notarized by Apple, so macOS opens it without asking."
+    else
+        echo "This one is not notarized: allow it in System Settings → Privacy & Security first (the curl line above needs no such step)."
+    fi
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
