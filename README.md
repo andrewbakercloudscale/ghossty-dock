@@ -233,6 +233,8 @@ reports each session's status.
   **Copy** and **Save to Downloads** sit in its top right corner: on a
   thumbnail while the pointer is over it, always in the viewer. Saved copies
   are named `Image #84.png` and never replace a file.
+- **`[Image #N]` in the terminal**: point at it to see that image beside
+  the pointer; click it to open it in the viewer.
 - Click a row's **Undock** icon (↗, under ✕; or right-click → Undock to Its Own Window) to move that session out
   to its own Ghostty window: claude is stopped and resumed there at once.
 - **Undocked**: Claude Code sessions in their own Ghostty windows are listed
