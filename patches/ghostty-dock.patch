@@ -13326,10 +13326,10 @@ index 000000000..266758780
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 000000000..7b6ce8ae5
+index 000000000..2afa6a08f
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2627 @@
+@@ -0,0 +1,2647 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -13642,6 +13642,10 @@ index 000000000..7b6ce8ae5
 +    /// The tab that was selected when the app last ran, put back once a
 +    /// restart has reopened the tabs: until then the last tab opened won.
 +    private lazy var selectionToRestore: [String: Any]? = DockSessions.loadSelection()
++    /// Set once you click, type or pick a tab while a start is still putting
++    /// tabs back: the old selection is then never restored over your choice.
++    private var userPicked = false
++    private var pickMonitor: Any?
 +    private let launchedAt = Date()
 +    private var tabCount = 0
 +    private var tabCountSince = Date()
@@ -14973,6 +14977,7 @@ index 000000000..7b6ce8ae5
 +    /// is brought up just after, once the sidebar has drawn that, however
 +    /// long the tab then takes.
 +    func click(_ row: Row) {
++        userPicked = true
 +        let target = row.id
 +        pendingSelect = target
 +        func mark(_ r: inout Row) { r.selected = r.id == target }
@@ -14995,6 +15000,7 @@ index 000000000..7b6ce8ae5
 +    }
 +
 +    func select(_ row: Row) {
++        userPicked = true
 +        pendingSelect = nil
 +        guard let controller = row.controller, let window = controller.window else { return }
 +        if let sid = row.sessionId { DockNotices.shared.readAll(sessionId: sid) }
@@ -15230,6 +15236,20 @@ index 000000000..7b6ce8ae5
 +    /// bringing the app forward. After that, records the selection.
 +    private func restoreOrSaveSelection(_ rows: [Row]) {
 +        if rows.count != tabCount { tabCount = rows.count; tabCountSince = Date() }
++        if selectionToRestore != nil, pickMonitor == nil, !userPicked {
++            pickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
++                self?.userPicked = true
++                return event
++            }
++        }
++        if selectionToRestore != nil, userPicked {
++            DockLog.sessions.notice("not restoring the old selection: you picked a tab")
++            selectionToRestore = nil
++        }
++        if selectionToRestore == nil, let monitor = pickMonitor {
++            NSEvent.removeMonitor(monitor)
++            pickMonitor = nil
++        }
 +        if let want = selectionToRestore {
 +            let waited = Date().timeIntervalSince(launchedAt)
 +            guard waited < 180 else { selectionToRestore = nil; return }
