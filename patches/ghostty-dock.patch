@@ -12562,10 +12562,10 @@ index 000000000..36369243a
 +}
 diff --git a/macos/Sources/Features/Dock/DockScreenGate.swift b/macos/Sources/Features/Dock/DockScreenGate.swift
 new file mode 100644
-index 000000000..1ed1409b0
+index 000000000..f321688a1
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockScreenGate.swift
-@@ -0,0 +1,159 @@
+@@ -0,0 +1,190 @@
 +import AppKit
 +import SwiftUI
 +
@@ -12584,6 +12584,8 @@ index 000000000..1ed1409b0
 +        let started: Int
 +        let pid: Int
 +        var id: String { session_id }
++        /// One wait: the same session waits again with a new start.
++        var key: String { "\(session_id)@\(started)" }
 +    }
 +
 +    @Published private(set) var waits: [Wait] = []
@@ -12634,11 +12636,26 @@ index 000000000..1ed1409b0
 +
 +    private func poll() {
 +        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-+        let found = files.filter { $0.pathExtension == "json" }
-+            .compactMap { try? JSONDecoder().decode(Wait.self, from: Data(contentsOf: $0)) }
-+            // A hook that died left its file; a pid that is no pid_t would trap.
-+            .filter { pid_t(exactly: $0.pid).map { kill($0, 0) == 0 } ?? false }
++        let now = Int(Date().timeIntervalSince1970)
++        let live = files.filter { $0.pathExtension == "json" }
++            .compactMap { url -> Wait? in
++                guard let w = try? JSONDecoder().decode(Wait.self, from: Data(contentsOf: url)) else { return nil }
++                // A hook that died left its file; a pid that is no pid_t would trap.
++                // The pid alone was not enough: a hook killed on 3 Dec left its file,
++                // its pid came back as another program, and the banner returned with
++                // Go Now answering no one, so a click only reset the pause. No hook
++                // waits past its 600 s timeout, so an older file is a dead one.
++                let alive = pid_t(exactly: w.pid).map { kill($0, 0) == 0 } ?? false
++                guard alive, now - w.started < Self.hookTimeout else {
++                    try? FileManager.default.removeItem(at: url)
++                    return nil
++                }
++                return w
++            }
 +            .sorted { $0.started < $1.started }
++        // Forget answers whose wait has ended; a new wait has a new key.
++        answered.formIntersection(live.map(\.key))
++        let found = live.filter { !answered.contains($0.key) }
 +        if found != waits { waits = found }
 +        if !found.isEmpty { idle = Self.idleSeconds() }
 +        if found.isEmpty, let a = awake {
@@ -12657,8 +12674,22 @@ index 000000000..1ed1409b0
 +        return Int(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any))
 +    }
 +
-+    func go(_ w: Wait) { touch("\(w.session_id).go") }
-+    func stop(_ w: Wait) { touch("\(w.session_id).stop") }
++    /// The hook's own timeout: no wait outlives it.
++    static let hookTimeout = 600
++    /// Waits answered here: hidden at once rather than when the hook next
++    /// looks (up to a second later), so the click itself, which counts as
++    /// input, never shows as "waiting while you type".
++    private var answered: Set<String> = []
++
++    func go(_ w: Wait) { answer(w, "go") }
++    func stop(_ w: Wait) { answer(w, "stop") }
++
++    private func answer(_ w: Wait, _ how: String) {
++        touch("\(w.session_id).\(how)")
++        answered.insert(w.key)
++        waits.removeAll { $0.session_id == w.session_id }
++        if waits.isEmpty { hide() }
++    }
 +
 +    private func touch(_ name: String) {
 +        FileManager.default.createFile(atPath: dir.appendingPathComponent(name).path, contents: Data())
