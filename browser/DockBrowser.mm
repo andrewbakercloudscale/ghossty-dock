@@ -282,6 +282,13 @@ class DockClient : public CefClient,
   NSView* inner = (__bridge NSView*)browser->GetHost()->GetWindowHandle();
   NSWindow* stray = inner.window;
   [inner removeFromSuperview];
+  // Out of sight for good: Chromium, or macOS bringing the app's windows
+  // forward, could order it in again, and it showed as an empty window.
+  stray.alphaValue = 0;
+  stray.ignoresMouseEvents = YES;
+  stray.excludedFromWindowsMenu = YES;
+  stray.collectionBehavior = NSWindowCollectionBehaviorTransient | NSWindowCollectionBehaviorIgnoresCycle;
+  [stray setFrame:NSMakeRect(-20000, -20000, 1, 1) display:NO];
   [stray orderOut:nil];
   inner.frame = self.bounds;
   inner.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
