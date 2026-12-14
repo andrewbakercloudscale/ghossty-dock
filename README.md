@@ -33,8 +33,9 @@ You need a Mac with Apple silicon (M1 or newer) and macOS 13 or later.
   from its own S3 bucket, build it on each Mac and sign it with its own
   Developer ID: see [For organisations](#for-organisations-your-own-mirror-building-on-the-mac-your-own-signature).
 - To remove: `bash ~/.local/share/ghostty-dock/install.sh --uninstall && rm -rf ~/.local/share/ghostty-dock`
-- **About → Share with a friend** (or Help → Share Ghostty Dock with a
-  Friend…) sends the install line by Messages, WhatsApp, Mail or AirDrop.
+- **Help → Share Ghostty Dock with a Friend…** opens a small Share window:
+  the message, **Share…** (Messages, WhatsApp, Mail or AirDrop), and buttons
+  to copy the message or just the install line. About has a Share button too.
 
 ### From source
 

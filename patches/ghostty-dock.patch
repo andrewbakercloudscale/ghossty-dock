@@ -385,10 +385,10 @@ index 000000000..d6dd4fa5b
 +}
 diff --git a/macos/Sources/Features/Dock/DockAbout.swift b/macos/Sources/Features/Dock/DockAbout.swift
 new file mode 100644
-index 000000000..cc3799838
+index 000000000..27349cf29
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockAbout.swift
-@@ -0,0 +1,429 @@
+@@ -0,0 +1,501 @@
 +import AppKit
 +import SwiftUI
 +
@@ -808,14 +808,86 @@ index 000000000..cc3799838
 +
 +        @objc func about() { DockAboutWindow.shared.show() }
 +
-+        /// The share sheet, from the About window's top.
-+        @objc func share() {
-+            DockAboutWindow.shared.show()
-+            guard let view = NSApp.keyWindow?.contentView else { return }
-+            let anchor = NSRect(x: view.bounds.midX, y: view.bounds.maxY - 150, width: 1, height: 1)
-+            NSSharingServicePicker(items: [DockAboutView.shareMessage])
-+                .show(relativeTo: anchor, of: view, preferredEdge: .minY)
++        /// Its own small Share window, not the About pane.
++        @objc func share() { DockShareWindow.shared.show() }
++    }
++}
++
++/// Help → Share Ghostty Dock with a Friend…: the message a friend gets, and
++/// ways to send it.
++final class DockShareWindow {
++    static let shared = DockShareWindow()
++    private var window: NSWindow?
++
++    func show() {
++        if window == nil {
++            let w = NSWindow(contentViewController: NSHostingController(rootView: DockShareView()))
++            w.title = "Share Ghostty Dock"
++            DockEscape.closes(w)
++            w.styleMask = [.titled, .closable]
++            w.isReleasedWhenClosed = false
++            w.center()
++            window = w
 +        }
++        NSApp.activate(ignoringOtherApps: true)
++        window?.makeKeyAndOrderFront(nil)
++    }
++
++    func close() { window?.close() }
++}
++
++struct DockShareView: View {
++    @State private var copied: String?
++    @AppStorage(DockSettings.themeKey) private var themeName = ""
++
++    var body: some View {
++        VStack(alignment: .leading, spacing: 14) {
++            HStack(spacing: 14) {
++                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
++                VStack(alignment: .leading, spacing: 2) {
++                    Text("Share Ghostty Dock").font(.title2.weight(.bold)).foregroundStyle(DockPalette.text)
++                    Text("Send a friend what it is and the one line that installs it.")
++                        .font(.callout).foregroundStyle(DockPalette.grey)
++                }
++            }
++            Text(DockAboutView.shareMessage)
++                .font(.system(size: 12)).foregroundStyle(DockPalette.text)
++                .textSelection(.enabled)
++                .fixedSize(horizontal: false, vertical: true)
++                .padding(12)
++                .frame(maxWidth: .infinity, alignment: .leading)
++                .background(RoundedRectangle(cornerRadius: 8).fill(DockPalette.surface))
++            HStack(spacing: 8) {
++                ShareLink(item: DockAboutView.shareMessage, subject: Text("Ghostty Dock"),
++                          message: Text(DockAboutView.shareMessage)) {
++                    Label("Share…", systemImage: "square.and.arrow.up")
++                }
++                .buttonStyle(DockFilledButton(color: DockPalette.blue))
++                .help("Messages, Mail, AirDrop, WhatsApp and more")
++                copyButton("Copy message", DockAboutView.shareMessage)
++                copyButton("Copy install line", DockAboutView.installCommand)
++                Spacer()
++                Button("Done") { DockShareWindow.shared.close() }
++                    .keyboardShortcut(.defaultAction)
++            }
++        }
++        .padding(20)
++        .frame(width: 520)
++        .background(DockPalette.base)
++        .environment(\.colorScheme, DockPalette.scheme)
++        .id(themeName)
++    }
++
++    private func copyButton(_ title: String, _ text: String) -> some View {
++        Button {
++            NSPasteboard.general.clearContents()
++            NSPasteboard.general.setString(text, forType: .string)
++            copied = title
++            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if copied == title { copied = nil } }
++        } label: {
++            Label(copied == title ? "Copied" : title, systemImage: copied == title ? "checkmark" : "doc.on.doc")
++        }
++        .buttonStyle(DockPillButton(color: DockPalette.blue))
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockAgentCatalog.swift b/macos/Sources/Features/Dock/DockAgentCatalog.swift
