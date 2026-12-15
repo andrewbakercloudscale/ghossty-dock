@@ -5837,10 +5837,10 @@ index 0000000..32c1fe5
 +}
 diff --git a/src/apprt/gtk/class/dock_browser.zig b/src/apprt/gtk/class/dock_browser.zig
 new file mode 100644
-index 0000000..7293474
+index 0000000..da013bc
 --- /dev/null
 +++ b/src/apprt/gtk/class/dock_browser.zig
-@@ -0,0 +1,492 @@
+@@ -0,0 +1,516 @@
 +//! Ghostty Dock: the browser beside the terminal (DockBrowser.swift,
 +//! DockBrowserTabs.swift), one per terminal tab, right of the viewer: a
 +//! WebKitGTK 6.0 view per page, with tabs (+ for a new one, × to close),
@@ -5920,6 +5920,8 @@ index 0000000..7293474
 +    strip: *gtk.Box,
 +    entry: *gtk.Entry,
 +    stack: *gtk.Stack,
++    /// Shown instead of pages when WebKit's sandbox can't start.
++    notice: ?*gtk.Widget = null,
 +
 +    pub fn init(self: *Browser, side: *Side) void {
 +        const pane = gtk.Box.new(.vertical, 0);
@@ -5996,6 +5998,7 @@ index 0000000..7293474
 +    /// A page ready (at the last address when there is none yet); open
 +    /// too if `show`.
 +    pub fn prepare(self: *Browser, show_it: bool) bool {
++        if (!wk.sandboxUsable()) return self.showNotice(show_it);
 +        if (self.tabs.items.len == 0) {
 +            const last = DockState.get().settings.get(.@"browser.lastAddress");
 +            if (!self.newTab(if (last.len > 0) last else "about:blank", true, null)) return false;
@@ -6006,6 +6009,11 @@ index 0000000..7293474
 +
 +    /// A link from the terminal: a new tab at the end, and the browser open.
 +    pub fn show(self: *Browser, url: []const u8) void {
++        if (!wk.sandboxUsable()) {
++            _ = self.showNotice(true);
++            log.warn("browser: not opening {s}: WebKit's sandbox can't start", .{url});
++            return;
++        }
 +        if (!self.newTab(url, true, null)) return;
 +        self.setOpen(true);
 +        log.info("browser: opened {s}", .{url});
@@ -6014,7 +6022,7 @@ index 0000000..7293474
 +    pub fn setOpen(self: *Browser, open: bool) void {
 +        const was = self.open;
 +        self.open = open;
-+        const shown = open and self.tabs.items.len > 0;
++        const shown = open and (self.tabs.items.len > 0 or self.notice != null);
 +        if (shown) {
 +            const st = DockState.get();
 +            const w = pure.clampWidth(st.settings.get(.@"browser.width"), self.side.available(viewerPane(self.side)));
@@ -6029,8 +6037,22 @@ index 0000000..7293474
 +        }
 +    }
 +
++    /// In place of pages when WebKit's sandbox can't start (a web view
++    /// would abort the app): why, and how to allow it. False: no pages.
++    fn showNotice(self: *Browser, show_it: bool) bool {
++        if (self.notice == null) {
++            const n = wk.unavailablePage("browser");
++            _ = self.stack.addChild(n);
++            self.notice = n;
++        }
++        self.stack.setVisibleChild(self.notice.?);
++        if (show_it) self.setOpen(true);
++        return false;
++    }
++
 +    /// A tab at the end (+), or after `opener` for a link it opened.
 +    fn newTab(self: *Browser, url: []const u8, select_it: bool, opener: ?*BTab) bool {
++        if (!wk.sandboxUsable()) return self.showNotice(true);
 +        const t = alloc.create(BTab) catch return false;
 +        const u = alloc.dupeZ(u8, url) catch {
 +            alloc.destroy(t);
@@ -6137,6 +6159,8 @@ index 0000000..7293474
 +        try jw.write(self.open);
 +        try jw.objectField("shown");
 +        try jw.write(self.pane.as(gtk.Widget).getVisible() != 0);
++        try jw.objectField("notice");
++        try jw.write(self.notice != null);
 +        try jw.objectField("address");
 +        try jw.write(std.mem.span(self.entry.as(gtk.Editable).getText()));
 +        try jw.objectField("tabs");
@@ -33510,10 +33534,10 @@ index 0000000..6f0aec8
 +}
 diff --git a/src/apprt/gtk/class/dock_viewer.zig b/src/apprt/gtk/class/dock_viewer.zig
 new file mode 100644
-index 0000000..3c762e3
+index 0000000..a147ea3
 --- /dev/null
 +++ b/src/apprt/gtk/class/dock_viewer.zig
-@@ -0,0 +1,1373 @@
+@@ -0,0 +1,1391 @@
 +//! Ghostty Dock: the file viewer beside the terminal (DockViewer.swift,
 +//! DockViewerView.swift, DockViewerScheme.swift), and the home of the
 +//! browser beside it (dock_browser.zig).
@@ -33852,6 +33876,8 @@ index 0000000..3c762e3
 +    strip: *gtk.Box,
 +    path_label: *gtk.Label,
 +    stack: *gtk.Stack,
++    /// Shown instead of pages when WebKit's sandbox can't start.
++    notice: ?*gtk.Widget = null,
 +
 +    fn init(self: *Viewer, side: *Side) void {
 +        const pane = gtk.Box.new(.vertical, 0);
@@ -33921,7 +33947,7 @@ index 0000000..3c762e3
 +    pub fn toggle(self: *Viewer) void {
 +        if (self.open) {
 +            self.setOpen(false);
-+        } else if (self.files.items.len == 0) {
++        } else if (self.files.items.len == 0 and self.notice == null) {
 +            beep();
 +        } else {
 +            self.setOpen(true);
@@ -33931,7 +33957,7 @@ index 0000000..3c762e3
 +    pub fn setOpen(self: *Viewer, open: bool) void {
 +        const was = self.open;
 +        self.open = open;
-+        const shown = open and self.files.items.len > 0;
++        const shown = open and (self.files.items.len > 0 or self.notice != null);
 +        if (shown) {
 +            const st = DockState.get();
 +            const w = pure.clampWidth(st.settings.get(.@"viewer.width"), self.side.available(browserPane(self.side)));
@@ -33953,6 +33979,20 @@ index 0000000..3c762e3
 +            if (show) self.setOpen(true);
 +            return;
 +        };
++        if (!wk.sandboxUsable()) {
++            // A web view would abort the app: say why instead.
++            if (self.notice == null) {
++                const n = wk.unavailablePage("viewer");
++                _ = self.stack.addChild(n);
++                self.notice = n;
++            }
++            self.stack.setVisibleChild(self.notice.?);
++            var buf: [std.fs.max_path_bytes + 1]u8 = undefined;
++            self.path_label.setLabel((std.fmt.bufPrintZ(&buf, "{s}", .{path}) catch "").ptr);
++            if (show) self.setOpen(true);
++            log.warn("viewer: not opening {s}: WebKit's sandbox can't start", .{path});
++            return;
++        }
 +        const f = self.newFile(path, line) orelse return;
 +        self.files.append(alloc, f) catch {
 +            freeFile(f, true);
@@ -34850,6 +34890,8 @@ index 0000000..3c762e3
 +        try jw.write(side.viewer.open);
 +        try jw.objectField("shown");
 +        try jw.write(side.viewer.pane.as(gtk.Widget).getVisible() != 0);
++        try jw.objectField("notice");
++        try jw.write(side.viewer.notice != null);
 +        try jw.objectField("width");
 +        try jw.write(side.viewer.pane.as(gtk.Widget).getWidth());
 +        try jw.objectField("selected");
@@ -34889,10 +34931,10 @@ index 0000000..3c762e3
 +}
 diff --git a/src/apprt/gtk/class/dock_webkit.zig b/src/apprt/gtk/class/dock_webkit.zig
 new file mode 100644
-index 0000000..9cf22f5
+index 0000000..ba3c838
 --- /dev/null
 +++ b/src/apprt/gtk/class/dock_webkit.zig
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,223 @@
 +//! Ghostty Dock: the few WebKitGTK 6.0 (and libsoup 3, JavaScriptCore)
 +//! calls the viewer and browser use. zig-gobject has no WebKit bindings,
 +//! so these are hand-written extern declarations against the C API
@@ -34900,10 +34942,21 @@ index 0000000..9cf22f5
 +//!
 +//! A WebKitWebView is a GtkWidget: `newView` returns it as one, and
 +//! `asView` turns it back for the webkit_* calls.
++//!
++//! WebKit runs its web and D-Bus proxy processes under bubblewrap. Where
++//! bwrap may not set up a user namespace (Ubuntu 23.10 and later restrict
++//! them through AppArmor for apps without a profile), WebKit calls
++//! g_error and the whole app dies. `sandboxUsable` checks once, before
++//! the first view, and the viewer and browser show `unavailablePage`
++//! instead of a view when it fails.
++const std = @import("std");
 +const gobject = @import("gobject");
 +const glib = @import("glib");
 +const gio = @import("gio");
 +const gtk = @import("gtk");
++const adw = @import("adw");
++
++const log = std.log.scoped(.gtk_dock_webkit);
 +
 +pub const WebView = opaque {};
 +pub const WebContext = opaque {};
@@ -34984,6 +35037,78 @@ index 0000000..9cf22f5
 +pub const soup_headers_response: c_int = 1;
 +pub extern fn soup_message_headers_new(kind: c_int) *SoupMessageHeaders;
 +pub extern fn soup_message_headers_append(h: *SoupMessageHeaders, name: [*:0]const u8, value: [*:0]const u8) void;
++
++var sandbox: enum { unknown, usable, blocked } = .unknown;
++
++/// Whether WebKit's sandbox can start here (checked once). False means a
++/// web view would take the app down: show `unavailablePage` instead.
++pub fn sandboxUsable() bool {
++    switch (sandbox) {
++        .usable => return true,
++        .blocked => return false,
++        .unknown => {},
++    }
++    const ok = probeSandbox();
++    sandbox = if (ok) .usable else .blocked;
++    if (!ok) log.warn("bubblewrap cannot start here, so WebKit's sandbox would abort the app; the viewer and browser stay off", .{});
++    return ok;
++}
++
++/// Runs bwrap the way WebKit needs it to work: a user namespace and a
++/// bind mount. No bwrap at all, or a sandbox the user turned off, is
++/// WebKit's own business (it may be built without the sandbox), so those
++/// count as usable.
++fn probeSandbox() bool {
++    if (std.posix.getenv("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS")) |v| if (v.len > 0) return true;
++    var child = std.process.Child.init(&.{ "bwrap", "--ro-bind", "/", "/", "true" }, std.heap.c_allocator);
++    child.stdin_behavior = .Ignore;
++    child.stdout_behavior = .Ignore;
++    child.stderr_behavior = .Ignore;
++    const term = child.spawnAndWait() catch |err| return err == error.FileNotFound;
++    return switch (term) {
++        .Exited => |code| code == 0,
++        else => false,
++    };
++}
++
++/// What the viewer or browser (`what`) shows in place of its pages when
++/// the sandbox is blocked: why, and the AppArmor profile that allows it,
++/// for this binary.
++pub fn unavailablePage(comptime what: [:0]const u8) *gtk.Widget {
++    const page = adw.StatusPage.new();
++    page.setIconName("dialog-warning-symbolic");
++    page.setTitle("The " ++ what ++ " can't open here");
++    page.setDescription("Its web engine (WebKitGTK) shows pages inside a sandbox, and this system " ++
++        "won't let Ghostty Dock start one. On Ubuntu 23.10 and later, AppArmor blocks it for apps " ++
++        "without a profile. To allow it, run this in a terminal, then restart Ghostty Dock:");
++
++    var exe_buf: [std.fs.max_path_bytes]u8 = undefined;
++    const exe = std.fs.selfExePath(&exe_buf) catch "/path/to/ghostty-dock/bin/ghostty";
++    var cmd_buf: [std.fs.max_path_bytes + 512]u8 = undefined;
++    const cmd = std.fmt.bufPrintZ(&cmd_buf,
++        \\sudo tee /etc/apparmor.d/ghostty-dock >/dev/null <<'EOF'
++        \\abi <abi/4.0>,
++        \\include <tunables/global>
++        \\
++        \\profile ghostty-dock {s} flags=(unconfined) {{
++        \\  userns,
++        \\  include if exists <local/ghostty-dock>
++        \\}}
++        \\EOF
++        \\sudo apparmor_parser -r /etc/apparmor.d/ghostty-dock
++    , .{exe}) catch "sudo apparmor_parser -r /etc/apparmor.d/ghostty-dock";
++    const label = gtk.Label.new(cmd.ptr);
++    label.setSelectable(1);
++    label.setXalign(0);
++    label.as(gtk.Widget).addCssClass("monospace");
++    label.as(gtk.Widget).setHalign(.center);
++    page.setChild(label.as(gtk.Widget));
++
++    const w = page.as(gtk.Widget);
++    w.setVexpand(1);
++    w.setHexpand(1);
++    return w;
++}
 +
 +/// A new WebKitWebView, as a widget.
 +pub fn newView() *gtk.Widget {

@@ -36,8 +36,10 @@ VIEW="$GHOSTTY_DOCK_DEBUG_VIEWER"
 # The page: installed beside the binary by dock-build.sh, else the repo's.
 BIN_DIR=$(cd "$(dirname "$DOCK_BIN")" && pwd)
 [ -f "$BIN_DIR/../share/ghostty-dock/viewer/viewer.html" ] || export GHOSTTY_DOCK_VIEWER_DIR="$DOCK_ROOT/Resources/viewer"
-# WebKit in a VM under Xvfb: no GPU, and no user namespaces for its sandbox
-# on Ubuntu 24.04 (AppArmor); both are about the test machine, not the app.
+# WebKit under Xvfb: no GPU. And Ubuntu 23.10+ AppArmor forbids its
+# sandbox's user namespaces; that is about real users too (the app shows a
+# notice instead of pages, tests/linux/sandbox-test.sh), but this test is
+# about the pages, so it turns the sandbox off where it is blocked.
 export WEBKIT_DISABLE_DMABUF_RENDERER=1
 [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] &&
     export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1

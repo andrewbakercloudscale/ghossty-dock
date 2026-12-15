@@ -90,12 +90,45 @@ protocol, which chrome-devtools-mcp cannot use), so on Linux:
 as JSON: the viewer's files (path, line, folder, and what each page drew,
 read from inside the page: rendered, kind md/code/folder/image, first
 heading, tables, task-list items, highlighted tokens, line numbers,
-scrollY), and the browser's tabs (url, title, selected) and address.
+scrollY), whether each pane shows the sandbox notice (`notice`), and the
+browser's tabs (url, title, selected) and address.
 
 Under Xvfb in a VM the test sets `WEBKIT_DISABLE_DMABUF_RENDERER=1`, and
 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` only where Ubuntu's AppArmor
 forbids the user namespaces WebKit's sandbox needs; the app itself sets
 neither.
+
+## When WebKit's sandbox can't start
+
+WebKit runs its web and D-Bus proxy processes under bubblewrap. On Ubuntu
+23.10 and later, AppArmor stops bubblewrap from setting up a user namespace
+for apps without a profile, and WebKit then calls `g_error`: the first page
+used to take the whole app down, windows and all (the tabs survived in
+their holders).
+
+`class/dock_webkit.zig` (`sandboxUsable`) now runs bwrap once, the way
+WebKit needs it, before the first web view. If it fails, the viewer and
+browser show a notice in place of their pages, with the AppArmor profile
+that allows it for this binary, and the app logs a warning. No bwrap at all,
+or `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS` set, is left to WebKit.
+
+The profile (the same shape Ubuntu ships for Epiphany):
+
+```
+abi <abi/4.0>,
+include <tunables/global>
+
+profile ghostty-dock /path/to/ghostty-dock/bin/ghostty flags=(unconfined) {
+  userns,
+  include if exists <local/ghostty-dock>
+}
+```
+
+saved as `/etc/apparmor.d/ghostty-dock` and loaded with
+`sudo apparmor_parser -r /etc/apparmor.d/ghostty-dock`, then restart the app.
+
+`tests/linux/sandbox-test.sh` puts a bwrap that fails the same way first on
+PATH, so it holds on any machine, including VMs where AppArmor allows it.
 
 ## Known limits
 
