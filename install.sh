@@ -147,7 +147,10 @@ function install_hooks() {
     # until you pause typing, so its timeout is long. It also holds a Bash
     # command that opens a page, and is the BROWSER of Claude's commands, so
     # a script's own webbrowser.open waits too instead of jumping ahead.
-    jq --arg cmd "$cmd" --arg context "$context" --arg gate "$gate" --argjson events "$events_json" '
+    # tui "default" keeps Claude in its classic view, where the terminal owns
+    # the selection, so typing over a selected word replaces it; without it
+    # the app starts Claude fullscreen. A tui you already chose is kept.
+    jq--arg cmd "$cmd" --arg context "$context" --arg gate "$gate" --argjson events "$events_json" '
         def has($name): any(.hooks[]?; (.command // "") | contains($name));
         reduce $events[] as $ev (.;
             .hooks[$ev] = ((.hooks[$ev] // []) as $list
@@ -167,6 +170,7 @@ function install_hooks() {
             | if any($list[]; .matcher == "Bash" and has("ghostty-dock-screen-gate")) then $list
               else $list + [{matcher: "Bash", hooks: [{type: "command", command: $gate, timeout: 600}]}] end)
         | .env.BROWSER //= ($gate + " --open %s")
+        | .tui //= "default"
     ' "$SETTINGS" >"$tmp" && jq -e . "$tmp" >/dev/null && mv -f "$tmp" "$SETTINGS" || {
         rm -f "$tmp"
         print_error "could not update $SETTINGS (backup: $backup)"
