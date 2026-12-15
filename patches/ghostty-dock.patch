@@ -25407,7 +25407,7 @@ index 840dac6ec..fc0a6071f 100644
      rt_app: *apprt.App,
      mailbox: *Queue,
 diff --git a/src/Surface.zig b/src/Surface.zig
-index 369bb2399..ab709cac4 100644
+index 369bb2399..7fd1241b5 100644
 --- a/src/Surface.zig
 +++ b/src/Surface.zig
 @@ -2866,7 +2866,10 @@ pub fn keyCallback(
@@ -25421,7 +25421,106 @@ index 369bb2399..ab709cac4 100644
              (self.mouse.mods.shift and !self.mouseShiftCapture(false)))
          {
              // Refresh our link state
-@@ -4062,6 +4065,13 @@ pub fn mouseButtonCallback(
+@@ -2935,6 +2938,13 @@ pub fn keyCallback(
+         break :event copy;
+     };
+ 
++    // Ghostty Dock: typing over text selected on the line being typed on
++    // replaces it; Backspace or Delete just removes it.
++    if (try self.replaceSelectionOnType(event)) {
++        try self.queueRender();
++        return .consumed;
++    }
++
+     // Encode and send our key. If we didn't encode anything, then we
+     // return the effect as ignored.
+     if (try self.encodeKey(
+@@ -2981,6 +2991,84 @@ pub fn keyCallback(
+     return .consumed;
+ }
+ 
++/// Ghostty Dock: text selected on the line being typed on (a shell or a
++/// Claude prompt) goes first when a key types text, or is Backspace or
++/// Delete, as in an editor. The program only knows its cursor, so the
++/// cursor goes to the selection's end with arrow keys and the selection is
++/// erased with Backspace. Returns true when the key was that erase and must
++/// not be sent too.
++fn replaceSelectionOnType(self: *Surface, event: input.KeyEvent) !bool {
++    if (event.action == .release) return false;
++    if (event.mods.ctrl or event.mods.super) return false;
++    const erase = event.key == .backspace or event.key == .delete;
++    if (erase) {
++        if (event.mods.alt) return false;
++    } else {
++        // Text only: not Enter, Tab, Escape and the like.
++        if (event.utf8.len == 0 or event.utf8[0] < 0x20 or event.utf8[0] == 0x7f) return false;
++    }
++
++    self.renderer_state.mutex.lockUncancelable(global.io());
++    defer self.renderer_state.mutex.unlock(global.io());
++
++    const t: *terminal.Terminal = &self.io.terminal;
++    // A full-screen program (an editor, a pager) has no line being typed.
++    if (t.screens.active_key == .alternate) return false;
++    const screen: *terminal.Screen = t.screens.active;
++    const sel = screen.selection orelse return false;
++    if (sel.rectangle) return false;
++    const tl = sel.topLeft(screen);
++    const br = sel.bottomRight(screen);
++    const cur = screen.cursor.page_pin.*;
++    // Only a selection on the cursor's own row: that's the line being typed.
++    if (tl.node != cur.node or tl.y != cur.y) return false;
++    if (br.node != cur.node or br.y != cur.y) return false;
++
++    const cells = cur.cells(.all);
++    // Characters stop at the last cell with text: past it is empty screen.
++    var end_text: usize = 0;
++    for (cells, 0..) |c, i| {
++        if (c.hasText()) end_text = i + @as(usize, c.gridWidth());
++    }
++    const Count = struct {
++        fn chars(cs: []const terminal.page.Cell, from: usize, to: usize, limit: usize) usize {
++            var n: usize = 0;
++            var i = from;
++            while (i < @min(to, limit)) : (i += 1) {
++                switch (cs[i].wide) {
++                    .spacer_tail, .spacer_head => {},
++                    .narrow, .wide => n += 1,
++                }
++            }
++            return n;
++        }
++    };
++
++    var start: usize = tl.x;
++    if (start > 0 and cells[start].wide == .spacer_tail) start -= 1;
++    var stop: usize = @as(usize, br.x) + 1;
++    if (cells[br.x].wide == .wide) stop += 1;
++    stop = @min(stop, cells.len);
++    const erase_n = Count.chars(cells, start, stop, end_text);
++    if (erase_n == 0) return false;
++
++    const cx: usize = screen.cursor.x;
++    const left_arrow = if (t.modes.get(.cursor_keys)) "\x1bOD" else "\x1b[D";
++    const right_arrow = if (t.modes.get(.cursor_keys)) "\x1bOC" else "\x1b[C";
++    if (cx < stop) {
++        for (0..Count.chars(cells, cx, stop, end_text)) |_|
++            self.queueIo(.{ .write_stable = right_arrow }, .locked);
++    } else {
++        for (0..Count.chars(cells, stop, cx, end_text)) |_|
++            self.queueIo(.{ .write_stable = left_arrow }, .locked);
++    }
++    for (0..erase_n) |_| self.queueIo(.{ .write_stable = "\x7f" }, .locked);
++
++    try self.setSelection(null);
++    if (self.config.scroll_to_bottom.keystroke) t.scrollViewport(.bottom);
++    return erase;
++}
++
+ /// Maybe handles a binding for a given event and if so returns the effect.
+ /// Returns null if the event is not handled in any way and processing should
+ /// continue.
+@@ -4062,6 +4150,13 @@ pub fn mouseButtonCallback(
              // If we have shift-pressed and we aren't allowed to capture it,
              // then we do not do a mouse report.
              if (mods.shift and !shift_capture) break :report;
@@ -25435,7 +25534,7 @@ index 369bb2399..ab709cac4 100644
  
              // In any other mouse button scenario without shift pressed we
              // clear the selection since the underlying application can handle
-@@ -4768,6 +4778,7 @@ pub fn cursorPosCallback(
+@@ -4768,6 +4863,7 @@ pub fn cursorPosCallback(
          self.mouse.link_point == null or
          (self.mouse.link_point != null and !self.mouse.link_point.?.eql(pos_vp))) and
          (self.io.terminal.flags.mouse_event == .none or
