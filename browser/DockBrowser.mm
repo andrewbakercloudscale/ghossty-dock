@@ -252,6 +252,18 @@ class DockClient : public CefClient,
   IMPLEMENT_REFCOUNTING(DockClient);
 };
 
+// Out of sight for good: Chromium, or macOS bringing the app's windows
+// forward, could order it in again, and it showed as an empty window.
+static void Bury(NSWindow* stray) {
+  if (!stray) return;
+  stray.alphaValue = 0;
+  stray.ignoresMouseEvents = YES;
+  stray.excludedFromWindowsMenu = YES;
+  stray.collectionBehavior = NSWindowCollectionBehaviorTransient | NSWindowCollectionBehaviorIgnoresCycle;
+  if (stray.frame.origin.x > -10000) [stray setFrame:NSMakeRect(-20000, -20000, 1, 1) display:NO];
+  [stray orderOut:nil];
+}
+
 @implementation DockBrowserView {
   CefRefPtr<CefBrowser> _browser;
   // Chromium is closing the page itself: asking it to again is not ours.
@@ -282,14 +294,22 @@ class DockClient : public CefClient,
   NSView* inner = (__bridge NSView*)browser->GetHost()->GetWindowHandle();
   NSWindow* stray = inner.window;
   [inner removeFromSuperview];
-  // Out of sight for good: Chromium, or macOS bringing the app's windows
-  // forward, could order it in again, and it showed as an empty window.
-  stray.alphaValue = 0;
-  stray.ignoresMouseEvents = YES;
-  stray.excludedFromWindowsMenu = YES;
-  stray.collectionBehavior = NSWindowCollectionBehaviorTransient | NSWindowCollectionBehaviorIgnoresCycle;
-  [stray setFrame:NSMakeRect(-20000, -20000, 1, 1) display:NO];
-  [stray orderOut:nil];
+  Bury(stray);
+  // Chromium still owns the window and brings it back when a page or
+  // devtools sizes or shows it (Browser.setWindowBounds): an empty window
+  // titled after the page. Each time, it goes again.
+  if (stray) {
+    NSNotificationCenter* nc = NSNotificationCenter.defaultCenter;
+    for (NSNotificationName name in @[ NSWindowDidResizeNotification, NSWindowDidMoveNotification,
+                                       NSWindowDidChangeOcclusionStateNotification,
+                                       NSWindowDidBecomeKeyNotification, NSWindowDidBecomeMainNotification ]) {
+      __weak NSWindow* weak = stray;
+      [nc addObserverForName:name object:stray queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification*) {
+        NSWindow* w = weak;
+        if (w && (w.isVisible || w.alphaValue > 0 || w.frame.origin.x > -10000)) Bury(w);
+      }];
+    }
+  }
   inner.frame = self.bounds;
   inner.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
   [self addSubview:inner];
