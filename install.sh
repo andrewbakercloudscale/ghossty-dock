@@ -150,7 +150,7 @@ function install_hooks() {
     # tui "default" keeps Claude in its classic view, where the terminal owns
     # the selection, so typing over a selected word replaces it; without it
     # the app starts Claude fullscreen. A tui you already chose is kept.
-    jq--arg cmd "$cmd" --arg context "$context" --arg gate "$gate" --argjson events "$events_json" '
+    jq --arg cmd "$cmd" --arg context "$context" --arg gate "$gate" --argjson events "$events_json" '
         def has($name): any(.hooks[]?; (.command // "") | contains($name));
         reduce $events[] as $ev (.;
             .hooks[$ev] = ((.hooks[$ev] // []) as $list
