@@ -11,6 +11,11 @@
 # release instead, and installs it with get.sh. That is GitHub's, or the
 # mirror update.conf names (scripts/update-config.sh), downloaded or built
 # there as its mode says.
+#
+# On Linux the app is ~/.local/share/ghostty-dock (its version.env stands
+# in for the Info.plist), a clone tracks its own branch (linux-gtk), builds
+# with scripts/linux/build.sh and installs with install.sh, and a release
+# install is ~/.local/share/ghostty-dock-src, updated by its get.sh.
 
 SCRIPT_NAME=$(basename "$0")
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -24,6 +29,18 @@ BRANCH="main"
 REPO="andrewbakercloudscale/ghossty-dock"
 RELEASE=false
 [ -d "$ROOT/.git" ] || RELEASE=true
+LINUX=false
+if [ "$(uname -s)" = Linux ]; then
+    LINUX=true
+    APP="${XDG_DATA_HOME:-$HOME/.local/share}/ghostty-dock"
+    GTK_PATCH="patches/ghostty-dock-gtk.patch"
+    # The branch this clone follows (linux-gtk), not the Mac's main.
+    BRANCH="${GHOSTTY_DOCK_BRANCH:-$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null)}"
+    case "$BRANCH" in "" | HEAD) BRANCH=linux-gtk ;; esac
+    # A git worktree's .git is a file.
+    [ -e "$ROOT/.git" ] && RELEASE=false
+fi
+$LINUX && : "${DOCK_MANAGED_CONF:=/etc/ghostty-dock/update.conf}"
 # shellcheck source=update-config.sh
 source "$ROOT/scripts/update-config.sh" && dock_update_config
 
@@ -60,13 +77,23 @@ function fail() {
 function check_dependencies() {
     local dep deps=(git xcodebuild /usr/libexec/PlistBuddy)
     $RELEASE && deps=(curl jq /usr/libexec/PlistBuddy)
+    if $LINUX; then
+        deps=(git)
+        $RELEASE && deps=(curl jq)
+    fi
     $RELEASE && [[ "$DOCK_UPDATE_URL" == s3://* ]] && deps+=(aws)
     for dep in "${deps[@]}"; do
         command -v "$dep" >/dev/null 2>&1 || { echo "Error: $dep is required" >&2; exit 1; }
     done
 }
 
+# Linux: a key of the installed app's version.env.
+function linux_installed() {
+    [ -f "$APP/version.env" ] && sed -n "s/^$1=//p" "$APP/version.env" | head -1
+}
+
 function installed_commit() {
+    if $LINUX; then linux_installed commit; return; fi
     # PlistBuddy prints "File Doesn't Exist" to stdout.
     [ -f "$APP/Contents/Info.plist" ] && /usr/libexec/PlistBuddy -c "Print :GhosttyDockCommit" "$APP/Contents/Info.plist" 2>/dev/null
 }
@@ -94,6 +121,7 @@ function check() {
 }
 
 function installed_version() {
+    if $LINUX; then linux_installed version; return; fi
     # PlistBuddy prints "File Doesn't Exist" to stdout.
     [ -f "$APP/Contents/Info.plist" ] && /usr/libexec/PlistBuddy -c "Print :GhosttyDockVersion" "$APP/Contents/Info.plist" 2>/dev/null
 }
@@ -201,6 +229,7 @@ function check_release() {
 # but only if it holds nothing the old patch did not (unsaved fork work).
 function sync_vendor() {
     local old="$1"
+    $LINUX && { linux_sync_vendor "$old"; return; }
     [ -d "$SRC" ] || return 0
     git -C "$ROOT" diff --quiet "$old" HEAD -- "$PATCH" scripts/build-terminal.sh && return 0
     local tag old_tag
@@ -224,6 +253,26 @@ function sync_vendor() {
     git -C "$SRC" add macos/Sources && git -C "$SRC" commit -qm "ghostty-dock $(git -C "$ROOT" rev-parse --short HEAD)" ||
         fail "could not commit the new patch in vendor/ghostty"
     log "vendor/ghostty now has the new patch"
+}
+
+# Linux: vendor/ghostty is Ghostty, the Mac patch (branch dock-base) and the
+# GTK patch (branch main). When the pull brought new patches, start it again
+# from them (scripts/linux/build.sh --reset), but only if it holds nothing
+# the old patches did not.
+function linux_sync_vendor() {
+    local old="$1"
+    [ -d "$SRC" ] || return 0
+    git -C "$ROOT" diff --quiet "$old" HEAD -- "$PATCH" "$GTK_PATCH" scripts/build-terminal.sh scripts/linux && return 0
+    [ -z "$(git -C "$SRC" status --porcelain --untracked-files=no 2>/dev/null)" ] ||
+        fail "vendor/ghostty has uncommitted changes; run scripts/linux/build.sh --save-patch first"
+    local only=(. ':(exclude)macos' ':(exclude)zig-out' ':(exclude).zig-cache' ':(exclude,glob)**/.omc/**')
+    if git -C "$SRC" rev-parse -q --verify refs/heads/dock-base >/dev/null; then
+        git -C "$SRC" diff --binary dock-base HEAD -- "${only[@]}" |
+            cmp -s - <(git -C "$ROOT" show "$old:$GTK_PATCH" 2>/dev/null) ||
+            fail "vendor/ghostty differs from the GTK patch it was built from; run scripts/linux/build.sh --save-patch first"
+    fi
+    log "the patches changed; vendor/ghostty starts again from them"
+    "$ROOT/scripts/linux/build.sh" --reset >>"$LOG" 2>&1 || fail "the new patches do not apply; see $LOG"
 }
 
 function install() {
@@ -252,6 +301,12 @@ function install() {
     log "at $(git -C "$ROOT" rev-parse --short HEAD) (was ${old:0:7})"
     sync_vendor "$old"
     log "building (a minute or two)"
+    if $LINUX; then
+        # install.sh builds (scripts/linux/build.sh) and installs the app tree.
+        "$ROOT/install.sh" >>"$LOG" 2>&1 || fail "the build or install failed; see $LOG"
+        restart "$now"
+        return
+    fi
     "$ROOT/scripts/build-terminal.sh" --no-open >>"$LOG" 2>&1 || fail "the build failed; see $LOG"
     "$ROOT/install.sh" --skip-app >>"$LOG" 2>&1 || fail "installing the scripts failed; see $LOG"
     restart "$now"
@@ -266,6 +321,14 @@ function restart() {
     # script; the release get.sh just installed does.
     local restart_script="$ROOT/scripts/restart-dock.sh"
     [ -x "$restart_script" ] || restart_script="$HOME/.local/share/ghostty-dock/scripts/restart-dock.sh"
+    # Linux: only a restart script that knows Linux; else the new app
+    # starts the next time Ghostty Dock is opened.
+    if $LINUX && ! grep -q 'uname -s.*Linux\|Linux.*uname -s\|OSTYPE.*linux' "$restart_script" 2>/dev/null; then
+        log "installed; quit and reopen Ghostty Dock to use the new version"
+        trap - INT TERM HUP
+        rm -f "$LOCK"
+        return
+    fi
     "$restart_script" "${args[@]}" >>"$LOG" 2>&1 || fail "could not restart; see $LOG"
     trap - INT TERM HUP
     rm -f "$LOCK"
@@ -276,6 +339,7 @@ function main() {
     unset CLAUDECODE CLAUDE_PID GHOSTTY_DOCK_SURFACE DOCK_TAB_ID $(compgen -e | grep "^CLAUDE_CODE_")
     # The app starts this with launchd's bare PATH.
     export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    $LINUX && export PATH="$PATH:/snap/bin"
     local mode=""
     local now=false
     local detach=false
@@ -302,8 +366,12 @@ function main() {
         local rest=()
         local a
         for a in "${args[@]}"; do [ "$a" != --detach ] && rest+=("$a"); done
-        nohup perl -MPOSIX=setsid -e 'setsid; exec @ARGV' \
-            /bin/bash "$ROOT/scripts/$SCRIPT_NAME" "${rest[@]}" >/dev/null 2>&1 </dev/null &
+        if $LINUX; then
+            setsid -f /bin/bash "$ROOT/scripts/$SCRIPT_NAME" "${rest[@]}" >/dev/null 2>&1 </dev/null
+        else
+            nohup perl -MPOSIX=setsid -e 'setsid; exec @ARGV' \
+                /bin/bash "$ROOT/scripts/$SCRIPT_NAME" "${rest[@]}" >/dev/null 2>&1 </dev/null &
+        fi
         echo "updating in the background; log: $LOG"
         exit 0
     fi

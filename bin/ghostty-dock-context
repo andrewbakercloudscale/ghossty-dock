@@ -32,7 +32,13 @@ EOM
 function in_dock() {
     [ -n "${GHOSTTY_DOCK_HOLD:-}" ] && return 0
     [ -n "${GHOSTTY_DOCK_SURFACE:-}" ] || return 1
+    local linux=false
+    [ "$(uname -s)" = Darwin ] || linux=true
     if [ -n "${GHOSTTY_DOCK_TEST_APP:-}" ]; then
+        if $linux; then
+            [[ "$GHOSTTY_DOCK_TEST_APP" == *"Ghostty Dock.app"* || "$GHOSTTY_DOCK_TEST_APP" == */ghostty-dock/* ]]
+            return
+        fi
         [[ "$GHOSTTY_DOCK_TEST_APP" == *"Ghostty Dock.app"* ]]
         return
     fi
@@ -40,6 +46,12 @@ function in_dock() {
     for ((hops = 0; pid > 1 && hops < 40; hops++)); do
         comm=$(ps -o comm= -p "$pid" 2>/dev/null) || return 1
         if [ "${comm##*/}" = "ghostty" ] || [ "${comm##*/}" = "Ghostty Dock" ]; then
+            if $linux; then
+                # The binary keeps the name ghostty: Ghostty Dock's lies
+                # under a "ghostty-dock" folder.
+                [[ "$(readlink "/proc/$pid/exe" 2>/dev/null)" == */ghostty-dock/* ]]
+                return
+            fi
             [[ "$comm" == *"Ghostty Dock.app"* ]]
             return
         fi

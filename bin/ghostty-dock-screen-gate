@@ -19,6 +19,14 @@
 # before it opens.
 
 DEPENDENCIES=(jq ioreg)
+# Linux: idle time from GNOME's org.gnome.Mutter.IdleMonitor (gdbus), else
+# xprintidle (X11); a notify-send notification without the app; xdg-open.
+LINUX=false
+[[ $OSTYPE == linux* ]] && LINUX=true && DEPENDENCIES=(jq)
+# Linux: screen-wait and its files are yours alone (0700, 0600); what this
+# opens gets your own umask back.
+USER_UMASK=
+$LINUX && USER_UMASK=$(umask) && umask 077
 SCRIPT_NAME=$(basename "$0")
 STATE_DIR="${GHOSTTY_DOCK_STATE:-$HOME/.local/state/ghostty-dock}"
 GATE_DIR="$STATE_DIR/screen-wait"
@@ -59,6 +67,10 @@ function idle_seconds() {
         IDLE=$(<"$GHOSTTY_DOCK_TEST_IDLE") || IDLE=999
         return
     fi
+    if $LINUX; then
+        linux_idle_seconds
+        return
+    fi
     local out
     out=$(ioreg -c IOHIDSystem -d 4 2>/dev/null)
     if [[ $out =~ \"HIDIdleTime\"\ =\ ([0-9]+) ]]; then
@@ -66,6 +78,28 @@ function idle_seconds() {
     else
         IDLE=""
     fi
+}
+
+# Linux: Mutter's idle monitor (GNOME, Wayland or X11) answers
+# "(uint64 12345,)" in milliseconds; xprintidle prints milliseconds (X11).
+# Neither: IDLE is empty, and the wait ends as on a Mac without ioreg.
+function linux_idle_seconds() {
+    local out
+    IDLE=""
+    out=$(timeout 3 gdbus call --session --dest org.gnome.Mutter.IdleMonitor \
+        --object-path /org/gnome/Mutter/IdleMonitor/Core \
+        --method org.gnome.Mutter.IdleMonitor.GetIdletime 2>/dev/null)
+    if [[ $out =~ uint64\ ([0-9]+) ]]; then
+        IDLE=$((BASH_REMATCH[1] / 1000))
+        return
+    fi
+    out=$(timeout 3 xprintidle 2>/dev/null)
+    [[ $out =~ ^[0-9]+$ ]] && IDLE=$((out / 1000))
+}
+
+# When file $1 last changed (epoch seconds), 0 if it is gone.
+function mtime() {
+    if $LINUX; then stat -c %Y "$1" 2>/dev/null || echo 0; else stat -f %m "$1" 2>/dev/null || echo 0; fi
 }
 
 # Tools that only read and never bring a window up. Not screenshots or
@@ -137,7 +171,7 @@ function wait_for_pause() {
     mkdir -p "$GATE_DIR" 2>/dev/null || return 0
     local lease="$GATE_DIR/lease-$sid" now
     now=$(date +%s)
-    if [ -f "$lease" ] && ((now - $(stat -f %m "$lease" 2>/dev/null || echo 0) < LEASE)); then
+    if [ -f "$lease" ] && ((now - $(mtime "$lease") < LEASE)); then
         touch "$lease"
         return 0
     fi
@@ -158,7 +192,14 @@ function wait_for_pause() {
     rm -f "$GATE_DIR/$sid.go" "$GATE_DIR/$sid.stop"
     trap "rm -f '$wait' '$wait.tmp'" EXIT   # expanded now: \$wait is local
 
-    if ! pgrep -qx ghostty 2>/dev/null && ! pgrep -qx "Ghostty Dock" 2>/dev/null; then
+    if $LINUX; then
+        # Ghostty Dock's binary is ghostty too; no app of yours (another
+        # user's does not show the panel), no panel: a notification.
+        if ! pgrep -u "$(id -u)" -x ghostty >/dev/null 2>&1 && command -v notify-send >/dev/null 2>&1; then
+            notify-send -a "Ghostty Dock" "$name wants the screen" \
+                "$what. Starts when you stop typing for $QUIET seconds." >/dev/null 2>&1 &
+        fi
+    elif ! pgrep -qx ghostty 2>/dev/null && ! pgrep -qx "Ghostty Dock" 2>/dev/null; then
         osascript -e 'on run argv
             display notification (item 2 of argv) with title ((item 1 of argv) & " wants the screen") subtitle ("Starts when you stop typing for " & (item 3 of argv) & " seconds")
         end run' "$name" "$what" "$QUIET" >/dev/null 2>&1 &
@@ -201,6 +242,11 @@ function open_url() {
     for a in "$@"; do [ "$a" = "%s" ] || { url="$a"; break; }; done
     [ -n "$url" ] || exit 1
     local opener="${GHOSTTY_DOCK_TEST_OPENER:-open}"
+    # xdg-open may hand the page to $BROWSER, which is this script.
+    if $LINUX && [ -z "${GHOSTTY_DOCK_TEST_OPENER:-}" ]; then
+        opener=xdg-open
+        unset BROWSER
+    fi
     if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] && [ ! -e "$STATE_DIR/screen-gate-off" ] &&
         command -v jq >/dev/null 2>&1; then
         GIVE_UP=100   # inside the command's own 2-minute timeout
@@ -209,6 +255,7 @@ function open_url() {
             exit 1
         fi
     fi
+    [ -n "$USER_UMASK" ] && umask "$USER_UMASK"
     exec "$opener" "$url"
 }
 

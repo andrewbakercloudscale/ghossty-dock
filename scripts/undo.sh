@@ -12,6 +12,11 @@
 # Then: Ghostty shows in the Dock and Cmd-Tab again (macos-hidden removed),
 # the Finder Quick Actions are restored from their backups, and
 # ghostty-dock-open goes back to opening stock Ghostty.
+#
+# On Linux each session reopens in stock Ghostty (a ghostty on PATH that is
+# not Ghostty Dock's), else gnome-terminal, else x-terminal-emulator, under
+# systemd-inhibit rather than caffeinate. There is no Dock icon or Quick
+# Action to restore there.
 
 DEPENDENCIES=(jq perl open)
 SCRIPT_NAME=$(basename "$0")
@@ -22,6 +27,8 @@ GHOSTTY_APP="/Applications/Ghostty.app"
 GHOSTTY_CONFIG="$HOME/.config/ghostty/config"
 SERVICES="$HOME/Library/Services"
 DISABLED_MARK="$STATE_DIR/disabled"
+LINUX=false
+[ "$(uname -s)" = Linux ] && LINUX=true && DEPENDENCIES=(jq)
 
 
 # "caffeinate -i " to keep the Mac awake while a session runs, as the
@@ -34,7 +41,16 @@ function awake() {
             [[ "$line" == CLAUDE_PANEL_CAFFEINATE=* ]] && opt="${line#*=}"
         done <"$HOME/.config/claude-panel/options"
     opt="${opt//[\"\' ]/}"
-    case "$opt" in [Ff][Aa][Ll][Ss][Ee]|0|[Nn][Oo]|[Oo][Ff][Ff]) ;; *) printf 'caffeinate -i ' ;; esac
+    case "$opt" in [Ff][Aa][Ll][Ss][Ee]|0|[Nn][Oo]|[Oo][Ff][Ff]) return ;; esac
+    if $LINUX; then
+        # systemd-inhibit holds idle and sleep off while claude runs, where
+        # this session may take the lock (else nothing).
+        command -v systemd-inhibit >/dev/null 2>&1 &&
+            timeout 5 systemd-inhibit --what=idle:sleep --who=ghostty-dock --why=check true >/dev/null 2>&1 &&
+            printf "systemd-inhibit --what=idle:sleep --who='Ghostty Dock' --why='A Claude Code session is running' "
+        return
+    fi
+    printf 'caffeinate -i '
 }
 
 # " --debug=<bridge> --debug-file <log>" so a resumed session records why
@@ -95,6 +111,10 @@ function running() {
     pgrep -f -- "claude .*$sid" >/dev/null && return 0
     local pid
     for pid in $(pgrep -f -- 'claude .*--continue'); do
+        if $LINUX; then
+            [ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" = "$cwd" ] && return 0
+            continue
+        fi
         [ "$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')" = "$cwd" ] && return 0
     done
     return 1
@@ -121,6 +141,16 @@ function reopen() {
         echo "  $name: $cmd"
         return
     fi
+    if $LINUX; then
+        local how
+        how=$(linux_reopen "$cwd" "/usr/bin/env $(shell_quote "PATH=$(command_path)") $cmd") || {
+            print_error "$name: no terminal started (install Ghostty or gnome-terminal)"
+            return
+        }
+        print_success "$name: reopened in $how"
+        sleep 1
+        return
+    fi
     # One --command argument: with -e, Ghostty also opened "/bin/zsh" as a tab.
     open -na "$GHOSTTY_APP" --args --window-save-state=never --quit-after-last-window-closed=true \
         --working-directory="$cwd" --command="/usr/bin/env $(shell_quote "PATH=$(command_path)") $cmd" || {
@@ -129,6 +159,27 @@ function reopen() {
     }
     print_success "$name: reopened in its own Ghostty"
     sleep 1
+}
+
+# Linux: runs command $2 in folder $1 in a terminal of its own; prints which.
+function linux_reopen() {
+    local cwd="$1" cmd="$2" g argv=()
+    g=$(command -v ghostty 2>/dev/null)
+    case "$(readlink -f "$g" 2>/dev/null)" in */ghostty-dock/*) g="" ;; esac
+    if [ -n "$g" ]; then
+        argv=("$g" --gtk-single-instance=false --window-save-state=never --quit-after-last-window-closed=true
+            --working-directory="$cwd" --command="$cmd")
+        echo "its own Ghostty"
+    elif command -v gnome-terminal >/dev/null 2>&1; then
+        argv=(gnome-terminal --working-directory="$cwd" -- /bin/sh -c "$cmd")
+        echo "gnome-terminal"
+    elif command -v x-terminal-emulator >/dev/null 2>&1; then
+        argv=(x-terminal-emulator -e /bin/sh -c "$cmd")
+        echo "x-terminal-emulator"
+    else
+        return 1
+    fi
+    (cd "$cwd" && setsid -f "${argv[@]}" </dev/null >/dev/null 2>&1)
 }
 
 function unhide_ghostty() {
@@ -210,6 +261,12 @@ function main() {
     fi
 
     echo "Settings:"
+    if $LINUX; then
+        print_success "nothing to unhide on Linux (no Dock icon setting or Quick Actions)"
+        mkdir -p "$STATE_DIR" && touch "$DISABLED_MARK"
+        print_success "ghostty-dock-open opens stock Ghostty or gnome-terminal again (delete $DISABLED_MARK to undo)"
+        return
+    fi
     unhide_ghostty
     restore_quick_actions
     mkdir -p "$STATE_DIR" && touch "$DISABLED_MARK"

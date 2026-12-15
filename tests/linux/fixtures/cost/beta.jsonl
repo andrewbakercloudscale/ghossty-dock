@@ -1,0 +1,1 @@
+{"type":"assistant","sessionId":"sid-beta","requestId":"req_b1","timestamp":"2020-01-01T10:00:00.000Z","message":{"id":"msg_b1","model":"claude-opus-4-7","role":"assistant","content":[{"type":"text","text":"Big refactor."}],"usage":{"input_tokens":2000000,"output_tokens":800000,"speed":"standard"}}}

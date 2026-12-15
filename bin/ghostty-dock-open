@@ -95,6 +95,10 @@ function main() {
     # Sessions we start must not inherit a Claude Code parent marker
     # (CLAUDE_CODE_CHILD_SESSION turns off their transcript saving).
     unset CLAUDECODE CLAUDE_PID GHOSTTY_DOCK_SURFACE DOCK_TAB_ID $(compgen -e | grep "^CLAUDE_CODE_")
+    if [ "$(uname -s)" = Linux ]; then
+        linux_main "$@"
+        exit $?
+    fi
     local launcher=""
     local folder=""
     local shell=false
@@ -402,6 +406,234 @@ function fallback_new_app() {
         open -na "$GHOSTTY_APP" --args --window-save-state=never --quit-after-last-window-closed=true --working-directory="$folder"
     fi
 }
+
+# ---- Linux ----
+# No AppleScript: the running app is asked over D-Bus. Its app.dock-open
+# action (JSON {"cwd","command","name","window"}) opens a tab; an app
+# without it gets Ghostty's own app.new-window-command (a window). Not
+# running: it is started first. Ghostty Dock not installed, or undone
+# (scripts/undo.sh): stock Ghostty, else gnome-terminal, else
+# x-terminal-emulator. "caffeinate -i " at the start of a command becomes
+# systemd-inhibit --what=idle:sleep (the machine stays awake while it runs).
+
+LINUX_APP_BIN="${GHOSTTY_DOCK_APP_BIN:-${XDG_DATA_HOME:-$HOME/.local/share}/ghostty-dock/bin/ghostty}"
+LINUX_APP_IDS=("${GHOSTTY_DOCK_APP_ID:-consulting.cloudscale.ghosttydock}")
+[ -z "${GHOSTTY_DOCK_APP_ID:-}" ] && LINUX_APP_IDS+=(consulting.cloudscale.ghosttydock-debug)
+LINUX_START_SECS="${GHOSTTY_DOCK_START_TIMEOUT:-20}"
+LINUX_APP_ID=""
+
+function linux_usage() {
+    cat <<EOM
+
+Opens a folder as a new tab in Ghostty Dock.
+
+usage: ${SCRIPT_NAME} [options] <launcher> <folder>
+       ${SCRIPT_NAME} [options] --shell <folder>
+       ${SCRIPT_NAME} [options] --command <command> <folder>
+       ${SCRIPT_NAME} --batch          (lines of "<command><tab><folder>" on stdin)
+
+options:
+    --shell                      Open the user's shell, no launcher
+    --command        <command>   Run this shell command line instead of a launcher
+    --window                     Open a new window instead of a tab
+    --batch                      Open a tab for each line on stdin
+    -h|--help                    Show this help message
+
+(--split, --direction and --print-terminal are macOS only.)
+
+dependencies: gdbus (libglib2.0-bin)
+
+EOM
+    exit 1
+}
+
+function linux_main() {
+    local launcher="" folder="" shell=false command="" window=false positional=()
+    while [ "$1" != "" ]; do
+        case $1 in
+        --shell) shell=true ;;
+        --command)
+            shift
+            command="$1"
+            ;;
+        --window) window=true ;;
+        --batch)
+            linux_open_batch
+            return $?
+            ;;
+        --split | --direction)
+            echo "Error: $1 is not supported on Linux; open a tab instead" >&2
+            return 1
+            ;;
+        --print-terminal) ;; # no AppleScript terminal ids on Linux
+        -h | --help) linux_usage ;;
+        -*)
+            echo "Error: Unknown option '$1'" >&2
+            linux_usage
+            ;;
+        *) positional+=("$1") ;;
+        esac
+        shift
+    done
+    if $shell || [ -n "$command" ]; then
+        folder="${positional[0]:-}"
+    else
+        launcher="${positional[0]:-}"
+        folder="${positional[1]:-}"
+        if [ -z "$launcher" ] || [ ! -x "$launcher" ]; then
+            echo "Error: launcher '$launcher' is not an executable file" >&2
+            linux_usage
+        fi
+    fi
+    if [ -z "$folder" ] || [ ! -d "$folder" ]; then
+        echo "Error: folder '$folder' is not a directory" >&2
+        linux_usage
+    fi
+    folder=$(cd "$folder" && pwd)
+    if [ -n "$launcher" ]; then
+        command="$(shell_quote "$launcher") $(shell_quote "$folder")"
+    elif [ -n "$command" ]; then
+        command="/usr/bin/env $(shell_quote "PATH=$(command_path)") $(linux_awake "$command")"
+    fi
+    local how=tab
+    $window && how=window
+    linux_open "$command" "$folder" "$how"
+}
+
+function linux_open_batch() {
+    local cmd folder failed=0
+    while IFS=$'\t' read -r cmd folder; do
+        [ -n "$cmd" ] || continue
+        [ -d "$folder" ] || folder="$HOME"
+        linux_open "/usr/bin/env $(shell_quote "PATH=$(command_path)") $(linux_awake "$cmd")" "$folder" tab || failed=1
+    done
+    return $failed
+}
+
+# "caffeinate -i <rest>" as systemd-inhibit (idle and sleep held while it
+# runs), or just <rest> when inhibiting is not allowed here.
+function linux_awake() {
+    local cmd="$1"
+    [[ "$cmd" == "caffeinate -i "* ]] || { printf '%s' "$cmd"; return; }
+    cmd="${cmd#caffeinate -i }"
+    if command -v systemd-inhibit >/dev/null 2>&1 &&
+        timeout 5 systemd-inhibit --what=idle:sleep --who=ghostty-dock --why=check true >/dev/null 2>&1; then
+        printf "systemd-inhibit --what=idle:sleep --who='Ghostty Dock' --why='A Claude Code session is running' %s" "$cmd"
+    else
+        printf '%s' "$cmd"
+    fi
+}
+
+# The D-Bus object path GApplication uses for an app id.
+function linux_object_path() {
+    local p="/${1//./\/}"
+    printf '%s' "${p//-/_}"
+}
+
+function linux_gdbus() {
+    timeout 10 gdbus call --session "$@" 2>/dev/null
+}
+
+# Sets LINUX_APP_ID to the Ghostty Dock on the session bus, if one is.
+function linux_find_app() {
+    local id
+    LINUX_APP_ID=""
+    for id in "${LINUX_APP_IDS[@]}"; do
+        if [ "$(linux_gdbus --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+            --method org.freedesktop.DBus.NameHasOwner "$id")" = "(true,)" ]; then
+            LINUX_APP_ID="$id"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Starts the installed app without a window and waits for it on the bus.
+function linux_start_app() {
+    [ -x "$LINUX_APP_BIN" ] || return 1
+    command -v gdbus >/dev/null 2>&1 || return 1
+    setsid -f "$LINUX_APP_BIN" --gtk-single-instance=true --initial-window=false \
+        --quit-after-last-window-closed=true </dev/null >/dev/null 2>&1 || return 1
+    local i
+    for ((i = 0; i < LINUX_START_SECS * 4; i++)); do
+        linux_find_app && return 0
+        sleep 0.25
+    done
+    return 1
+}
+
+# A GVariant string literal.
+function linux_gv() {
+    local s="${1//\\/\\\\}"
+    s=${s//\'/\\\'}
+    printf "'%s'" "$s"
+}
+
+function linux_has_action() {
+    linux_gdbus --dest "$LINUX_APP_ID" --object-path "$(linux_object_path "$LINUX_APP_ID")" \
+        --method org.gtk.Actions.Describe "$1" >/dev/null
+}
+
+function linux_activate() {
+    linux_gdbus --dest "$LINUX_APP_ID" --object-path "$(linux_object_path "$LINUX_APP_ID")" \
+        --method org.gtk.Actions.Activate "$1" "$2" "{}" >/dev/null
+}
+
+# Opens command $1 (empty: the shell) in folder $2 as a tab or window ($3).
+function linux_open() {
+    local command="$1" folder="$2" how="$3"
+    if [ ! -e "$STATE_DIR/disabled" ] && [ -x "$LINUX_APP_BIN" ] && command -v gdbus >/dev/null 2>&1; then
+        if linux_find_app || linux_start_app; then
+            if linux_has_action dock-open; then
+                local json
+                json=$(jq -cn --arg cwd "$folder" --arg command "$command" --arg name "$(basename "$folder")" \
+                    --arg window "$([ "$how" = window ] && echo new || echo current)" \
+                    '{cwd: $cwd, command: $command, name: $name, window: $window}' 2>/dev/null) ||
+                    json="{\"cwd\":\"$(json_escape "$folder")\",\"command\":\"$(json_escape "$command")\",\"name\":\"$(json_escape "$(basename "$folder")")\",\"window\":\"$([ "$how" = window ] && echo new || echo current)\"}"
+                linux_activate dock-open "[<$(linux_gv "$json")>]" && return 0
+            fi
+            # An app without dock-open: Ghostty's own new window.
+            local args
+            args="[<[$(linux_gv "--working-directory=$folder")"
+            [ -n "$command" ] && args+=", '-e', '/bin/sh', '-c', $(linux_gv "$command")"
+            args+="]>]"
+            linux_activate new-window-command "$args" && return 0
+        fi
+        echo "Error: Ghostty Dock did not open the tab; opening a separate terminal instead" >&2
+    fi
+    linux_fallback "$command" "$folder"
+}
+
+# A stock Ghostty (not Ghostty Dock's), else gnome-terminal, else the
+# Debian default terminal.
+function linux_stock_ghostty() {
+    local g
+    g=$(command -v ghostty 2>/dev/null) || return 1
+    case "$(readlink -f "$g")" in */ghostty-dock/*) return 1 ;; esac
+    printf '%s' "$g"
+}
+
+function linux_fallback() {
+    local command="$1" folder="$2" g
+    local run=()
+    [ -n "$command" ] && run=(/bin/sh -c "$command")
+    local argv=()
+    if g=$(linux_stock_ghostty); then
+        argv=("$g" --gtk-single-instance=false --working-directory="$folder")
+        [ ${#run[@]} -gt 0 ] && argv+=(-e "${run[@]}")
+    elif command -v gnome-terminal >/dev/null 2>&1; then
+        argv=(gnome-terminal --working-directory="$folder")
+        [ ${#run[@]} -gt 0 ] && argv+=(-- "${run[@]}")
+    elif command -v x-terminal-emulator >/dev/null 2>&1; then
+        argv=(x-terminal-emulator)
+        [ ${#run[@]} -gt 0 ] && argv+=(-e "${run[@]}")
+    else
+        echo "Error: no terminal found (install Ghostty Dock, Ghostty or gnome-terminal)" >&2
+        return 1
+    fi
+    (cd "$folder" && setsid -f "${argv[@]}" </dev/null >/dev/null 2>&1)
+}
+# ---- end Linux ----
 
 function shell_quote() {
     printf "'%s'" "${1//\'/\'\\\'\'}"

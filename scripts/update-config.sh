@@ -4,6 +4,7 @@
 #
 # Read from, strongest first:
 #   /Library/Application Support/Ghostty Dock/update.conf   managed (MDM); a user cannot override it
+#                    (on Linux /etc/ghostty-dock/update.conf)
 #   GHOSTTY_DOCK_UPDATE_URL, _UPDATE_MODE, _SIGNERS, _SIGN_ID, _AWS_PROFILE,
 #   _GHOSTTY_GIT, _ZIG_URL, _CEF_URL                         environment
 #   ~/.config/ghostty-dock/update.conf                      this user's (get.sh --url etc. write it)
@@ -25,6 +26,10 @@
 #
 # get.sh carries a copy of this block (it runs before anything is unpacked);
 # tests/update-config-test.sh fails when the two differ.
+
+# Linux: the managed file is /etc/ghostty-dock/update.conf (set before the
+# shared block, which keeps the Mac's path as its default).
+[ "$(uname -s)" = Linux ] && : "${DOCK_MANAGED_CONF:=/etc/ghostty-dock/update.conf}"
 
 # ---- update-config (shared with get.sh) ----
 DOCK_MANAGED_CONF="${DOCK_MANAGED_CONF:-/Library/Application Support/Ghostty Dock/update.conf}"

@@ -86,7 +86,9 @@ function test_context() {
 
 # The launcher runs ~/.local/bin/ghostty-dock and `npx chrome-devtools-mcp`;
 # here both are stand-ins that log how they were called, and npx echoes back
-# what it is sent, as the server's answers.
+# what it is sent, as the server's answers. On Linux it starts a Chromium of
+# its own instead of `ghostty-dock browser`: GHOSTTY_DOCK_CHROMIUM names a
+# stand-in for it, so no real browser is started.
 function test_mcp() {
     local home="$1/home" fake="$1/fake" log="$1/calls"
     mkdir -p "$home/.local/bin" "$fake"
@@ -99,12 +101,16 @@ EOF
 echo "npx \$*" >>"$log"
 exec cat
 EOF
-    # No page until the browser has been asked for once.
+    # No page (nor, on Linux, a browser) until it has been asked for once.
     cat >"$fake/curl" <<EOF
 #!/bin/sh
-grep -q '^dock browser' "$log" 2>/dev/null && echo '[{"type":"page"}]'
+grep -Eq '^(dock browser|chromium)' "$log" 2>/dev/null && echo '[{"type":"page"}]'
 EOF
-    chmod +x "$home/.local/bin/ghostty-dock" "$fake/npx" "$fake/curl"
+    cat >"$fake/chromium" <<EOF
+#!/bin/sh
+echo "chromium \$*" >>"$log"
+EOF
+    chmod +x "$home/.local/bin/ghostty-dock" "$fake/npx" "$fake/curl" "$fake/chromium"
 
     local messages out
     messages=$(printf '%s\n' \
@@ -113,13 +119,22 @@ EOF
         '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"take_screenshot"}}' \
         '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"click"}}' \
         '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"new_page"}}')
-    out=$(HOME="$home" PATH="$fake:$PATH" node "$MCP" <<<"$messages")
+    out=$(HOME="$home" PATH="$fake:$PATH" XDG_STATE_HOME="$home/.local/state" \
+        GHOSTTY_DOCK_CHROMIUM="$fake/chromium" node "$MCP" <<<"$messages")
 
     expect "every message reaches the server, in order" "$(jq -r .id <<<"$out" | tr '\n' ' ')" "1 2 3 4 5 "
     expect "the server is chrome-devtools-mcp, through the relay" \
         "$(grep '^npx' "$log" | sed -E 's/:[0-9]+$/:PORT/')" "npx -y chrome-devtools-mcp@1.11.0 --browserUrl http://127.0.0.1:PORT"
-    expect "the browser is started at the first tool call and for new_page only" \
-        "$(grep -c '^dock browser' "$log")" "2"
+    if [ "$(uname)" = Darwin ]; then
+        expect "the browser is started at the first tool call and for new_page only" \
+            "$(grep -c '^dock browser' "$log")" "2"
+    else
+        expect "on Linux a Chromium is started at the first tool call, once" \
+            "$(grep -c '^chromium' "$log") $(grep -c '^dock' "$log")" "1 0"
+        expect "on the tools' port, with a profile of its own" \
+            "$(grep '^chromium' "$log")" \
+            "chromium --remote-debugging-port=9223 --remote-debugging-address=127.0.0.1 --user-data-dir=$home/.local/state/ghostty-dock/chromium --no-first-run --no-default-browser-check about:blank"
+    fi
 }
 
 # A page CEF is still making is announced as one; nothing else changes.
@@ -145,7 +160,10 @@ function test_retype() {
 }
 
 # $BROWSER: web links go to the app, the rest (and all of them when the app
-# does not answer) to open.
+# does not answer) to open. On Linux the system browser is xdg-open, the app
+# is asked over D-Bus first (gdbus) and the Settings toggle is in
+# settings.json; the stand-ins log those the same way, so the checks are the
+# same, and nothing reaches a real browser, bus or app.
 function test_browse() {
     local bin="$1/browse" log="$1/browse.log"
     mkdir -p "$bin"
@@ -154,27 +172,71 @@ function test_browse() {
     # The Settings toggle, read with defaults; never the real Mac's.
     printf '#!/bin/sh\n[ -n "$BESIDE" ] && echo "$BESIDE"\n' >"$bin/defaults"
     chmod +x "$bin/ghostty-dock" "$bin/open" "$bin/defaults"
+    if [ "$(uname)" != Darwin ]; then
+        # xdg-open logs as open does, and checks it is run without $BROWSER.
+        printf '#!/bin/sh\n[ -z "${BROWSER+x}" ] || echo "BROWSER still set" >>"%s"\necho "open $*" >>"%s"\n' \
+            "$log" "$log" >"$bin/xdg-open"
+        # The session bus: no app on it, unless $BUS_UP, when the app's
+        # app.dock-browse takes the page.
+        cat >"$bin/gdbus" <<EOF
+#!/bin/sh
+[ -n "\$BUS_UP" ] || exit 1
+case "\$*" in
+*NameHasOwner\ consulting.cloudscale.ghosttydock) echo '(true,)' ;;
+*NameHasOwner*) echo '(false,)' ;;
+*ActivateAction*) shift 5; printf 'bus %s %s %s %s %s\\n' "\$1" "\$3" "\$6" "\$7" "\$8" >>"$log" ;;
+*) exit 1 ;;
+esac
+EOF
+        chmod +x "$bin/xdg-open" "$bin/gdbus"
+    fi
 
-    PATH="$bin:$PATH" GHOSTTY_DOCK_BIN="$bin" "$BROWSE" https://example.com/a "mailto:x@example.com"
+    browse "$1" https://example.com/a "mailto:x@example.com"
     expect "a web link goes to the dock, anything else to open" "$(cat "$log")" \
         "$(printf 'dock url https://example.com/a\nopen mailto:x@example.com')"
     rm -f "$log"
-    PATH="$bin:$PATH" GHOSTTY_DOCK_BIN="$bin" DOCK_DOWN=1 "$BROWSE" http://localhost:3000
+    DOCK_DOWN=1 browse "$1" http://localhost:3000
     expect "with the app not answering it opens as before" "$(cat "$log")" \
         "$(printf 'dock url http://localhost:3000\nopen http://localhost:3000')"
     rm -f "$log"
-    PATH="$bin:$PATH" GHOSTTY_DOCK_BIN="$bin" "$BROWSE" "https://claude.ai/oauth/authorize?x=1" https://github.com/login/device
+    browse "$1" "https://claude.ai/oauth/authorize?x=1" https://github.com/login/device
     expect "sign-in pages go to the system browser" "$(cat "$log")" \
         "$(printf 'open https://claude.ai/oauth/authorize?x=1\nopen https://github.com/login/device')"
     rm -f "$log"
-    PATH="$bin:$PATH" GHOSTTY_DOCK_BIN="$bin" BESIDE=0 "$BROWSE" https://example.com/a
+    BESIDE=0 browse "$1" https://example.com/a
     expect "with the Settings toggle off every page goes to open" "$(cat "$log")" "open https://example.com/a"
     rm -f "$log"
-    PATH="$bin:$PATH" GHOSTTY_DOCK_BIN="$bin" BESIDE=1 "$BROWSE" https://example.com/a
+    BESIDE=1 browse "$1" https://example.com/a
     expect "with it on, to the dock" "$(cat "$log")" "dock url https://example.com/a"
     rm -f "$log"
-    PATH="$bin:$PATH" GHOSTTY_DOCK_BIN="$bin" GHOSTTY_DOCK_BROWSE=external "$BROWSE" https://example.com/a
+    GHOSTTY_DOCK_BROWSE=external browse "$1" https://example.com/a
     expect "GHOSTTY_DOCK_BROWSE=external does the same" "$(cat "$log")" "open https://example.com/a"
+    rm -f "$log"
+    if [ "$(uname)" != Darwin ]; then
+        BUS_UP=1 GHOSTTY_DOCK_SURFACE=S1 browse "$1" https://example.com/a
+        expect "on Linux the app takes the page over D-Bus, beside this terminal" "$(cat "$log")" \
+            "bus consulting.cloudscale.ghosttydock /consulting/cloudscale/ghosttydock dock-browse [<'S1\\thttps://example.com/a'>] {}"
+        rm -f "$log"
+    fi
+}
+
+# Runs ghostty-dock-browse with the stand-ins from test_browse first on
+# PATH. $BESIDE is the Settings toggle: the defaults stand-in reads it on a
+# Mac; on Linux it is written to settings.json under a config home of the
+# test's own.
+function browse() {
+    local tmp="$1" config="$1/config"
+    shift
+    if [ "$(uname)" != Darwin ]; then
+        rm -rf "$config"
+        mkdir -p "$config/ghostty-dock"
+        case "${BESIDE:-}" in
+        0) echo '{"openLinksBeside":false}' >"$config/ghostty-dock/settings.json" ;;
+        1) echo '{"openLinksBeside":true}' >"$config/ghostty-dock/settings.json" ;;
+        esac
+    fi
+    PATH="$tmp/browse:$PATH" GHOSTTY_DOCK_BIN="$tmp/browse" XDG_CONFIG_HOME="$config" \
+        env -u GHOSTTY_DOCK_APP_ID "$BROWSE" "$@"
 }
 
 # ghostty-dock url: the request the app gets, and what it refuses itself.
