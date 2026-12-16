@@ -385,10 +385,10 @@ index 000000000..d6dd4fa5b
 +}
 diff --git a/macos/Sources/Features/Dock/DockAbout.swift b/macos/Sources/Features/Dock/DockAbout.swift
 new file mode 100644
-index 000000000..27349cf29
+index 000000000..789bd7043
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockAbout.swift
-@@ -0,0 +1,501 @@
+@@ -0,0 +1,508 @@
 +import AppKit
 +import SwiftUI
 +
@@ -546,13 +546,20 @@ index 000000000..27349cf29
 +    }
 +
 +    static let installCommand = "curl -fsSL https://raw.githubusercontent.com/\(DockUpdates.repo)/main/get.sh | bash"
++    static let dmgURL = "https://github.com/\(DockUpdates.repo)/releases/latest/download/Ghostty-Dock.dmg"
 +
-+    /// What a friend gets: what it is and the one line that installs it.
++    /// What a friend gets: what it is, the DMG, and the one line that installs it.
 +    static var shareMessage: String {
 +        """
 +        Try Ghostty Dock: every Claude Code session as a tab in one window, coloured by whether it needs you, is running or has finished.
 +
-+        To install it on a Mac with Apple silicon, open Terminal and paste:
++        It needs a Mac with Apple silicon. Download and open the disk image:
++
++        \(dmgURL)
++
++        then open Terminal and paste: bash "/Volumes/Ghostty Dock/install.sh"
++
++        Or skip the download: open Terminal and paste
 +
 +        \(installCommand)
 +
@@ -846,7 +853,7 @@ index 000000000..27349cf29
 +                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
 +                VStack(alignment: .leading, spacing: 2) {
 +                    Text("Share Ghostty Dock").font(.title2.weight(.bold)).foregroundStyle(DockPalette.text)
-+                    Text("Send a friend what it is and the one line that installs it.")
++                    Text("Send a friend what it is and how to install it.")
 +                        .font(.callout).foregroundStyle(DockPalette.grey)
 +                }
 +            }

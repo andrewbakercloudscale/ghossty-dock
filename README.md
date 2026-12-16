@@ -45,7 +45,8 @@ You need a Mac with Apple silicon (M1 or newer) and macOS 13 or later.
   Developer ID: see [For organisations](#for-organisations-your-own-mirror-building-on-the-mac-your-own-signature).
 - To remove: `bash ~/.local/share/ghostty-dock/install.sh --uninstall && rm -rf ~/.local/share/ghostty-dock`
 - **Help → Share Ghostty Dock with a Friend…** opens a small Share window:
-  the message, **Share…** (Messages, WhatsApp, Mail or AirDrop), and buttons
+  the message (the DMG link and the one-line install), **Share…** (Messages,
+  WhatsApp, Mail or AirDrop), and buttons
   to copy the message or just the install line. About has a Share button too.
 
 ### From source
