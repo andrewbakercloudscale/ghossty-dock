@@ -10,7 +10,7 @@
 # that build rather than download (get.sh --build), and latest.json, which
 # names the newest release for a mirror's readers (scripts/mirror.sh).
 
-DEPENDENCIES=(ditto codesign git shasum jq tar)
+DEPENDENCIES=(ditto codesign git shasum jq tar hdiutil)
 SCRIPT_NAME=$(basename "$0")
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 APP="$HOME/Applications/Ghostty Dock.app"
@@ -105,8 +105,22 @@ function main() {
         rm -f "$zip" && (cd "$stage" && ditto -c -k --keepParent "Ghostty Dock" "$zip") || exit 1
         signed="Developer ID, notarized"
     fi
+    # The same folder as a disk image, for those who expect one: mount it and
+    # run install.sh from the volume (it copies the app to ~/Applications).
+    local dmg="$OUT/Ghostty-Dock-$version.dmg"
+    rm -f "$dmg"
+    hdiutil create -quiet -volname "Ghostty Dock" -srcfolder "$dir" -fs HFS+ -format UDZO -ov "$dmg" || exit 1
+    if [ -n "${DEVELOPER_ID:-}" ]; then
+        codesign --force --timestamp --sign "$DEVELOPER_ID" "$dmg" || exit 1
+        if [ -n "${NOTARY_PROFILE:-}" ]; then
+            echo "== notarize dmg"
+            xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" --wait || exit 1
+            xcrun stapler staple "$dmg" || exit 1
+        fi
+    fi
     rm -rf "$stage"
     echo "== $zip ($signed)"
+    echo "== $dmg"
     [ "$signed" = "this Mac only" ] &&
         echo "   Not Developer ID signed: macOS will refuse to open it on other Macs until they allow it in Privacy & Security." &&
         echo "   install.sh re-signs it with each Mac's own trusted certificate (scripts/sign-local.sh), so Full Disk Access sticks."
@@ -119,10 +133,12 @@ function main() {
         command -v gh >/dev/null || { echo "Error: gh is required to publish" >&2; exit 1; }
         # Under fixed names too, for get.sh's releases/latest/download link.
         cp "$zip" "$OUT/Ghostty-Dock.zip" || exit 1
+        cp "$dmg" "$OUT/Ghostty-Dock.dmg" || exit 1
         cp "$src" "$OUT/Ghostty-Dock-src.tar.gz" || exit 1
         # get.sh refuses a download that does not match these.
         (cd "$OUT" && shasum -a 256 "$(basename "$zip")" >"$zip.sha256" &&
             shasum -a 256 Ghostty-Dock.zip >Ghostty-Dock.zip.sha256 &&
+            shasum -a 256 Ghostty-Dock.dmg >Ghostty-Dock.dmg.sha256 &&
             shasum -a 256 Ghostty-Dock-src.tar.gz >Ghostty-Dock-src.tar.gz.sha256) || exit 1
         # What changed since the last release, for the notes and the app's
         # update banner (update.sh reads the "## What's new" list).
@@ -132,6 +148,7 @@ function main() {
             changes=$(git -C "$ROOT" log --no-merges --format='- %s' "$prev..HEAD" | head -40)
         latest_json "$version" "$commit" "$changes" >"$OUT/latest.json" || exit 1
         gh release create "v$version" "$zip" "$zip.sha256" "$OUT/Ghostty-Dock.zip" "$OUT/Ghostty-Dock.zip.sha256" \
+            "$OUT/Ghostty-Dock.dmg" "$OUT/Ghostty-Dock.dmg.sha256" \
             "$OUT/Ghostty-Dock-src.tar.gz" "$OUT/Ghostty-Dock-src.tar.gz.sha256" "$OUT/latest.json" \
             --target "$(git -C "$ROOT" rev-parse HEAD)" \
             --title "Ghostty Dock $version" --notes "$(release_notes "$commit" "$signed" "$changes")" || exit 1
@@ -170,7 +187,7 @@ Built from $1. Signed: $2. Needs a Mac with Apple silicon.
 curl -fsSL https://raw.githubusercontent.com/andrewbakercloudscale/ghossty-dock/main/get.sh | bash
 \`\`\`
 
-Or download **Ghostty-Dock.zip** below, unzip it, and run \`bash "Ghostty Dock/install.sh"\`. $(notarized_note "$2")
+Or download **Ghostty-Dock.zip** below, unzip it, and run \`bash "Ghostty Dock/install.sh"\`; or download **Ghostty-Dock.dmg**, open it, and run \`bash "/Volumes/Ghostty Dock/install.sh"\`. $(notarized_note "$2")
 EOM
 }
 

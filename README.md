@@ -13,7 +13,10 @@ next session waiting for you.
 <a href="https://github.com/andrewbakercloudscale/ghossty-dock/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/andrewbakercloudscale/ghossty-dock?style=for-the-badge&label=latest"></a></p>
 
 Signed with Developer ID and notarized by Apple. Unzip it and run
-`bash "Ghostty Dock/install.sh"`, or use the one line install below. Once
+`bash "Ghostty Dock/install.sh"`, or use the one line install below. Prefer a
+disk image? Download
+[Ghostty-Dock.dmg](https://github.com/andrewbakercloudscale/ghossty-dock/releases/latest/download/Ghostty-Dock.dmg),
+open it and run `bash "/Volumes/Ghostty Dock/install.sh"`. Once
 installed, it updates itself: About → **Update now**.
 
 ## Install
