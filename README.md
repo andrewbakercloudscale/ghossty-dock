@@ -10,6 +10,7 @@ next session waiting for you.
 (also Help → Ghostty Dock Help, ⌘?).
 
 <p><a href="https://github.com/andrewbakercloudscale/ghossty-dock/releases/latest/download/Ghostty-Dock.zip"><img alt="Download Ghostty Dock for Mac" src="https://img.shields.io/badge/Download-Ghostty%20Dock%20for%20Mac-2ea44f?style=for-the-badge&logo=apple&logoColor=white"></a>
+<a href="https://github.com/andrewbakercloudscale/ghossty-dock/releases/latest/download/Ghostty-Dock.dmg"><img alt="Download Ghostty Dock DMG" src="https://img.shields.io/badge/Download-DMG-2ea44f?style=for-the-badge&logo=apple&logoColor=white"></a>
 <a href="https://github.com/andrewbakercloudscale/ghossty-dock/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/andrewbakercloudscale/ghossty-dock?style=for-the-badge&label=latest"></a></p>
 
 Signed with Developer ID and notarized by Apple. Unzip it and run
