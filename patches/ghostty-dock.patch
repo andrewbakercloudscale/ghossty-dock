@@ -25407,10 +25407,121 @@ index 840dac6ec..fc0a6071f 100644
      rt_app: *apprt.App,
      mailbox: *Queue,
 diff --git a/src/Surface.zig b/src/Surface.zig
-index 369bb2399..7fd1241b5 100644
+index 369bb2399..4a909fe3e 100644
 --- a/src/Surface.zig
 +++ b/src/Surface.zig
-@@ -2866,7 +2866,10 @@ pub fn keyCallback(
+@@ -2356,7 +2356,7 @@ fn copySelectionToClipboards(
+             try formatter.format(&aw.writer);
+             contents.appendAssumeCapacity(.{
+                 .mime = "text/plain",
+-                .data = try aw.toOwnedSliceSentinel(0),
++                .data = try self.joinAppWraps(alloc, sel, try aw.toOwnedSliceSentinel(0)),
+             });
+         },
+ 
+@@ -2401,7 +2401,7 @@ fn copySelectionToClipboards(
+             try formatter.format(&aw.writer);
+             contents.appendAssumeCapacity(.{
+                 .mime = "text/plain",
+-                .data = try aw.toOwnedSliceSentinel(0),
++                .data = try self.joinAppWraps(alloc, sel, try aw.toOwnedSliceSentinel(0)),
+             });
+ 
+             assert(aw.written().len == 0);
+@@ -2442,6 +2442,92 @@ fn copySelectionToClipboards(
+     };
+ }
+ 
++/// Programs that wrap their own text, like Claude Code's classic view, end
++/// a long line with a newline and indent the rest, so a copied command came
++/// out in pieces that would not run. A line break is taken as such a wrap
++/// when the next line is indented and its first word could not have fit on
++/// the row above; those breaks are joined back into one line. Only on the
++/// primary screen, and not for a rectangular selection.
++///
++/// This must be called with the renderer mutex held.
++fn joinAppWraps(
++    self: *Surface,
++    alloc: Allocator,
++    sel: terminal.Selection,
++    text: [:0]u8,
++) ![:0]u8 {
++    const t: *terminal.Terminal = &self.io.terminal;
++    if (t.screens.active_key == .alternate or sel.rectangle) return text;
++    const screen: *terminal.Screen = t.screens.active;
++    const RowInfo = struct { wrap: bool, end: usize, indent: usize, word: usize, cols: usize };
++    var rows: std.ArrayList(RowInfo) = .empty;
++    const tl = sel.topLeft(screen);
++    const br = sel.bottomRight(screen);
++    var it = tl.rowIterator(.right_down, br);
++    while (it.next()) |p| {
++        const cells = p.cells(.all);
++        var end: usize = 0;
++        var first: ?usize = null;
++        for (cells, 0..) |c, i| if (c.hasText()) {
++            end = i + @as(usize, c.gridWidth());
++            if (first == null) first = i;
++        };
++        var word: usize = 0;
++        if (first) |f| {
++            var i = f;
++            while (i < cells.len and (cells[i].hasText() or cells[i].wide == .spacer_tail)) : (i += 1) word += 1;
++        }
++        try rows.append(alloc, .{
++            .wrap = p.rowAndCell().row.wrap,
++            .end = end,
++            .indent = first orelse 0,
++            .word = word,
++            .cols = cells.len,
++        });
++    }
++
++    // One decision per line break in the text: the rows' hard breaks.
++    var joins: std.ArrayList(?bool) = .empty; // null: keep; true: join with a space; false: join with none
++    for (rows.items[0..rows.items.len -| 1], rows.items[@min(1, rows.items.len)..]) |a, b| {
++        if (a.wrap) continue;
++        // Within a few cells of the edge: some programs keep a margin.
++        const slack = 3;
++        const wrapped = a.end > 0 and b.word > 0 and b.indent > 0 and
++            a.end + 1 + b.word + slack > a.cols;
++        try joins.append(alloc, if (!wrapped) null else a.end < a.cols);
++    }
++    if (std.mem.count(u8, text, "\n") != joins.items.len) return text;
++    var any = false;
++    for (joins.items) |j| any = any or j != null;
++    if (!any) return text;
++
++    var out = try alloc.allocSentinel(u8, text.len, 0);
++    var n: usize = 0;
++    var k: usize = 0;
++    var i: usize = 0;
++    while (i < text.len) : (i += 1) {
++        if (text[i] != '\n') {
++            out[n] = text[i];
++            n += 1;
++            continue;
++        }
++        const j = joins.items[k];
++        k += 1;
++        if (j) |space| {
++            while (i + 1 < text.len and (text[i + 1] == ' ' or text[i + 1] == '\t')) i += 1;
++            if (space) {
++                out[n] = ' ';
++                n += 1;
++            }
++        } else {
++            out[n] = '\n';
++            n += 1;
++        }
++    }
++    out[n] = 0;
++    return out[0..n :0];
++}
++
+ /// Set the active selection and notify the apprt on a genuine state
+ /// transition. All selection mutations route through here rather than
+ /// `screen.select` directly so the notification fires consistently. To
+@@ -2866,7 +2952,10 @@ pub fn keyCallback(
          // 1. mouse reporting is off
          // OR
          // 2. mouse reporting is on and we are not reporting shift to the terminal
@@ -25421,7 +25532,7 @@ index 369bb2399..7fd1241b5 100644
              (self.mouse.mods.shift and !self.mouseShiftCapture(false)))
          {
              // Refresh our link state
-@@ -2935,6 +2938,13 @@ pub fn keyCallback(
+@@ -2935,6 +3024,13 @@ pub fn keyCallback(
          break :event copy;
      };
  
@@ -25435,7 +25546,7 @@ index 369bb2399..7fd1241b5 100644
      // Encode and send our key. If we didn't encode anything, then we
      // return the effect as ignored.
      if (try self.encodeKey(
-@@ -2981,6 +2991,84 @@ pub fn keyCallback(
+@@ -2981,6 +3077,84 @@ pub fn keyCallback(
      return .consumed;
  }
  
@@ -25520,7 +25631,7 @@ index 369bb2399..7fd1241b5 100644
  /// Maybe handles a binding for a given event and if so returns the effect.
  /// Returns null if the event is not handled in any way and processing should
  /// continue.
-@@ -4062,6 +4150,13 @@ pub fn mouseButtonCallback(
+@@ -4062,6 +4236,13 @@ pub fn mouseButtonCallback(
              // If we have shift-pressed and we aren't allowed to capture it,
              // then we do not do a mouse report.
              if (mods.shift and !shift_capture) break :report;
@@ -25534,7 +25645,7 @@ index 369bb2399..7fd1241b5 100644
  
              // In any other mouse button scenario without shift pressed we
              // clear the selection since the underlying application can handle
-@@ -4768,6 +4863,7 @@ pub fn cursorPosCallback(
+@@ -4768,6 +4949,7 @@ pub fn cursorPosCallback(
          self.mouse.link_point == null or
          (self.mouse.link_point != null and !self.mouse.link_point.?.eql(pos_vp))) and
          (self.io.terminal.flags.mouse_event == .none or
