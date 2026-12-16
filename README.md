@@ -677,6 +677,12 @@ in the browser beside the terminal. It works on a name relative to the
 terminal's folder and on `path:12`. The terminal's right-click menu has no
 Split items; the View menu and its keys still split.
 
+**Right-click → Copy Command**, with nothing selected, copies the command
+under the pointer as one line, without a `!` or `$` prompt mark, though Claude
+wrapped it onto several. Copying a selection joins Claude's wraps the same
+way: a line break counts as a wrap when the next line is indented and its
+first word could not have fit on the line above.
+
 It reloads as the file changes, keeping your place. Each file is a tab; ⌘-click
 an open one to bring it to the front. ⌘⇧E hides and shows it, and the bar has
 reload, Show in Finder, open in its usual app, and × to close it and its
