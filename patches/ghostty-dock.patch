@@ -25154,7 +25154,7 @@ index e1fab0a3a..346d4a5ed 100644
                          let keys = Array(environmentVariables.keys)
                          let values = Array(environmentVariables.values)
 diff --git a/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift b/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift
-index cbec3079e..e8bcb8087 100644
+index cbec3079e..34f488938 100644
 --- a/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift	
 +++ b/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift	
 @@ -19,6 +19,10 @@ extension Ghostty {
@@ -25302,10 +25302,19 @@ index cbec3079e..e8bcb8087 100644
              // The keyAction function will do this AGAIN below which sucks to repeat
              // but this is super cheap and flagsChanged isn't that common.
              let mods = Ghostty.ghosttyMods(event.modifierFlags)
-@@ -1618,43 +1705,128 @@ extension Ghostty {
+@@ -1618,43 +1705,148 @@ extension Ghostty {
              // in a row without storing it all.
              var item: NSMenuItem
  
++            // Ghostty Dock: the link under the pointer, whole though Claude
++            // broke it over several rows (or a table cell's lines).
++            if let link = linkUnderMouse(event) {
++                item = menu.addItem(withTitle: "Copy Link", action: #selector(copyCommand(_:)), keyEquivalent: "")
++                item.dockIcon("link", .systemBlue)
++                item.toolTip = link
++                item.representedObject = link
++            }
++
 +            // Ghostty Dock: text an app that takes the mouse selected and
 +            // copied (Claude Code's full-screen view) can be run too.
 +            if (self.accessibilitySelectedText() ?? "").isEmpty, let text = appSelection(),
@@ -25437,6 +25446,17 @@ index cbec3079e..e8bcb8087 100644
 +            return DockSessions.runnable(String(cString: text.text))
 +        }
 +
++        /// The link under the pointer, joined where it was broken over rows.
++        private func linkUnderMouse(_ event: NSEvent) -> String? {
++            guard let surface, let surfaceModel, !surfaceModel.mouseCaptured else { return nil }
++            let pos = self.convert(event.locationInWindow, from: nil)
++            surfaceModel.sendMousePos(.init(x: pos.x, y: frame.height - pos.y, mods: .init(nsFlags: event.modifierFlags)))
++            var text = ghostty_text_s()
++            guard ghostty_surface_link_at_cursor(surface, &text) else { return nil }
++            defer { ghostty_surface_free_text(surface, &text) }
++            return String(cString: text.text)
++        }
++
 +        @objc func copyCommand(_ sender: NSMenuItem) {
 +            guard let command = sender.representedObject as? String else { return }
 +            NSPasteboard.general.clearContents()
@@ -25451,7 +25471,7 @@ index cbec3079e..e8bcb8087 100644
          @IBAction func copy(_ sender: Any?) {
              guard let surface = self.surface else { return }
              let action = "copy_to_clipboard"
-@@ -2447,56 +2619,55 @@ extension Ghostty.SurfaceView {
+@@ -2447,56 +2639,55 @@ extension Ghostty.SurfaceView {
  /// We use this to cache our surface content. This probably should be extracted some day
  /// to a more generic helper.
  class CachedValue<T> {
@@ -25510,12 +25530,12 @@ index cbec3079e..e8bcb8087 100644
 -                // Task was cancelled, do nothing
 -            }
 -        }
+-
+-        return result
+-    }
 +        let (sec, atto) = duration.components
 +        let nanos = Int(sec) * 1_000_000_000 + Int(atto / 1_000_000_000)
  
--        return result
--    }
--
 -    private func expire() {
          lock.lock()
 -        defer { lock.unlock() }
@@ -25556,7 +25576,7 @@ index 840dac6ec..fc0a6071f 100644
      rt_app: *apprt.App,
      mailbox: *Queue,
 diff --git a/src/Surface.zig b/src/Surface.zig
-index 369bb2399..c024995eb 100644
+index 369bb2399..49af4b06b 100644
 --- a/src/Surface.zig
 +++ b/src/Surface.zig
 @@ -2356,7 +2356,7 @@ fn copySelectionToClipboards(
@@ -25577,7 +25597,7 @@ index 369bb2399..c024995eb 100644
              });
  
              assert(aw.written().len == 0);
-@@ -2442,6 +2442,169 @@ fn copySelectionToClipboards(
+@@ -2442,6 +2442,321 @@ fn copySelectionToClipboards(
      };
  }
  
@@ -25681,6 +25701,158 @@ index 369bb2399..c024995eb 100644
 +    return try alloc.dupeSentinel(u8, trimmed, 0);
 +}
 +
++/// One row's cells between the table borders around a column (the whole
++/// row outside a table), for linkTextAt: 0 for a blank or a space, 1 for the
++/// right half of a wide character.
++const LinkRow = struct {
++    cps: []u21,
++    lo: usize,
++    hi: usize,
++
++    fn border(c: u21) bool {
++        return c == '|' or c == 0x2502 or c == 0x2503 or c == 0x2551;
++    }
++
++    fn of(alloc: Allocator, p: terminal.Pin, x: usize) !?LinkRow {
++        const cells = p.cells(.all);
++        if (x >= cells.len or border(cells[x].codepoint())) return null;
++        var lo: usize = 0;
++        var i = x;
++        while (i > 0) : (i -= 1) if (border(cells[i - 1].codepoint())) {
++            lo = i;
++            break;
++        };
++        var hi = cells.len;
++        i = x;
++        while (i < cells.len) : (i += 1) if (border(cells[i].codepoint())) {
++            hi = i;
++            break;
++        };
++        const cps = try alloc.alloc(u21, hi - lo);
++        for (cells[lo..hi], cps) |c, *o| {
++            const cp = c.codepoint();
++            o.* = if (c.wide == .spacer_tail) 1 else if (cp == ' ') 0 else cp;
++        }
++        return .{ .cps = cps, .lo = lo, .hi = hi };
++    }
++
++    fn start(r: LinkRow) ?usize {
++        for (r.cps, 0..) |c, i| if (c != 0) return i;
++        return null;
++    }
++
++    fn end(r: LinkRow) usize {
++        var i = r.cps.len;
++        while (i > 0 and r.cps[i - 1] == 0) i -= 1;
++        return i;
++    }
++
++    /// Box drawing: a table's rule, not text.
++    fn boxy(piece: []const u21) bool {
++        for (piece) |c| if (c >= 0x2500 and c <= 0x257F) return true;
++        return false;
++    }
++
++    /// Starts like "https://": a link of its own, not the rest of one.
++    fn scheme(piece: []const u21) bool {
++        var i: usize = 0;
++        while (i < piece.len and ((piece[i] >= 'a' and piece[i] <= 'z') or (piece[i] >= 'A' and piece[i] <= 'Z'))) i += 1;
++        return i > 0 and i + 3 <= piece.len and piece[i] == ':' and piece[i + 1] == '/' and piece[i + 2] == '/';
++    }
++};
++
++/// The web link (or any "scheme://" one) under a point, whole: Claude Code
++/// breaks a long link over several rows, inside a table cell too, so the
++/// pieces above and below that fill their row (or cell) are joined back.
++/// Null when the point isn't on a link.
++///
++/// This must be called with the renderer mutex held.
++pub fn linkTextAt(self: *Surface, alloc: Allocator, pin: terminal.Pin) !?[:0]u8 {
++    _ = self;
++    var arena = ArenaAllocator.init(alloc);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const x: usize = pin.x;
++    const row = (try LinkRow.of(a, pin, x)) orelse return null;
++    const k = x - row.lo;
++    if (row.cps[k] == 0) return null;
++    var t0 = k;
++    while (t0 > 0 and row.cps[t0 - 1] != 0) t0 -= 1;
++    var t1 = k + 1;
++    while (t1 < row.cps.len and row.cps[t1] != 0) t1 += 1;
++    if (LinkRow.boxy(row.cps[t0..t1])) return null;
++
++    var pieces: std.ArrayList([]const u21) = .empty;
++    try pieces.append(a, row.cps[t0..t1]);
++    // A piece continues on the next row only when it ends at the row's (or
++    // cell's) edge, give or take a cell of padding.
++    const slack = 1;
++
++    var cur = row;
++    var cur_end = t1;
++    var p = pin;
++    var n: usize = 0;
++    while (n < 20) : (n += 1) {
++        if (cur_end != cur.end() or cur.cps.len - cur_end > slack) break;
++        p = p.down(1) orelse break;
++        const next = (try LinkRow.of(a, p, x)) orelse break;
++        if (next.lo != cur.lo or next.hi != cur.hi) break;
++        const s = next.start() orelse break;
++        var e = s;
++        while (e < next.cps.len and next.cps[e] != 0) e += 1;
++        const piece = next.cps[s..e];
++        if (LinkRow.boxy(piece) or LinkRow.scheme(piece)) break;
++        try pieces.append(a, piece);
++        if (e != next.end()) break;
++        cur = next;
++        cur_end = e;
++    }
++
++    cur = row;
++    var cur_start = t0;
++    p = pin;
++    n = 0;
++    while (n < 20) : (n += 1) {
++        if (LinkRow.scheme(pieces.items[0])) break;
++        if (cur.start() != cur_start) break;
++        p = p.up(1) orelse break;
++        const prev = (try LinkRow.of(a, p, x)) orelse break;
++        if (prev.lo != cur.lo or prev.hi != cur.hi) break;
++        const e = prev.end();
++        if (e == 0 or prev.cps.len - e > slack) break;
++        var s = e;
++        while (s > 0 and prev.cps[s - 1] != 0) s -= 1;
++        const piece = prev.cps[s..e];
++        if (LinkRow.boxy(piece)) break;
++        try pieces.insert(a, 0, piece);
++        if (prev.start() != s) break;
++        cur = prev;
++        cur_start = s;
++    }
++
++    var buf: std.ArrayList(u8) = .empty;
++    for (pieces.items) |piece| for (piece) |c| {
++        if (c <= 1) continue;
++        var b: [4]u8 = undefined;
++        const len = std.unicode.utf8Encode(c, &b) catch continue;
++        try buf.appendSlice(a, b[0..len]);
++    };
++    const text = buf.items;
++    const sep = std.mem.indexOf(u8, text, "://") orelse return null;
++    var from = sep;
++    while (from > 0 and std.ascii.isAlphabetic(text[from - 1])) from -= 1;
++    if (from == sep) return null;
++    var to = text.len;
++    while (to > sep + 3) : (to -= 1) {
++        const c = text[to - 1];
++        if (std.mem.indexOfScalar(u8, ".,;:!?\"'`>]", c) != null) continue;
++        if (c == ')' and std.mem.count(u8, text[from..to], "(") < std.mem.count(u8, text[from..to], ")")) continue;
++        break;
++    }
++    if (to <= sep + 3) return null;
++    return try alloc.dupeSentinel(u8, text[from..to], 0);
++}
++
 +/// Programs that wrap their own text, like Claude Code's classic view, end
 +/// a long line with a newline and indent the rest, so a copied command came
 +/// out in pieces that would not run. A line break is taken as such a wrap
@@ -25747,7 +25919,7 @@ index 369bb2399..c024995eb 100644
  /// Set the active selection and notify the apprt on a genuine state
  /// transition. All selection mutations route through here rather than
  /// `screen.select` directly so the notification fires consistently. To
-@@ -2866,7 +3029,10 @@ pub fn keyCallback(
+@@ -2866,7 +3181,10 @@ pub fn keyCallback(
          // 1. mouse reporting is off
          // OR
          // 2. mouse reporting is on and we are not reporting shift to the terminal
@@ -25758,7 +25930,7 @@ index 369bb2399..c024995eb 100644
              (self.mouse.mods.shift and !self.mouseShiftCapture(false)))
          {
              // Refresh our link state
-@@ -2935,6 +3101,13 @@ pub fn keyCallback(
+@@ -2935,6 +3253,13 @@ pub fn keyCallback(
          break :event copy;
      };
  
@@ -25772,7 +25944,7 @@ index 369bb2399..c024995eb 100644
      // Encode and send our key. If we didn't encode anything, then we
      // return the effect as ignored.
      if (try self.encodeKey(
-@@ -2981,6 +3154,84 @@ pub fn keyCallback(
+@@ -2981,6 +3306,84 @@ pub fn keyCallback(
      return .consumed;
  }
  
@@ -25857,7 +26029,7 @@ index 369bb2399..c024995eb 100644
  /// Maybe handles a binding for a given event and if so returns the effect.
  /// Returns null if the event is not handled in any way and processing should
  /// continue.
-@@ -4062,6 +4313,13 @@ pub fn mouseButtonCallback(
+@@ -4062,6 +4465,13 @@ pub fn mouseButtonCallback(
              // If we have shift-pressed and we aren't allowed to capture it,
              // then we do not do a mouse report.
              if (mods.shift and !shift_capture) break :report;
@@ -25871,7 +26043,7 @@ index 369bb2399..c024995eb 100644
  
              // In any other mouse button scenario without shift pressed we
              // clear the selection since the underlying application can handle
-@@ -4768,6 +5026,7 @@ pub fn cursorPosCallback(
+@@ -4768,6 +5178,7 @@ pub fn cursorPosCallback(
          self.mouse.link_point == null or
          (self.mouse.link_point != null and !self.mouse.link_point.?.eql(pos_vp))) and
          (self.io.terminal.flags.mouse_event == .none or

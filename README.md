@@ -690,6 +690,10 @@ wrapped it onto several. Copying a selection joins Claude's wraps the same
 way: a line break counts as a wrap when the next line is indented and its
 first word could not have fit on the line above.
 
+**Right-click → Copy Link** on a link copies just that link, whole, though
+Claude broke it over several lines, inside a table cell too: the cell's
+borders and the other columns are left out.
+
 It reloads as the file changes, keeping your place. Each file is a tab; ⌘-click
 an open one to bring it to the front. ⌘⇧E hides and shows it, and the bar has
 reload, Show in Finder, open in its usual app, and × to close it and its
