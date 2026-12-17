@@ -933,6 +933,36 @@ function record_missing() {
 }
 
 # The bundle id of the app in front (lsappinfo needs no permission).
+# The main window's frame as the app keeps it (x y w h, from the bottom left
+# of the main screen): the largest window, full screen counting as filling it.
+function window_frame() {
+    osascript -l JavaScript -e '
+        ObjC.import("AppKit");
+        const ps = Application("System Events").processes.whose({name: "Ghostty Dock"});
+        let best = null;
+        if (ps.length) ps[0].windows().forEach(w => {
+            try {
+                const s = w.size(), o = w.position();
+                if (!best || s[0] * s[1] > best.s[0] * best.s[1]) best = {s: s, o: o};
+            } catch (e) {}
+        });
+        const h = $.NSScreen.screens.objectAtIndex(0).frame.size.height;
+        best ? [best.o[0], h - best.o[1] - best.s[1], best.s[0], best.s[1]].join(" ") : "";
+    ' 2>/dev/null
+}
+
+# Reopens the window at the frame it had. Held tabs redraw what they had
+# printed at the width they come back at, so a narrower window (the app can
+# keep a smaller frame than the one on screen, full screen say) breaks every
+# table and long line drawn before the restart, for good.
+function keep_window_frame() {
+    local f="$1" v args=()
+    [ -n "$f" ] || return 0
+    for v in $f; do args+=(-float "$v"); done
+    defaults write "$DOCK_ID" NSWindowLastPosition -array "${args[@]}" 2>/dev/null &&
+        log "window frame kept: $f (was $(defaults read "$DOCK_ID" NSWindowLastPosition 2>/dev/null | tr -d ' \n()'))"
+}
+
 function front_app() {
     lsappinfo info -only bundleid "$(lsappinfo front)" 2>/dev/null | sed -n 's/.*="\(.*\)"/\1/p'
 }
@@ -991,6 +1021,8 @@ function restart() {
     # A --save the app started just before it quit would otherwise write
     # back the sessions as they exit, for the new app to reopen twice.
     pkill -f "$SCRIPT_NAME --save" 2>/dev/null
+    local frame
+    frame=$(window_frame)
     log "quitting Ghostty Dock ($pid)"
     local front_before front_after_quit
     front_before=$(front_app)
@@ -1009,6 +1041,7 @@ function restart() {
     local i
     for ((i = 0; i < 40; i++)); do kill -0 "$pid" 2>/dev/null || break; sleep 0.25; done
     kill -KILL "$pid" 2>/dev/null
+    keep_window_frame "$frame"
     # These are resumed below; the new app must not reopen them too.
     rm -f "$SAVED"
     sleep 1
