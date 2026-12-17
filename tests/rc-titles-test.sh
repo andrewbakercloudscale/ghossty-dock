@@ -64,6 +64,7 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(200); self.end_headers(); self.wfile.write(body)
     def do_POST(self):
         cid = self.path.split("/")[-2]
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
         t = json.load(open(path))
         t.setdefault("_archived", []).append(cid)
         json.dump(t, open(path, "w"))
