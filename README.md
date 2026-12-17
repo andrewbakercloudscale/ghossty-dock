@@ -9,6 +9,9 @@ next session waiting for you.
 **Help:** [cloudscale.consulting/ghostty-dock](https://cloudscale.consulting/ghostty-dock/)
 (also Help → Ghostty Dock Help, ⌘?).
 
+<p><a href="https://cloudscale.consulting/video/ghostty-dock-90s.mp4"><img alt="Watch Ghostty Dock in 90 seconds" src="docs/video/poster.jpg" width="640"></a><br>
+<a href="https://cloudscale.consulting/video/ghostty-dock-90s.mp4">▶ Watch Ghostty Dock in 90 seconds</a></p>
+
 <p><a href="https://github.com/andrewbakercloudscale/ghossty-dock/releases/latest/download/Ghostty-Dock.zip"><img alt="Download Ghostty Dock for Mac" src="https://img.shields.io/badge/Download-Ghostty%20Dock%20for%20Mac-2ea44f?style=for-the-badge&logo=apple&logoColor=white"></a>
 <a href="https://github.com/andrewbakercloudscale/ghossty-dock/releases/latest/download/Ghostty-Dock.dmg"><img alt="Download Ghostty Dock DMG" src="https://img.shields.io/badge/Download-DMG-2ea44f?style=for-the-badge&logo=apple&logoColor=white"></a>
 <a href="https://github.com/andrewbakercloudscale/ghossty-dock/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/andrewbakercloudscale/ghossty-dock?style=for-the-badge&label=latest"></a></p>
