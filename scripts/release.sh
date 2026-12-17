@@ -70,6 +70,8 @@ function main() {
     fi
     # A leak once grew the app to 14.5 GB; never ship one the static checks catch.
     bash "$ROOT/tests/leak-test.sh" || { echo "Error: leak-test failed; fix it before releasing" >&2; exit 1; }
+    # v1.0.422 to v1.0.436 went out with a typo that stopped every install.
+    bash "$ROOT/tests/install-test.sh" || { echo "Error: install-test failed; fix it before releasing" >&2; exit 1; }
 
     local stage="$OUT/stage"
     rm -rf "$stage" && mkdir -p "$stage/Ghostty Dock" || exit 1
