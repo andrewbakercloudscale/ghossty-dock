@@ -25440,7 +25440,7 @@ index 840dac6ec..fc0a6071f 100644
      rt_app: *apprt.App,
      mailbox: *Queue,
 diff --git a/src/Surface.zig b/src/Surface.zig
-index 369bb2399..af942ff31 100644
+index 369bb2399..c024995eb 100644
 --- a/src/Surface.zig
 +++ b/src/Surface.zig
 @@ -2356,7 +2356,7 @@ fn copySelectionToClipboards(
@@ -25461,7 +25461,7 @@ index 369bb2399..af942ff31 100644
              });
  
              assert(aw.written().len == 0);
-@@ -2442,6 +2442,161 @@ fn copySelectionToClipboards(
+@@ -2442,6 +2442,169 @@ fn copySelectionToClipboards(
      };
  }
  
@@ -25477,18 +25477,24 @@ index 369bb2399..af942ff31 100644
 +    word: usize,
 +    cols: usize,
 +
++    /// Text other than a space: programs like Claude Code write their
++    /// indents (and some padding) as real spaces, not empty cells.
++    fn ink(c: terminal.page.Cell) bool {
++        return c.hasText() and c.codepoint() != ' ';
++    }
++
 +    fn of(p: terminal.Pin) AppRow {
 +        const cells = p.cells(.all);
 +        var end: usize = 0;
 +        var first: ?usize = null;
-+        for (cells, 0..) |c, i| if (c.hasText()) {
++        for (cells, 0..) |c, i| if (ink(c)) {
 +            end = i + @as(usize, c.gridWidth());
 +            if (first == null) first = i;
 +        };
 +        var word: usize = 0;
 +        if (first) |f| {
 +            var i = f;
-+            while (i < cells.len and (cells[i].hasText() or cells[i].wide == .spacer_tail)) : (i += 1) word += 1;
++            while (i < cells.len and (ink(cells[i]) or cells[i].wide == .spacer_tail)) : (i += 1) word += 1;
 +        }
 +        return .{
 +            .wrap = p.rowAndCell().row.wrap,
@@ -25606,6 +25612,8 @@ index 369bb2399..af942ff31 100644
 +        const j = joins.items[k];
 +        k += 1;
 +        if (j) |space| {
++            // The row's own padding before the break, and the indent after it.
++            while (n > 0 and (out[n - 1] == ' ' or out[n - 1] == '\t')) n -= 1;
 +            while (i + 1 < text.len and (text[i + 1] == ' ' or text[i + 1] == '\t')) i += 1;
 +            if (space) {
 +                out[n] = ' ';
@@ -25623,7 +25631,7 @@ index 369bb2399..af942ff31 100644
  /// Set the active selection and notify the apprt on a genuine state
  /// transition. All selection mutations route through here rather than
  /// `screen.select` directly so the notification fires consistently. To
-@@ -2866,7 +3021,10 @@ pub fn keyCallback(
+@@ -2866,7 +3029,10 @@ pub fn keyCallback(
          // 1. mouse reporting is off
          // OR
          // 2. mouse reporting is on and we are not reporting shift to the terminal
@@ -25634,7 +25642,7 @@ index 369bb2399..af942ff31 100644
              (self.mouse.mods.shift and !self.mouseShiftCapture(false)))
          {
              // Refresh our link state
-@@ -2935,6 +3093,13 @@ pub fn keyCallback(
+@@ -2935,6 +3101,13 @@ pub fn keyCallback(
          break :event copy;
      };
  
@@ -25648,7 +25656,7 @@ index 369bb2399..af942ff31 100644
      // Encode and send our key. If we didn't encode anything, then we
      // return the effect as ignored.
      if (try self.encodeKey(
-@@ -2981,6 +3146,84 @@ pub fn keyCallback(
+@@ -2981,6 +3154,84 @@ pub fn keyCallback(
      return .consumed;
  }
  
@@ -25733,7 +25741,7 @@ index 369bb2399..af942ff31 100644
  /// Maybe handles a binding for a given event and if so returns the effect.
  /// Returns null if the event is not handled in any way and processing should
  /// continue.
-@@ -4062,6 +4305,13 @@ pub fn mouseButtonCallback(
+@@ -4062,6 +4313,13 @@ pub fn mouseButtonCallback(
              // If we have shift-pressed and we aren't allowed to capture it,
              // then we do not do a mouse report.
              if (mods.shift and !shift_capture) break :report;
@@ -25747,7 +25755,7 @@ index 369bb2399..af942ff31 100644
  
              // In any other mouse button scenario without shift pressed we
              // clear the selection since the underlying application can handle
-@@ -4768,6 +5018,7 @@ pub fn cursorPosCallback(
+@@ -4768,6 +5026,7 @@ pub fn cursorPosCallback(
          self.mouse.link_point == null or
          (self.mouse.link_point != null and !self.mouse.link_point.?.eql(pos_vp))) and
          (self.io.terminal.flags.mouse_event == .none or
