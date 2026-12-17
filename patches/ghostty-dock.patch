@@ -8278,11 +8278,13 @@ index 000000000..4b8472f3d
 +}
 diff --git a/macos/Sources/Features/Dock/DockImagePaste.swift b/macos/Sources/Features/Dock/DockImagePaste.swift
 new file mode 100644
-index 000000000..b35bf4a82
+index 000000000..77568c9fd
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockImagePaste.swift
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,116 @@
 +import AppKit
++import SwiftUI
++import GhosttyKit
 +
 +/// ⌘V pastes an image. Claude Code takes an image on Ctrl+V (it reads the
 +/// clipboard itself), and ⌘V with only an image on the clipboard used to do
@@ -8310,12 +8312,95 @@ index 000000000..b35bf4a82
 +        let v = UInt32(("v" as Unicode.Scalar).value)
 +        surface.sendKeyEvent(.init(key: .v, action: .press, mods: .ctrl, unshiftedCodepoint: v))
 +        surface.sendKeyEvent(.init(key: .v, action: .release, mods: .ctrl, unshiftedCodepoint: v))
++        show(pasteboard, in: view)
 +        return true
++    }
++
++    /// A pasted image on screen: the terminal only says "[Image #N]".
++    struct Shown: Equatable {
++        let id = UUID()
++        let image: NSImage
++        /// The cursor's cell bottom left, in points from the view's top left.
++        let at: CGPoint
++        let line: CGFloat
++
++        static func == (a: Shown, b: Shown) -> Bool { a.id == b.id }
++    }
++
++    static let seconds: TimeInterval = 5
++
++    /// Shows the clipboard's image under the cursor in `view` for `seconds`.
++    @MainActor
++    static func show(_ pasteboard: NSPasteboard, in view: Ghostty.SurfaceView) {
++        guard let surface = view.surface else { return }
++        var x = 0.0, y = 0.0, w = 0.0, h = 0.0
++        ghostty_surface_ime_point(surface, &x, &y, &w, &h)
++        let at = CGPoint(x: x, y: y), line = max(h, view.cellSize.height)
++        let count = pasteboard.changeCount
++        // Reuse the sidebar's copy when it has read this clipboard already.
++        if let clip = DockImages.shared.clip, clip.count == count {
++            present(clip.thumb, at: at, line: line, in: view)
++            return
++        }
++        // The image can be large, and come from another app: read off the main thread.
++        DispatchQueue.global(qos: .userInitiated).async {
++            guard pasteboard.changeCount == count,
++                  let raw = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff)
++                    ?? pasteboard.data(forType: .init("public.jpeg")) ?? pasteboard.data(forType: .init("public.heic")),
++                  let image = DockImages.thumbnail(raw) else { return }
++            DispatchQueue.main.async { present(image, at: at, line: line, in: view) }
++        }
++    }
++
++    @MainActor
++    private static func present(_ image: NSImage, at: CGPoint, line: CGFloat, in view: Ghostty.SurfaceView) {
++        let shown = Shown(image: image, at: at, line: line)
++        view.dockPasted = shown
++        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak view] in
++            if view?.dockPasted == shown { view?.dockPasted = nil }
++        }
++    }
++}
++
++
++/// The image just pasted, under the prompt line for a few seconds so you can
++/// see what "[Image #N]" was. Floats over the terminal and never takes the mouse.
++struct DockPastedPreview: View {
++    let shown: DockImagePaste.Shown
++
++    var body: some View {
++        GeometryReader { geo in
++            let size = fit(shown.image.size, in: geo.size)
++            let box = CGSize(width: size.width + 12, height: size.height + 12 + 18)
++            // Below the cursor's line; above it when there isn't room.
++            let below = shown.at.y + 6
++            let top = below + box.height <= geo.size.height - 4 ? below : max(4, shown.at.y - shown.line - 6 - box.height)
++            let left = min(max(4, shown.at.x), max(4, geo.size.width - box.width - 4))
++            VStack(spacing: 4) {
++                Image(nsImage: shown.image).resizable().interpolation(.high)
++                    .frame(width: size.width, height: size.height)
++                    .clipShape(RoundedRectangle(cornerRadius: 6))
++                Text("Pasted image").font(.caption2).foregroundStyle(.secondary)
++            }
++            .padding(6)
++            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
++            .shadow(radius: 8)
++            .position(x: left + box.width / 2, y: top + box.height / 2)
++        }
++        .allowsHitTesting(false)
++        .transition(.opacity)
++    }
++
++    /// At most 320×200 and well inside the terminal, keeping the shape.
++    private func fit(_ s: CGSize, in area: CGSize) -> CGSize {
++        let maxW = min(320, area.width * 0.6), maxH = min(200, area.height * 0.4)
++        let k = min(1, maxW / max(s.width, 1), maxH / max(s.height, 1))
++        return CGSize(width: max(40, s.width * k), height: max(30, s.height * k))
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockImages.swift b/macos/Sources/Features/Dock/DockImages.swift
 new file mode 100644
-index 000000000..a9084e433
+index 000000000..176962b0c
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockImages.swift
 @@ -0,0 +1,862 @@
@@ -8543,7 +8628,7 @@ index 000000000..a9084e433
 +    }
 +
 +    /// A small copy, so a screenful of screenshots costs little memory.
-+    private static func thumbnail(_ raw: Data) -> NSImage? {
++    static func thumbnail(_ raw: Data) -> NSImage? {
 +        guard let src = CGImageSourceCreateWithData(raw as CFData, nil) else { return nil }
 +        return thumbnail(src)
 +    }
@@ -24991,7 +25076,7 @@ index 78cc9024d..934332d13 100644
              // have to do this synchronously. When we support config updating we can do
              // this async and update later.
 diff --git a/macos/Sources/Ghostty/Surface View/SurfaceView.swift b/macos/Sources/Ghostty/Surface View/SurfaceView.swift
-index e1fab0a3a..d58c5e278 100644
+index e1fab0a3a..346d4a5ed 100644
 --- a/macos/Sources/Ghostty/Surface View/SurfaceView.swift	
 +++ b/macos/Sources/Ghostty/Surface View/SurfaceView.swift	
 @@ -99,7 +99,8 @@ extension Ghostty {
@@ -25004,7 +25089,7 @@ index e1fab0a3a..d58c5e278 100644
                          URLHoverBanner(url: url)
                      }
  
-@@ -111,6 +112,10 @@ extension Ghostty {
+@@ -111,6 +112,14 @@ extension Ghostty {
                  }
                  .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
  
@@ -25012,10 +25097,14 @@ index e1fab0a3a..d58c5e278 100644
 +                    DockImageHover(number: number, surfaceView: surfaceView)
 +                }
 +
++                if let shown = surfaceView.dockPasted {
++                    DockPastedPreview(shown: shown)
++                }
++
                  // If we have secure input enabled and we're the focused surface and window
                  // then we want to show the secure input overlay.
                  if ghostty.config.secureInputIndication &&
-@@ -139,13 +144,22 @@ extension Ghostty {
+@@ -139,13 +148,22 @@ extension Ghostty {
                  // Show a highlight effect when this surface needs attention
                  HighlightOverlay(highlighted: surfaceView.highlighted)
  
@@ -25038,7 +25127,7 @@ index e1fab0a3a..d58c5e278 100644
                  }
  
                  // If we're part of a split view and don't have focus, we put a semi-transparent
-@@ -647,12 +661,25 @@ extension Ghostty {
+@@ -647,12 +665,25 @@ extension Ghostty {
              return try workingDirectory.withCString { cWorkingDir in
                  config.working_directory = cWorkingDir
  
@@ -25065,7 +25154,7 @@ index e1fab0a3a..d58c5e278 100644
                          let keys = Array(environmentVariables.keys)
                          let values = Array(environmentVariables.values)
 diff --git a/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift b/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift
-index cbec3079e..090e68280 100644
+index cbec3079e..e8bcb8087 100644
 --- a/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift	
 +++ b/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift	
 @@ -19,6 +19,10 @@ extension Ghostty {
@@ -25079,7 +25168,18 @@ index cbec3079e..090e68280 100644
          // The progress report (if any)
          override var progressReport: Action.ProgressReport? {
              didSet {
-@@ -385,6 +389,7 @@ extension Ghostty {
+@@ -90,6 +94,10 @@ extension Ghostty {
+         // used by overlays such as the split drag handle reveal region.
+         @Published private(set) var mouseLocationInSurface: CGPoint?
+ 
++        // Ghostty Dock: an image just pasted, shown under the prompt for a
++        // few seconds (DockPastedPreview), with where the cursor was.
++        @Published var dockPasted: DockImagePaste.Shown?
++
+         // Whether the cursor is currently visible (not hidden by typing, etc.)
+         @Published private(set) var cursorVisible: Bool = true
+ 
+@@ -385,6 +393,7 @@ extension Ghostty {
  
              // Setup our surface. This will also initialize all the terminal IO.
              let surface_cfg = baseConfig ?? SurfaceConfiguration()
@@ -25087,7 +25187,7 @@ index cbec3079e..090e68280 100644
              let surface = surface_cfg.withCValue(view: self) { surface_cfg_c in
                  ghostty_surface_new(app, &surface_cfg_c)
              }
-@@ -919,8 +924,55 @@ extension Ghostty {
+@@ -919,8 +928,55 @@ extension Ghostty {
              setSurfaceSize(width: UInt32(scaledSize.width), height: UInt32(scaledSize.height))
          }
  
@@ -25143,7 +25243,7 @@ index cbec3079e..090e68280 100644
              let mods = Ghostty.ghosttyMods(event.modifierFlags)
              ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, mods)
          }
-@@ -962,6 +1014,10 @@ extension Ghostty {
+@@ -962,6 +1018,10 @@ extension Ghostty {
          override func rightMouseDown(with event: NSEvent) {
              guard let surface = self.surface else { return super.rightMouseDown(with: event) }
  
@@ -25154,7 +25254,7 @@ index cbec3079e..090e68280 100644
              let mods = Ghostty.ghosttyMods(event.modifierFlags)
              if ghostty_surface_mouse_button(
                  surface,
-@@ -1118,6 +1174,7 @@ extension Ghostty {
+@@ -1118,6 +1178,7 @@ extension Ghostty {
          }
  
          override func keyDown(with event: NSEvent) {
@@ -25162,7 +25262,22 @@ index cbec3079e..090e68280 100644
              guard let surface = self.surface else {
                  self.interpretKeyEvents([event])
                  return
-@@ -1458,6 +1515,24 @@ extension Ghostty {
+@@ -1126,6 +1187,14 @@ extension Ghostty {
+             // On any keyDown event we unset our bell state
+             bell = false
+ 
++            // Ghostty Dock: Ctrl+V with an image on the clipboard is Claude
++            // Code reading it; show what it was.
++            if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .control,
++               event.charactersIgnoringModifiers == "v",
++               DockImagePaste.isImageOnly(.general) {
++                DockImagePaste.show(.general, in: self)
++            }
++
+             // We need to translate the mods (maybe) to handle configs such as option-as-alt
+             let translationModsGhostty = Ghostty.eventModifierFlags(
+                 mods: ghostty_surface_key_translation_mods(
+@@ -1458,6 +1527,24 @@ extension Ghostty {
              // If we're in the middle of a preedit, don't do anything with mods.
              if hasMarkedText() { return }
  
@@ -25187,7 +25302,7 @@ index cbec3079e..090e68280 100644
              // The keyAction function will do this AGAIN below which sucks to repeat
              // but this is super cheap and flagsChanged isn't that common.
              let mods = Ghostty.ghosttyMods(event.modifierFlags)
-@@ -1618,43 +1693,128 @@ extension Ghostty {
+@@ -1618,43 +1705,128 @@ extension Ghostty {
              // in a row without storing it all.
              var item: NSMenuItem
  
@@ -25336,7 +25451,7 @@ index cbec3079e..090e68280 100644
          @IBAction func copy(_ sender: Any?) {
              guard let surface = self.surface else { return }
              let action = "copy_to_clipboard"
-@@ -2447,56 +2607,55 @@ extension Ghostty.SurfaceView {
+@@ -2447,56 +2619,55 @@ extension Ghostty.SurfaceView {
  /// We use this to cache our surface content. This probably should be extracted some day
  /// to a more generic helper.
  class CachedValue<T> {
