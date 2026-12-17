@@ -248,6 +248,8 @@ reports each session's status.
   are named `Image #84.png` and never replace a file.
 - **`[Image #N]` in the terminal**: point at it to see that image beside
   the pointer; click it to open it in the viewer.
+- **Pasting an image** (⌘V or Ctrl+V) shows it under the prompt for 5
+  seconds, so you can see what the new `[Image #N]` is.
 - Click a row's **Undock** icon (↗, under ✕; or right-click → Undock to Its Own Window) to move that session out
   to its own Ghostty window: claude is stopped and resumed there at once.
 - **Undocked**: Claude Code sessions in their own Ghostty windows are listed
