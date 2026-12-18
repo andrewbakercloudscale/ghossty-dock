@@ -617,6 +617,10 @@ select a command, a path or an error, tap Shift, edit, then Enter. It works with
 Claude Code's full-screen view too (what it copied when you dragged over it),
 once per selection; trailing line ends are dropped so nothing runs.
 
+**At the prompt**, typing over a selected word replaces it, and clicking on the
+line you're typing moves the cursor there (Claude Code's classic view as well
+as the shell).
+
 **Change any of them** in Settings → Shortcuts: click a shortcut and press the
 new keys (Esc cancels, Delete removes it, ↺ puts it back). A key already used
 by another shortcut moves to the new one, and the page says which lost it.
