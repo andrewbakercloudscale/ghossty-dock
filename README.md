@@ -250,9 +250,13 @@ reports each session's status.
   thumbnail while the pointer is over it, always in the viewer. Saved copies
   are named `Image #84.png` and never replace a file.
 - **`[Image #N]` in the terminal**: point at it to see that image beside
-  the pointer; click it to open it in the viewer.
+  the pointer, whether Claude Code shows it as plain text or as a link to the
+  image file; click it to open it in the viewer. The thumbnail stays up while
+  you move onto it: **Copy** puts the image on the clipboard, **Open** (or a
+  click on the picture) opens it full size.
 - **Pasting an image** (⌘V or Ctrl+V) shows it under the prompt for 5
-  seconds, so you can see what the new `[Image #N]` is.
+  seconds, so you can see what the new `[Image #N]` is. "Pasted image" sits
+  above it with the seconds left and a ring that empties as they run out.
 - Click a row's **Undock** icon (↗, under ✕; or right-click → Undock to Its Own Window) to move that session out
   to its own Ghostty window: claude is stopped and resumed there at once.
 - **Undocked**: Claude Code sessions in their own Ghostty windows are listed
@@ -1022,3 +1026,9 @@ reopen specific ones.
 Quit Ghostty Dock while sessions run in tabs opened before Keep tabs running
 was on: that ends them (held tabs carry on). Use `scripts/restart-dock.sh`,
 which waits until they are quiet and resumes them.
+
+## Contributors
+
+- [@harbzar](https://github.com/harbzar) (JP Mario Harber): found and fixed
+  the installer bug that broke every release install and update from 1.0.422
+  to 1.0.436 (PR #10).

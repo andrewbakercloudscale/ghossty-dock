@@ -8278,10 +8278,10 @@ index 000000000..4b8472f3d
 +}
 diff --git a/macos/Sources/Features/Dock/DockImagePaste.swift b/macos/Sources/Features/Dock/DockImagePaste.swift
 new file mode 100644
-index 000000000..77568c9fd
+index 000000000..3ad6cff01
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockImagePaste.swift
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,137 @@
 +import AppKit
 +import SwiftUI
 +import GhosttyKit
@@ -8323,6 +8323,7 @@ index 000000000..77568c9fd
 +        /// The cursor's cell bottom left, in points from the view's top left.
 +        let at: CGPoint
 +        let line: CGFloat
++        let started = Date()
 +
 +        static func == (a: Shown, b: Shown) -> Bool { a.id == b.id }
 +    }
@@ -8371,16 +8372,16 @@ index 000000000..77568c9fd
 +    var body: some View {
 +        GeometryReader { geo in
 +            let size = fit(shown.image.size, in: geo.size)
-+            let box = CGSize(width: size.width + 12, height: size.height + 12 + 18)
++            let box = CGSize(width: max(size.width, 150) + 12, height: size.height + 12 + 22)
 +            // Below the cursor's line; above it when there isn't room.
 +            let below = shown.at.y + 6
 +            let top = below + box.height <= geo.size.height - 4 ? below : max(4, shown.at.y - shown.line - 6 - box.height)
 +            let left = min(max(4, shown.at.x), max(4, geo.size.width - box.width - 4))
-+            VStack(spacing: 4) {
++            VStack(spacing: 6) {
++                countdown
 +                Image(nsImage: shown.image).resizable().interpolation(.high)
 +                    .frame(width: size.width, height: size.height)
 +                    .clipShape(RoundedRectangle(cornerRadius: 6))
-+                Text("Pasted image").font(.caption2).foregroundStyle(.secondary)
 +            }
 +            .padding(6)
 +            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
@@ -8389,6 +8390,26 @@ index 000000000..77568c9fd
 +        }
 +        .allowsHitTesting(false)
 +        .transition(.opacity)
++    }
++
++    /// "Pasted image" and the seconds left, with a ring that empties as they run out.
++    private var countdown: some View {
++        TimelineView(.periodic(from: shown.started, by: 0.1)) { context in
++            let left = max(0, DockImagePaste.seconds - context.date.timeIntervalSince(shown.started))
++            HStack(spacing: 6) {
++                Text("Pasted image").font(.caption).foregroundStyle(.secondary)
++                Spacer(minLength: 8)
++                Text("\(Int(left.rounded(.up)))s").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
++                ZStack {
++                    Circle().stroke(.secondary.opacity(0.3), lineWidth: 2)
++                    Circle().trim(from: 0, to: left / DockImagePaste.seconds)
++                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
++                        .rotationEffect(.degrees(-90))
++                }
++                .frame(width: 12, height: 12)
++            }
++            .padding(.horizontal, 2)
++        }
 +    }
 +
 +    /// At most 320×200 and well inside the terminal, keeping the shape.
@@ -8400,10 +8421,10 @@ index 000000000..77568c9fd
 +}
 diff --git a/macos/Sources/Features/Dock/DockImages.swift b/macos/Sources/Features/Dock/DockImages.swift
 new file mode 100644
-index 000000000..176962b0c
+index 000000000..f85fd2236
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockImages.swift
-@@ -0,0 +1,862 @@
+@@ -0,0 +1,978 @@
 +import AppKit
 +import SwiftUI
 +
@@ -9195,16 +9216,91 @@ index 000000000..176962b0c
 +/// the image beside the pointer, and a click opens it (Ghostty.App openURL).
 +/// Claude Code redraws its screen all the time, so nothing is drawn into the
 +/// terminal itself; the preview floats over it and never takes the mouse.
-+struct DockImageHover: View {
-+    let number: Int
++/// What the pointer is on: Claude Code's "[Image #N]", or a link to an image
++/// file (newer Claude Code links "[Image #N]" to the file itself).
++enum DockImageTarget: Equatable {
++    case number(Int)
++    case file(URL)
++}
++
++/// Keeps the hover thumbnail up for a moment after the pointer leaves the
++/// link, and while the pointer is on it, so its Copy button can be reached.
++struct DockImageHoverHost: View {
 +    @ObservedObject var surfaceView: Ghostty.SurfaceView
++    @State private var shown: Shown?
++    @State private var over = false
++    @State private var leave: Task<Void, Never>?
++
++    struct Shown: Equatable {
++        let target: DockImageTarget
++        /// The pointer when it reached the link, AppKit's way up; the thumbnail stays put.
++        let at: CGPoint
++    }
++
++    var body: some View {
++        ZStack {
++            if let shown {
++                DockImageHover(target: shown.target, at: shown.at, surfaceView: surfaceView, over: $over)
++            }
++        }
++        .onReceive(surfaceView.$hoverUrl) { update($0) }
++        .onChange(of: over) { _ in update(surfaceView.hoverUrl) }
++    }
++
++    private func update(_ url: String?) {
++        if let target = url.flatMap(DockImageHover.target) {
++            leave?.cancel(); leave = nil
++            if shown?.target != target {
++                shown = Shown(target: target, at: surfaceView.mouseLocationInSurface ?? .zero)
++            }
++            return
++        }
++        guard shown != nil, !over else { return }
++        leave?.cancel()
++        leave = Task { @MainActor in
++            try? await Task.sleep(nanoseconds: 700_000_000)
++            guard !Task.isCancelled, !over,
++                  surfaceView.hoverUrl.flatMap(DockImageHover.target) == nil else { return }
++            shown = nil
++        }
++    }
++}
++
++struct DockImageHover: View {
++    let target: DockImageTarget
++    let at: CGPoint
++    @ObservedObject var surfaceView: Ghostty.SurfaceView
++    @Binding var over: Bool
 +    @ObservedObject private var store = DockImages.shared
 +    @State private var image: NSImage?
++    @State private var copied = false
 +
 +    /// The N of a link's text "[Image #N]", else nil.
 +    static func number(_ text: String) -> Int? {
 +        guard text.hasPrefix("[Image #"), text.hasSuffix("]") else { return nil }
 +        return Int(text.dropFirst(8).dropLast())
++    }
++
++    static let imageTypes: Set<String> = ["png", "jpg", "jpeg", "gif", "heic", "webp", "tif", "tiff", "bmp"]
++
++    /// A link to an image file on this Mac ("/path/x.png" or "file:///path/x.png"), else nil.
++    static func file(_ text: String) -> URL? {
++        let url: URL
++        if text.hasPrefix("file://") {
++            guard let u = URL(string: text), u.isFileURL else { return nil }
++            url = u
++        } else if text.hasPrefix("/") || text.hasPrefix("~/") {
++            url = URL(fileURLWithPath: (text as NSString).expandingTildeInPath)
++        } else { return nil }
++        guard imageTypes.contains(url.pathExtension.lowercased()),
++              FileManager.default.fileExists(atPath: url.path) else { return nil }
++        return url
++    }
++
++    static func target(_ text: String) -> DockImageTarget? {
++        if let n = number(text) { return .number(n) }
++        if let f = file(text) { return .file(f) }
++        return nil
 +    }
 +
 +    /// Image #N of the session in the tab holding `view`; nil until its
@@ -9225,9 +9321,29 @@ index 000000000..176962b0c
 +        return true
 +    }
 +
++    /// Puts the image itself on the clipboard, ready for ⌘V or Ctrl+V.
++    static func copy(_ file: URL) -> Bool {
++        guard let image = NSImage(contentsOf: file) else { return false }
++        let pasteboard = NSPasteboard.general
++        pasteboard.clearContents()
++        return pasteboard.writeObjects([image])
++    }
++
++    /// The file, a quick thumbnail if there is one, and the caption.
++    private var resolved: (file: URL, thumb: NSImage?, title: String)? {
++        switch target {
++        case .number(let n):
++            guard let p = Self.pasted(n, in: surfaceView) else { return nil }
++            return (p.file, p.thumb, "Image #\(n)")
++        case .file(let f):
++            let stem = f.deletingPathExtension().lastPathComponent
++            return (f, nil, Int(stem) != nil ? "Image #\(stem)" : f.lastPathComponent)
++        }
++    }
++
 +    var body: some View {
 +        GeometryReader { geo in
-+            if let p = Self.pasted(number, in: surfaceView), let at = surfaceView.mouseLocationInSurface {
++            if let r = resolved {
 +                let size = fit(image?.size ?? CGSize(width: 4, height: 3), in: geo.size)
 +                // AppKit's y runs up: above the pointer in the lower half, below it in the upper.
 +                let y = geo.size.height - at.y
@@ -9239,31 +9355,52 @@ index 000000000..176962b0c
 +                        if let image { Image(nsImage: image).resizable().interpolation(.high) }
 +                        else { Color.secondary.opacity(0.15).overlay(ProgressView().controlSize(.small)) }
 +                    }
-+                    .frame(width: size.width, height: size.height - 20)
++                    .frame(width: size.width, height: size.height - 24)
 +                    .clipShape(RoundedRectangle(cornerRadius: 6))
-+                    Text("Image #\(number) · click to open").font(.caption2).foregroundStyle(.secondary)
++                    .onTapGesture { DockImageViewer.show(r.file) }
++                    .help("Open full size")
++                    HStack(spacing: 6) {
++                        Text(r.title).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
++                        Spacer(minLength: 4)
++                        Button { DockImageViewer.show(r.file) } label: {
++                            Label("Open", systemImage: "arrow.up.left.and.arrow.down.right")
++                        }
++                        Button {
++                            if Self.copy(r.file) {
++                                copied = true
++                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
++                            }
++                        } label: {
++                            Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
++                        }
++                    }
++                    .buttonStyle(.borderless)
++                    .controlSize(.small)
++                    .font(.caption)
++                    .frame(width: size.width, height: 20)
 +                }
 +                .padding(6)
 +                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
 +                .shadow(radius: 8)
++                .contentShape(RoundedRectangle(cornerRadius: 10))
++                .onHover { over = $0 }
 +                .position(x: cx, y: cy)
-+                .task(id: p.id) {
-+                    let file = p.file
-+                    image = p.thumb
++                .task(id: r.file) {
++                    let file = r.file
++                    image = r.thumb
 +                    image = await Task.detached(priority: .userInitiated) {
 +                        DockImages.thumbnail(url: file, size: 640)
-+                    }.value ?? p.thumb
++                    }.value ?? r.thumb
 +                }
 +            }
 +        }
-+        .allowsHitTesting(false)
 +    }
 +
 +    /// At most 320×240 (and well inside the terminal), keeping the shape.
 +    private func fit(_ s: CGSize, in area: CGSize) -> CGSize {
 +        let maxW = min(320, area.width * 0.6), maxH = min(240, area.height * 0.45)
 +        let k = min(maxW / max(s.width, 1), maxH / max(s.height, 1))
-+        return CGSize(width: max(80, s.width * k), height: max(60, s.height * k) + 20)
++        return CGSize(width: max(200, s.width * k), height: max(60, s.height * k) + 24)
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockLayerAnimation.swift b/macos/Sources/Features/Dock/DockLayerAnimation.swift
@@ -24954,7 +25091,7 @@ index 81b6666a1..fa372be37 100644
  }
  
 diff --git a/macos/Sources/Ghostty/Ghostty.App.swift b/macos/Sources/Ghostty/Ghostty.App.swift
-index b9dc4b298..0c7f852f4 100644
+index b9dc4b298..86392cc86 100644
 --- a/macos/Sources/Ghostty/Ghostty.App.swift
 +++ b/macos/Sources/Ghostty/Ghostty.App.swift
 @@ -330,6 +330,16 @@ extension Ghostty {
@@ -24997,7 +25134,7 @@ index b9dc4b298..0c7f852f4 100644
  
              case GHOSTTY_ACTION_UNDO:
                  return undo(app, target: target)
-@@ -806,15 +821,18 @@ extension Ghostty {
+@@ -806,15 +821,23 @@ extension Ghostty {
          }
  
          private static func openURL(
@@ -25019,10 +25156,15 @@ index b9dc4b298..0c7f852f4 100644
 +                    MainActor.assumeIsolated { if let view = surfaceView(from: surface) { _ = DockImageHover.open(number, from: view) } }
 +                }
 +                return true
++            }
++            // ...and a link to an image file opens in the same viewer.
++            if let file = DockImageHover.file(action.url) {
++                MainActor.assumeIsolated { DockImageViewer.show(file) }
++                return true
              }
  
              // If the URL doesn't have a valid scheme we assume its a file path. The URL
-@@ -831,6 +849,36 @@ extension Ghostty {
+@@ -831,6 +854,36 @@ extension Ghostty {
                  url = URL(filePath: expandedPath)
              }
  
@@ -25076,7 +25218,7 @@ index 78cc9024d..934332d13 100644
              // have to do this synchronously. When we support config updating we can do
              // this async and update later.
 diff --git a/macos/Sources/Ghostty/Surface View/SurfaceView.swift b/macos/Sources/Ghostty/Surface View/SurfaceView.swift
-index e1fab0a3a..346d4a5ed 100644
+index e1fab0a3a..37ecafdb2 100644
 --- a/macos/Sources/Ghostty/Surface View/SurfaceView.swift	
 +++ b/macos/Sources/Ghostty/Surface View/SurfaceView.swift	
 @@ -99,7 +99,8 @@ extension Ghostty {
@@ -25084,18 +25226,16 @@ index e1fab0a3a..346d4a5ed 100644
                  VStack(spacing: 0) {
                      // If we have a URL from hovering a link, we show that.
 -                    if let url = surfaceView.hoverUrl {
-+                    // Ghostty Dock: "[Image #N]" shows the image instead (below).
-+                    if let url = surfaceView.hoverUrl, DockImageHover.number(url) == nil {
++                    // Ghostty Dock: "[Image #N]" or a link to an image shows the image instead (below).
++                    if let url = surfaceView.hoverUrl, DockImageHover.target(url) == nil {
                          URLHoverBanner(url: url)
                      }
  
-@@ -111,6 +112,14 @@ extension Ghostty {
+@@ -111,6 +112,12 @@ extension Ghostty {
                  }
                  .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
  
-+                if let url = surfaceView.hoverUrl, let number = DockImageHover.number(url) {
-+                    DockImageHover(number: number, surfaceView: surfaceView)
-+                }
++                DockImageHoverHost(surfaceView: surfaceView)
 +
 +                if let shown = surfaceView.dockPasted {
 +                    DockPastedPreview(shown: shown)
@@ -25104,7 +25244,7 @@ index e1fab0a3a..346d4a5ed 100644
                  // If we have secure input enabled and we're the focused surface and window
                  // then we want to show the secure input overlay.
                  if ghostty.config.secureInputIndication &&
-@@ -139,13 +148,22 @@ extension Ghostty {
+@@ -139,13 +146,22 @@ extension Ghostty {
                  // Show a highlight effect when this surface needs attention
                  HighlightOverlay(highlighted: surfaceView.highlighted)
  
@@ -25127,7 +25267,7 @@ index e1fab0a3a..346d4a5ed 100644
                  }
  
                  // If we're part of a split view and don't have focus, we put a semi-transparent
-@@ -647,12 +665,25 @@ extension Ghostty {
+@@ -647,12 +663,25 @@ extension Ghostty {
              return try workingDirectory.withCString { cWorkingDir in
                  config.working_directory = cWorkingDir
  
