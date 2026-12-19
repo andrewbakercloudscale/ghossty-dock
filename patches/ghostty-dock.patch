@@ -1,8 +1,8 @@
 diff --git a/macos/Sources/App/AppDelegate.swift b/macos/Sources/App/AppDelegate.swift
-index d559e547a..e4c94c791 100644
+index d559e547a..42a9c8f6e 100644
 --- a/macos/Sources/App/AppDelegate.swift
 +++ b/macos/Sources/App/AppDelegate.swift
-@@ -221,6 +221,20 @@ class AppDelegate: NSObject,
+@@ -221,6 +221,21 @@ class AppDelegate: NSObject,
          // Store our start time
          applicationLaunchTime = ProcessInfo.processInfo.systemUptime
  
@@ -17,13 +17,14 @@ index d559e547a..e4c94c791 100644
 +        DockSessions.shared.start()
 +        DockStallWatch.shared.start()
 +        DockScreenGate.shared.start()
++        DockDeviceLogin.shared.start()
 +        DockRemoteReconnect.shared.start()
 +        DockUpdates.shared.start()
 +
          // Check if secure input was enabled when we last quit.
          if UserDefaults.ghostty.bool(forKey: "SecureInput") != SecureInput.shared.enabled {
              toggleSecureInput(self)
-@@ -324,6 +338,9 @@ class AppDelegate: NSObject,
+@@ -324,6 +339,9 @@ class AppDelegate: NSObject,
              }
  
              ghostty_app_set_color_scheme(app, scheme)
@@ -33,7 +34,7 @@ index d559e547a..e4c94c791 100644
          }
  
          // Setup our menu
-@@ -373,7 +390,8 @@ class AppDelegate: NSObject,
+@@ -373,7 +391,8 @@ class AppDelegate: NSObject,
              // is possible to have other windows in a few scenarios:
              //   - if we're opening a URL since `application(_:openFile:)` is called before this.
              //   - if we're restoring from persisted state
@@ -43,7 +44,7 @@ index d559e547a..e4c94c791 100644
                  undoManager.disableUndoRegistration()
                  _ = TerminalController.newWindow(ghostty)
                  undoManager.enableUndoRegistration()
-@@ -420,6 +438,9 @@ class AppDelegate: NSObject,
+@@ -420,6 +439,9 @@ class AppDelegate: NSObject,
      }
  
      func applicationWillTerminate(_ notification: Notification) {
@@ -53,7 +54,7 @@ index d559e547a..e4c94c791 100644
          // We have no notifications we want to persist after death,
          // so remove them all now. In the future we may want to be
          // more selective and only remove surface-targeted notifications.
-@@ -621,6 +642,9 @@ class AppDelegate: NSObject,
+@@ -621,6 +643,9 @@ class AppDelegate: NSObject,
      }
  
      private func localEventKeyDown(_ event: NSEvent) -> NSEvent? {
@@ -63,7 +64,7 @@ index d559e547a..e4c94c791 100644
          // If the tab overview is visible and escape is pressed, close it.
          // This can't POSSIBLY be right and is probably a FirstResponder problem
          // that we should handle elsewhere in our program. But this works and it
-@@ -859,13 +883,9 @@ class AppDelegate: NSObject,
+@@ -859,13 +884,9 @@ class AppDelegate: NSObject,
          DispatchQueue.main.async { self.syncAppearance(config: config) }
  
          // Decide whether to hide/unhide app from dock and app switcher
@@ -80,7 +81,7 @@ index d559e547a..e4c94c791 100644
  
          // If we have configuration errors, we need to show them.
          let c = ConfigurationErrorsController.sharedInstance
-@@ -950,6 +970,20 @@ class AppDelegate: NSObject,
+@@ -950,6 +971,20 @@ class AppDelegate: NSObject,
          didReceive: UNNotificationResponse,
          withCompletionHandler: () -> Void
      ) {
@@ -101,7 +102,7 @@ index d559e547a..e4c94c791 100644
          ghostty.handleUserNotification(response: didReceive)
          withCompletionHandler()
      }
-@@ -959,7 +993,8 @@ class AppDelegate: NSObject,
+@@ -959,7 +994,8 @@ class AppDelegate: NSObject,
          willPresent: UNNotification,
          withCompletionHandler: (UNNotificationPresentationOptions) -> Void
      ) {
@@ -111,7 +112,7 @@ index d559e547a..e4c94c791 100644
          let options: UNNotificationPresentationOptions = shouldPresent ? [.banner, .sound] : []
          withCompletionHandler(options)
      }
-@@ -997,7 +1032,7 @@ class AppDelegate: NSObject,
+@@ -997,7 +1033,7 @@ class AppDelegate: NSObject,
      // MARK: - IB Actions
  
      @IBAction func openConfig(_ sender: Any?) {
@@ -120,7 +121,7 @@ index d559e547a..e4c94c791 100644
      }
  
      @IBAction func reloadConfig(_ sender: Any?) {
-@@ -1005,7 +1040,10 @@ class AppDelegate: NSObject,
+@@ -1005,7 +1041,10 @@ class AppDelegate: NSObject,
      }
  
      @IBAction func checkForUpdates(_ sender: Any?) {
@@ -132,7 +133,7 @@ index d559e547a..e4c94c791 100644
          // UpdateSimulator.happyPath.simulate(with: updateViewModel)
      }
  
-@@ -1026,12 +1064,12 @@ class AppDelegate: NSObject,
+@@ -1026,12 +1065,12 @@ class AppDelegate: NSObject,
      }
  
      @IBAction func showAbout(_ sender: Any?) {
@@ -148,7 +149,7 @@ index d559e547a..e4c94c791 100644
      }
  
      @IBAction func toggleSecureInput(_ sender: Any) {
-@@ -1160,6 +1198,8 @@ extension AppDelegate {
+@@ -1160,6 +1199,8 @@ extension AppDelegate {
          // Note: This COULD Be done all in the xib file, but I find it easier to
          // modify this stuff as code.
          self.menuAbout?.setImageIfDesired(systemSymbolName: "info.circle")
@@ -3297,10 +3298,10 @@ index 000000000..3725d37a3
 +}
 diff --git a/macos/Sources/Features/Dock/DockBrowser.swift b/macos/Sources/Features/Dock/DockBrowser.swift
 new file mode 100644
-index 000000000..7382c2c92
+index 000000000..9cf1a39e2
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockBrowser.swift
-@@ -0,0 +1,634 @@
+@@ -0,0 +1,648 @@
 +import AppKit
 +import SwiftUI
 +
@@ -3383,6 +3384,10 @@ index 000000000..7382c2c92
 +    static func open(url: String, surface: String?) -> [String: Any] {
 +        guard let link = URL(string: url), ["http", "https"].contains(link.scheme?.lowercased()) else {
 +            return ["ok": false, "error": "not a web link: \(url)"]
++        }
++        if DockLinkMenu.choice != .dock {
++            NSWorkspace.shared.open(link)
++            return ["ok": true, "url": link.absoluteString, "opened": "default browser"]
 +        }
 +        let key = NSApp.keyWindow?.windowController as? TerminalController
 +        guard let owner = controller(holding: surface) ?? key ?? TerminalController.all.first else {
@@ -3873,17 +3878,27 @@ index 000000000..7382c2c92
 +    static let key = "dock.linkClick"
 +
 +    enum Choice: String, CaseIterable {
-+        case ask, dock, browser
++        case browser, dock, ask
 +        var label: String {
 +            switch self {
-+            case .ask: return "Ask, with a menu"
-+            case .dock: return "Open in Ghostty Dock"
-+            case .browser: return "Open in your browser"
++            case .browser: return "Your default browser"
++            case .dock: return "Ghostty Dock's browser"
++            case .ask: return "Ask each time, with a menu"
 +            }
 +        }
 +    }
 +
-+    static var choice: Choice { Choice(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .ask }
++    /// Your default browser unless you chose otherwise.
++    static var choice: Choice { Choice(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .browser }
++
++    /// A web page opened for you (a link, a sign-in page, a command's
++    /// $BROWSER): beside the terminal only when that is the choice, else in
++    /// your default browser. Ask counts as the default browser here, as
++    /// there is no click to show a menu at.
++    @MainActor static func openWeb(_ url: URL, in owner: AnyObject?) {
++        if choice == .dock, DockBrowser.open(url, in: owner) { return }
++        NSWorkspace.shared.open(url)
++    }
 +
 +    /// True when it dealt with `url`: a web link, and the choice is to ask
 +    /// or to use the browser. Opening in the dock is left to the caller.
@@ -6901,6 +6916,81 @@ index 000000000..0b223a8f6
 +        }
 +        p.closeSubpath()
 +        return p
++    }
++}
+diff --git a/macos/Sources/Features/Dock/DockDeviceLogin.swift b/macos/Sources/Features/Dock/DockDeviceLogin.swift
+new file mode 100644
+index 000000000..bbb596436
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockDeviceLogin.swift
+@@ -0,0 +1,69 @@
++import AppKit
++
++/// Sign-in pages a command printed but did not open. `gh auth login` (and
++/// `gh auth refresh`) run by Claude, or with ! at its prompt, has no
++/// keyboard, so gh only prints "Open this URL to continue in your web
++/// browser: https://github.com/login/device" with the code on the clipboard,
++/// and waits. When that appears in the terminal you are looking at, the page
++/// opens once, where web pages open for you (DockLinkMenu).
++@MainActor
++final class DockDeviceLogin {
++    static let shared = DockDeviceLogin()
++
++    private var timer: Timer?
++    /// Per terminal, the sign-ins already on its screen. The first look only
++    /// records, so an old one scrolled into view or left from before a
++    /// restart never opens.
++    private var seen: [ObjectIdentifier: Set<String>] = [:]
++
++    func start() {
++        guard timer == nil else { return }
++        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
++            MainActor.assumeIsolated { DockDeviceLogin.shared.check() }
++        }
++    }
++
++    private func check() {
++        guard NSApp.isActive,
++              let controller = NSApp.keyWindow?.windowController as? BaseTerminalController,
++              let view = controller.focusedSurface else { return }
++        let found = Self.pages(in: view.cachedVisibleContents.get())
++        let id = ObjectIdentifier(view)
++        guard let before = seen[id] else {
++            if seen.count > 200 { seen.removeAll() }
++            seen[id] = Set(found.map(\.key))
++            return
++        }
++        for page in found where !before.contains(page.key) {
++            DockLog.tools.notice("device sign-in: opening \(page.url.absoluteString, privacy: .public)")
++            DockLinkMenu.openWeb(page.url, in: controller)
++        }
++        seen[id] = before.union(found.map(\.key))
++    }
++
++    struct Page: Equatable {
++        /// The code with the address, so the next sign-in opens again.
++        let key: String
++        let url: URL
++    }
++
++    /// gh's sign-in prompts in `text`, each with the one-time code printed
++    /// before it. Only https pages.
++    nonisolated static func pages(in text: String) -> [Page] {
++        let lines = text.components(separatedBy: "\n")
++        var out: [Page] = []
++        var code = ""
++        for line in lines {
++            if let r = line.range(of: #"one-time code[^A-Z0-9]*([A-Z0-9]{4}-[A-Z0-9]{4})"#, options: [.regularExpression, .caseInsensitive]) {
++                code = String(line[r].suffix(9))
++            }
++            guard let r = line.range(of: "Open this URL to continue in your web browser:") else { continue }
++            let rest = line[r.upperBound...].trimmingCharacters(in: .whitespaces)
++            let address = rest.prefix { !$0.isWhitespace }
++            guard let url = URL(string: String(address)), url.scheme?.lowercased() == "https", url.host != nil else { continue }
++            out.append(Page(key: "\(code) \(url.absoluteString)", url: url))
++            code = ""
++        }
++        return out
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockDiff.swift b/macos/Sources/Features/Dock/DockDiff.swift
@@ -16235,7 +16325,7 @@ index 000000000..500343f5f
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 000000000..d2db900d4
+index 000000000..96f5ca175
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
 @@ -0,0 +1,733 @@
@@ -16397,7 +16487,7 @@ index 000000000..d2db900d4
 +    @AppStorage(DockSettings.orderKey) private var order = DockSettings.Order.alphabetical
 +    @AppStorage(DockSettings.newOnTopKey) private var newOnTop = true
 +    @AppStorage(DockSettings.confirmCloseTabKey) private var confirmCloseTab = true
-+    @AppStorage(DockLinkMenu.key) private var linkClick = DockLinkMenu.Choice.ask
++    @AppStorage(DockLinkMenu.key) private var linkClick = DockLinkMenu.Choice.browser
 +    @AppStorage(DockSettings.showTabBarKey) private var showTabBar = false
 +    @AppStorage(DockSettings.jumpHotKeyKey) private var jumpHotKey = true
 +    @AppStorage(DockSettings.dockBadgeKey) private var dockBadge = true
@@ -16747,10 +16837,10 @@ index 000000000..d2db900d4
 +
 +    @ViewBuilder private var app: some View {
 +            Section {
-+                Picker("Clicking a web link", selection: $linkClick) {
++                Picker("Open web pages in", selection: $linkClick) {
 +                    ForEach(DockLinkMenu.Choice.allCases, id: \.self) { Text($0.label).tag($0) }
 +                }
-+                Text("Ask shows a menu: open it in Ghostty Dock, open it in your browser, or copy it.")
++                Text("Links you click, pages commands open (sign-ins such as claude auth login and gh auth login) and links in the file viewer. Ghostty Dock's browser opens them beside the terminal. Ask shows a menu on a click: Ghostty Dock, your browser, or copy. Claude's own browser tools always use Ghostty Dock's browser.")
 +                    .font(.callout)
 +            }
 +            Section {
@@ -23727,7 +23817,7 @@ index 000000000..45ce613b7
 +}
 diff --git a/macos/Sources/Features/Dock/DockViewer.swift b/macos/Sources/Features/Dock/DockViewer.swift
 new file mode 100644
-index 000000000..47b46acf9
+index 000000000..8aa0e2f86
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockViewer.swift
 @@ -0,0 +1,368 @@
@@ -24087,8 +24177,8 @@ index 000000000..47b46acf9
 +        decisionHandler(.cancel)
 +        if let file = DockViewerScheme.file(of: url) {
 +            if DockViewer.viewable(file) || DockViewer.isFolder(file) { open(file.standardizedFileURL) } else { NSWorkspace.shared.open(file) }
-+        } else if !DockBrowser.open(url, in: owner) {
-+            NSWorkspace.shared.open(url)
++        } else {
++            DockLinkMenu.openWeb(url, in: owner)
 +        }
 +    }
 +}
@@ -25342,7 +25432,7 @@ index e1fab0a3a..37ecafdb2 100644
                          let keys = Array(environmentVariables.keys)
                          let values = Array(environmentVariables.values)
 diff --git a/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift b/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift
-index cbec3079e..34f488938 100644
+index cbec3079e..0ff26487e 100644
 --- a/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift	
 +++ b/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift	
 @@ -19,6 +19,10 @@ extension Ghostty {
@@ -25611,7 +25701,7 @@ index cbec3079e..34f488938 100644
 +
 +        @objc func viewSelection(_ sender: NSMenuItem) {
 +            if let link = sender.representedObject as? URL {
-+                if !DockBrowser.open(link, from: self) { NSWorkspace.shared.open(link) }
++                DockLinkMenu.openWeb(link, in: window?.windowController)
 +            } else if let path = sender.representedObject as? String {
 +                if !DockViewer.view(path: path, from: self) { NSWorkspace.shared.open(URL(filePath: path)) }
 +            }
