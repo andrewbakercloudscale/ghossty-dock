@@ -8296,10 +8296,10 @@ index 000000000..4b8472f3d
 +}
 diff --git a/macos/Sources/Features/Dock/DockImagePaste.swift b/macos/Sources/Features/Dock/DockImagePaste.swift
 new file mode 100644
-index 000000000..3ad6cff01
+index 000000000..37c7c22ac
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockImagePaste.swift
-@@ -0,0 +1,137 @@
+@@ -0,0 +1,139 @@
 +import AppKit
 +import SwiftUI
 +import GhosttyKit
@@ -8396,7 +8396,9 @@ index 000000000..3ad6cff01
 +            let top = below + box.height <= geo.size.height - 4 ? below : max(4, shown.at.y - shown.line - 6 - box.height)
 +            let left = min(max(4, shown.at.x), max(4, geo.size.width - box.width - 4))
 +            VStack(spacing: 6) {
-+                countdown
++                // Its Spacer would otherwise take the whole terminal's width,
++                // and the caption and seconds ended up off both sides.
++                countdown.frame(width: box.width - 12)
 +                Image(nsImage: shown.image).resizable().interpolation(.high)
 +                    .frame(width: size.width, height: size.height)
 +                    .clipShape(RoundedRectangle(cornerRadius: 6))
