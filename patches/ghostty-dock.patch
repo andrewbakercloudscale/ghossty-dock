@@ -25737,7 +25737,7 @@ index 840dac6ec..fc0a6071f 100644
      rt_app: *apprt.App,
      mailbox: *Queue,
 diff --git a/src/Surface.zig b/src/Surface.zig
-index 369bb2399..7ca35134d 100644
+index 369bb2399..a2614be2a 100644
 --- a/src/Surface.zig
 +++ b/src/Surface.zig
 @@ -2356,7 +2356,7 @@ fn copySelectionToClipboards(
@@ -25749,16 +25749,34 @@ index 369bb2399..7ca35134d 100644
              });
          },
  
-@@ -2401,7 +2401,7 @@ fn copySelectionToClipboards(
+@@ -2394,16 +2394,24 @@ fn copySelectionToClipboards(
+             });
+         },
+ 
+-        .mixed => {
++        .mixed => mixed: {
+             // First, generate plain text with codepoint mappings applied
+             var formatter: ScreenFormatter = .init(self.io.terminal.screens.active, opts);
+             formatter.content = .{ .selection = sel };
              try formatter.format(&aw.writer);
++            const raw = try aw.toOwnedSliceSentinel(0);
++            const plain = try self.joinAppWraps(alloc, sel, raw);
              contents.appendAssumeCapacity(.{
                  .mime = "text/plain",
 -                .data = try aw.toOwnedSliceSentinel(0),
-+                .data = try self.joinAppWraps(alloc, sel, try aw.toOwnedSliceSentinel(0)),
++                .data = plain,
              });
  
++            // Ghostty Dock: lines a program wrapped itself were joined in the
++            // plain text only. Rich-text apps (Teams, Mail, Word) paste the
++            // HTML instead, which kept every break and indent, so then the
++            // plain text goes alone.
++            if (plain.ptr != raw.ptr) break :mixed;
++
              assert(aw.written().len == 0);
-@@ -2442,6 +2442,321 @@ fn copySelectionToClipboards(
+             // Second, generate HTML without codepoint mappings
+             formatter = .init(self.io.terminal.screens.active, opts: {
+@@ -2442,6 +2450,321 @@ fn copySelectionToClipboards(
      };
  }
  
@@ -26080,7 +26098,7 @@ index 369bb2399..7ca35134d 100644
  /// Set the active selection and notify the apprt on a genuine state
  /// transition. All selection mutations route through here rather than
  /// `screen.select` directly so the notification fires consistently. To
-@@ -2866,7 +3181,10 @@ pub fn keyCallback(
+@@ -2866,7 +3189,10 @@ pub fn keyCallback(
          // 1. mouse reporting is off
          // OR
          // 2. mouse reporting is on and we are not reporting shift to the terminal
@@ -26091,7 +26109,7 @@ index 369bb2399..7ca35134d 100644
              (self.mouse.mods.shift and !self.mouseShiftCapture(false)))
          {
              // Refresh our link state
-@@ -2935,6 +3253,13 @@ pub fn keyCallback(
+@@ -2935,6 +3261,13 @@ pub fn keyCallback(
          break :event copy;
      };
  
@@ -26105,7 +26123,7 @@ index 369bb2399..7ca35134d 100644
      // Encode and send our key. If we didn't encode anything, then we
      // return the effect as ignored.
      if (try self.encodeKey(
-@@ -2981,6 +3306,84 @@ pub fn keyCallback(
+@@ -2981,6 +3314,84 @@ pub fn keyCallback(
      return .consumed;
  }
  
@@ -26190,7 +26208,7 @@ index 369bb2399..7ca35134d 100644
  /// Maybe handles a binding for a given event and if so returns the effect.
  /// Returns null if the event is not handled in any way and processing should
  /// continue.
-@@ -4062,6 +4465,13 @@ pub fn mouseButtonCallback(
+@@ -4062,6 +4473,13 @@ pub fn mouseButtonCallback(
              // If we have shift-pressed and we aren't allowed to capture it,
              // then we do not do a mouse report.
              if (mods.shift and !shift_capture) break :report;
@@ -26204,7 +26222,7 @@ index 369bb2399..7ca35134d 100644
  
              // In any other mouse button scenario without shift pressed we
              // clear the selection since the underlying application can handle
-@@ -4301,17 +4711,9 @@ fn maybePromptClick(self: *Surface) !bool {
+@@ -4301,17 +4719,9 @@ fn maybePromptClick(self: *Surface) !bool {
      const t: *terminal.Terminal = self.renderer_state.terminal;
      const screen: *terminal.Screen = t.screens.active;
  
@@ -26222,7 +26240,7 @@ index 369bb2399..7ca35134d 100644
      // A press reported under mouse tracking resets the gesture, and its
      // release must be reported too rather than moving the cursor.
      if (self.mouse.selection_gesture.left_click_count == 0) return false;
-@@ -4324,6 +4726,12 @@ fn maybePromptClick(self: *Surface) !bool {
+@@ -4324,6 +4734,12 @@ fn maybePromptClick(self: *Surface) !bool {
      // the selection and we don't do prompt moving.
      if (screen.selection != null) return false;
  
@@ -26235,7 +26253,7 @@ index 369bb2399..7ca35134d 100644
      // Get the pin for our mouse click.
      const pos = try self.rt_surface.getCursorPos();
      const pos_vp = self.posToViewport(pos.x, pos.y);
-@@ -4424,6 +4832,64 @@ fn maybePromptClick(self: *Surface) !bool {
+@@ -4424,6 +4840,64 @@ fn maybePromptClick(self: *Surface) !bool {
      return true;
  }
  
@@ -26300,7 +26318,7 @@ index 369bb2399..7ca35134d 100644
  /// Returns the one-based SGR row for a click at or below the prompt.
  fn promptClickRelativeRow(
      pages: *const terminal.PageList,
-@@ -4768,6 +5234,7 @@ pub fn cursorPosCallback(
+@@ -4768,6 +5242,7 @@ pub fn cursorPosCallback(
          self.mouse.link_point == null or
          (self.mouse.link_point != null and !self.mouse.link_point.?.eql(pos_vp))) and
          (self.io.terminal.flags.mouse_event == .none or
