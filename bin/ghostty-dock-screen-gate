@@ -223,6 +223,9 @@ function main() {
         shift
         open_url "$@"
     fi
+    # As BROWSER with no arguments: Claude Code runs $BROWSER as one program
+    # with the address after it, so "screen-gate --open %s" never ran.
+    case "${1:-}" in http://* | https://* | file://*) open_url "$@" ;; esac
     for cmd in "${DEPENDENCIES[@]}"; do
         command -v "$cmd" >/dev/null 2>&1 || exit 0
     done
