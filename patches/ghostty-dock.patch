@@ -21588,10 +21588,10 @@ index 000000000..feee7a9aa
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageModel.swift b/macos/Sources/Features/Dock/DockUsageModel.swift
 new file mode 100644
-index 000000000..db91afc5d
+index 000000000..d3f9773ec
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageModel.swift
-@@ -0,0 +1,434 @@
+@@ -0,0 +1,451 @@
 +import AppKit
 +import Combine
 +import Darwin
@@ -21657,6 +21657,9 @@ index 000000000..db91afc5d
 +    @Published private(set) var compactions: [Int] = []
 +    /// ~/.claude/settings.json, for an autocompact percentage set there.
 +    @Published private(set) var claudeSettings: Data?
++    /// The account Claude Code is signed in to, from ~/.claude.json.
++    @Published private(set) var account: Account?
++    struct Account: Equatable { var email: String; var plan: String?; var org: String? }
 +    private var spendAt = Date.distantPast
 +    /// Session id to what Burst says of it.
 +    @Published private(set) var burst: [String: DockUsage.Burst] = [:]
@@ -21690,6 +21693,17 @@ index 000000000..db91afc5d
 +    private var tick = 0
 +    private var spendRunning = false
 +    private nonisolated let worker = Worker()
++
++    /// The signed-in account in ~/.claude.json's oauthAccount, if any.
++    nonisolated static func readAccount() -> Account? {
++        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude.json")
++        guard let data = try? Data(contentsOf: url),
++              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
++              let a = json["oauthAccount"] as? [String: Any],
++              let email = a["emailAddress"] as? String, !email.isEmpty else { return nil }
++        let text = { (k: String) in (a[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
++        return Account(email: email, plan: text("planDisplayName"), org: text("organizationName"))
++    }
 +
 +    /// What is read off the main thread, on its own queue only.
 +    private final class Worker: @unchecked Sendable {
@@ -21835,6 +21849,7 @@ index 000000000..db91afc5d
 +        let files = sids.compactMap { sid in sessions.transcriptURL(sid).map { (sid, $0) } }
 +        do {
 +            let worker = worker
++            let readAccount = account == nil || tick % 12 == 0
 +            worker.queue.async {
 +                var got: [String: [DockTurn]] = [:]
 +                var est: [String: [DockUsage.Burst.Part]] = [:]
@@ -21844,7 +21859,9 @@ index 000000000..db91afc5d
 +                }
 +                let settings = try? Data(contentsOf: FileManager.default.homeDirectoryForCurrentUser
 +                    .appendingPathComponent(".claude/settings.json"))
++                let account = readAccount ? Self.readAccount() : nil
 +                Task { @MainActor in
++                    if readAccount, self.account != account { self.account = account }
 +                    for (sid, t) in got where self.turns[sid] != t { self.turns[sid] = t }
 +                    for (sid, e) in est where self.estimates[sid] != e { self.estimates[sid] = e }
 +                    if self.claudeSettings != settings { self.claudeSettings = settings }
@@ -22028,10 +22045,10 @@ index 000000000..db91afc5d
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 000000000..749f2a693
+index 000000000..45ce613b7
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1666 @@
+@@ -0,0 +1,1671 @@
 +import Charts
 +import SwiftUI
 +
@@ -22529,6 +22546,11 @@ index 000000000..749f2a693
 +            if let start {
 +                Text("Started \(start.formatted(.relative(presentation: .named))) · \((row.project ?? row.detail as String).replacingOccurrences(of: NSHomeDirectory(), with: "~"))")
 +                    .font(.system(size: 10)).foregroundStyle(UsagePalette.grey).lineLimit(1).truncationMode(.middle)
++            }
++            if let account = model.account {
++                Text("Signed in as \(account.email)\(account.plan.map { " · \($0)" } ?? "")")
++                    .font(.system(size: 10)).foregroundStyle(UsagePalette.grey).lineLimit(1).truncationMode(.middle)
++                    .help(account.org.map { "Claude Code account, organisation \($0)" } ?? "Claude Code account")
 +            }
 +        }
 +    }
