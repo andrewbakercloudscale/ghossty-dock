@@ -201,6 +201,11 @@ function open_url() {
     for a in "$@"; do [ "$a" = "%s" ] || { url="$a"; break; }; done
     [ -n "$url" ] || exit 1
     local opener="${GHOSTTY_DOCK_TEST_OPENER:-open}"
+    # A sign-in page (claude auth login, gh auth login, gcloud, aws sso)
+    # opens at once: someone is waiting at it, and its code expires. Held for
+    # a pause, it never opened while you sat watching for it.
+    local lower; lower=$(tr "[:upper:]" "[:lower:]" <<<"$url")
+    [[ ${lower%%[?#]*} =~ (oauth|/authorize|/login|/signin|/sign-in|/sso|/device) ]] && exec "$opener" "$url"
     if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] && [ ! -e "$STATE_DIR/screen-gate-off" ] &&
         command -v jq >/dev/null 2>&1; then
         GIVE_UP=100   # inside the command's own 2-minute timeout

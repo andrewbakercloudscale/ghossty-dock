@@ -160,6 +160,14 @@ function main() {
         "$GATE" --open http://x.test/b
     check "--open outside Claude Code opens at once" "$((SECONDS - t0 < 2)):$(cat "$TMP/opened" 2>/dev/null)" \
         "1:http://x.test/b"
+    rm -f "$TMP/opened"
+    echo 0 >"$TMP/idle"
+    t0=$SECONDS
+    CLAUDE_CODE_SESSION_ID=b5 GHOSTTY_DOCK_TEST_OPENER="$opener" GHOSTTY_DOCK_STATE="$TMP/state" \
+        GHOSTTY_DOCK_TEST_IDLE="$TMP/idle" GHOSTTY_DOCK_SCREEN_QUIET=10 \
+        "$GATE" --open "https://claude.ai/oauth/authorize?code=true&client_id=x"
+    check "--open of a sign-in page opens at once, mid-typing" "$((SECONDS - t0 < 2)):$(cat "$TMP/opened" 2>/dev/null)" \
+        "1:https://claude.ai/oauth/authorize?code=true&client_id=x"
 
     echo "passed: $PASSED, failed: $FAILED"
     [ "$FAILED" -eq 0 ]
