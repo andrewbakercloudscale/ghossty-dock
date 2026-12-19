@@ -4395,10 +4395,10 @@ index 000000000..cf026ff9c
 +}
 diff --git a/macos/Sources/Features/Dock/DockCenteredTitle.swift b/macos/Sources/Features/Dock/DockCenteredTitle.swift
 new file mode 100644
-index 000000000..38589eaa7
+index 000000000..d48ae9a90
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockCenteredTitle.swift
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,65 @@
 +import AppKit
 +
 +/// The window title in the middle of the title bar. macOS 26 puts it at the
@@ -4414,9 +4414,27 @@ index 000000000..38589eaa7
 +        guard applies(to: window),
 +              let bar = window.standardWindowButton(.closeButton)?.superview else { return }
 +        let label = label(for: window, in: bar)
-+        label.stringValue = window.title
++        label.stringValue = shownTitle(window)
 +        label.font = window.titlebarFont ?? NSFont.titleBarFont(ofSize: NSFont.systemFontSize)
 +        label.textColor = window.isKeyWindow ? .labelColor : .secondaryLabelColor
++    }
++
++    /// The tab's row name in the sidebar, as the row reads (renamed, or the
++    /// session's name), not what the program in it last set: Claude Code
++    /// titles a window after its latest task, which named the window one
++    /// thing and its row another. A window with no row keeps its own title.
++    private static func shownTitle(_ window: TerminalWindow) -> String {
++        guard let controller = window.windowController as? TerminalController,
++              let row = DockSessions.shared.rows.first(where: { $0.id == ObjectIdentifier(controller) }),
++              !row.name.isEmpty else { return window.title }
++        return row.name
++    }
++
++    /// Every terminal window's title again, as the rows' names change.
++    static func updateAll() {
++        for controller in TerminalController.all {
++            if let window = controller.window as? TerminalWindow { update(window) }
++        }
 +    }
 +
 +    private static func applies(to window: TerminalWindow) -> Bool {
@@ -13556,10 +13574,10 @@ index 000000000..266758780
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 000000000..2afa6a08f
+index 000000000..500343f5f
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2647 @@
+@@ -0,0 +1,2650 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -13684,7 +13702,10 @@ index 000000000..2afa6a08f
 +    }
 +
 +    /// Every row, in the order shown, groups flattened.
-+    @Published private(set) var rows: [Row] = []
++    @Published private(set) var rows: [Row] = [] {
++        // The title bar shows the selected tab's row name.
++        didSet { if rows.map(\.name) != oldValue.map(\.name) { DockCenteredTitle.updateAll() } }
++    }
 +    /// The rows under their headings, as shown.
 +    @Published private(set) var groups: [DockOrdering.Group<Row>] = []
 +    /// Session id to what it has cost so far.
