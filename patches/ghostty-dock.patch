@@ -16415,10 +16415,10 @@ index 000000000..500343f5f
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 000000000..c247097bf
+index 000000000..51a050da6
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,757 @@
+@@ -0,0 +1,760 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -16444,10 +16444,13 @@ index 000000000..c247097bf
 +        case subtle, vivid, electric
 +        var label: String { rawValue.capitalized }
 +        /// The row's fill: idle, hovered, selected.
++        /// Dark mode needs more: a thin wash over near-black reads as
++        /// the same muddy grey-brown whatever the colour.
 +        var row: (Double, Double, Double) {
++            let dark = DockPalette.scheme == .dark
 +            switch self {
-+            case .subtle: return (0.16, 0.24, 0.28)
-+            case .vivid: return (0.42, 0.5, 0.56)
++            case .subtle: return dark ? (0.34, 0.42, 0.48) : (0.16, 0.24, 0.28)
++            case .vivid: return dark ? (0.6, 0.66, 0.72) : (0.42, 0.5, 0.56)
 +            case .electric: return (1, 0.9, 1)
 +            }
 +        }
