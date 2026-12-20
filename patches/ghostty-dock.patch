@@ -25568,7 +25568,7 @@ index e1fab0a3a..da81beb6a 100644
                          let keys = Array(environmentVariables.keys)
                          let values = Array(environmentVariables.values)
 diff --git a/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift b/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift
-index cbec3079e..0ff26487e 100644
+index cbec3079e..95245a806 100644
 --- a/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift	
 +++ b/macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift	
 @@ -19,6 +19,10 @@ extension Ghostty {
@@ -25716,7 +25716,7 @@ index cbec3079e..0ff26487e 100644
              // The keyAction function will do this AGAIN below which sucks to repeat
              // but this is super cheap and flagsChanged isn't that common.
              let mods = Ghostty.ghosttyMods(event.modifierFlags)
-@@ -1618,43 +1705,148 @@ extension Ghostty {
+@@ -1618,43 +1705,166 @@ extension Ghostty {
              // in a row without storing it all.
              var item: NSMenuItem
  
@@ -25731,7 +25731,10 @@ index cbec3079e..0ff26487e 100644
 +
 +            // Ghostty Dock: text an app that takes the mouse selected and
 +            // copied (Claude Code's full-screen view) can be run too.
-+            if (self.accessibilitySelectedText() ?? "").isEmpty, let text = appSelection(),
++            // A web link is opened, not run: "Open" below takes its place.
++            let picked = self.accessibilitySelectedText().flatMap { $0.isEmpty ? nil : $0 } ?? appSelection()
++            let web = picked.flatMap(Self.webLink)
++            if web == nil, (self.accessibilitySelectedText() ?? "").isEmpty, let text = appSelection(),
 +               let command = DockSessions.runnable(text) {
 +                item = menu.addItem(withTitle: "Run", action: #selector(runSelection(_:)), keyEquivalent: "")
 +                item.dockIcon("play.fill", .systemGreen)
@@ -25742,9 +25745,9 @@ index cbec3079e..0ff26487e 100644
 +            // Ghostty Dock: a selected web link, or a file or folder the viewer
 +            // shows, can be viewed beside the terminal; a path that exists can
 +            // be shown in Finder.
-+            let picked = self.accessibilitySelectedText().flatMap { $0.isEmpty ? nil : $0 } ?? appSelection()
-+            if let picked, let link = Self.webLink(picked) {
-+                item = menu.addItem(withTitle: "View", action: #selector(viewSelection(_:)), keyEquivalent: "")
++            if let link = web {
++                // Opens where Settings → "Open web pages in" says.
++                item = menu.addItem(withTitle: "Open", action: #selector(viewSelection(_:)), keyEquivalent: "")
 +                item.dockIcon("globe", .systemBlue)
 +                item.toolTip = link.absoluteString
 +                item.representedObject = link
@@ -25766,7 +25769,7 @@ index cbec3079e..0ff26487e 100644
              if let text = self.accessibilitySelectedText(), text.count > 0 {
 -                menu.addItem(withTitle: "Copy", action: #selector(copy(_:)), keyEquivalent: "")
 +                // Ghostty Dock: run the selection in a child terminal.
-+                if let command = DockSessions.runnable(text) {
++                if web == nil, let command = DockSessions.runnable(text) {
 +                    item = menu.addItem(withTitle: "Run", action: #selector(runSelection(_:)), keyEquivalent: "")
 +                    item.dockIcon("play.fill", .systemGreen)
 +                    item.toolTip = command
@@ -25829,10 +25832,25 @@ index cbec3079e..0ff26487e 100644
 +        static func webLink(_ text: String) -> URL? {
 +            var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
 +            while let f = t.first, "'\"`(<[".contains(f) { t.removeFirst() }
-+            while let l = t.last, "'\"`)>].,;:".contains(l) { t.removeLast() }
-+            guard !t.contains(where: \.isWhitespace), let url = URL(string: t),
++            while let l = t.last, "'\"`)>].,;:*".contains(l) { t.removeLast() }
++            guard !t.contains(where: \.isWhitespace) else { return nil }
++            // A bare address ("www.example.co.za/x") is a web link too.
++            if !t.contains("://"), bareHost(t) { t = "https://" + t }
++            guard let url = URL(string: t),
 +                  ["http", "https"].contains(url.scheme?.lowercased()), url.host != nil else { return nil }
 +            return url
++        }
++
++        /// "www.…", or a dotted name ending in a common web suffix
++        /// (example.com, bank.co.za): not a file such as main.py.
++        private static func bareHost(_ t: String) -> Bool {
++            let host = t.split(separator: "/", maxSplits: 1).first.map(String.init)?.lowercased() ?? ""
++            let labels = host.split(separator: ".")
++            guard labels.count >= 2, host.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" || $0 == ":" })
++            else { return false }
++            if host.hasPrefix("www.") { return true }
++            let tld = String(labels.last!).split(separator: ":").first.map(String.init) ?? ""
++            return ["com", "org", "net", "io", "dev", "app", "ai", "za", "uk", "au", "co", "me", "info", "us", "eu", "de", "nz", "ninja", "cloud"].contains(tld)
 +        }
 +
 +        @objc func viewSelection(_ sender: NSMenuItem) {
@@ -25885,7 +25903,7 @@ index cbec3079e..0ff26487e 100644
          @IBAction func copy(_ sender: Any?) {
              guard let surface = self.surface else { return }
              let action = "copy_to_clipboard"
-@@ -2447,56 +2639,55 @@ extension Ghostty.SurfaceView {
+@@ -2447,56 +2657,55 @@ extension Ghostty.SurfaceView {
  /// We use this to cache our surface content. This probably should be extracted some day
  /// to a more generic helper.
  class CachedValue<T> {
@@ -25944,12 +25962,12 @@ index cbec3079e..0ff26487e 100644
 -                // Task was cancelled, do nothing
 -            }
 -        }
--
--        return result
--    }
 +        let (sec, atto) = duration.components
 +        let nanos = Int(sec) * 1_000_000_000 + Int(atto / 1_000_000_000)
  
+-        return result
+-    }
+-
 -    private func expire() {
          lock.lock()
 -        defer { lock.unlock() }
