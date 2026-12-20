@@ -8386,10 +8386,10 @@ index 000000000..4b8472f3d
 +}
 diff --git a/macos/Sources/Features/Dock/DockImagePaste.swift b/macos/Sources/Features/Dock/DockImagePaste.swift
 new file mode 100644
-index 000000000..89bc7ce88
+index 000000000..625ddae7e
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockImagePaste.swift
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,161 @@
 +import AppKit
 +import SwiftUI
 +import GhosttyKit
@@ -8482,10 +8482,12 @@ index 000000000..89bc7ce88
 +    var body: some View {
 +        GeometryReader { geo in
 +            let size = fit(shown.image.size, in: geo.size)
-+            let box = CGSize(width: max(size.width, 220) + 12, height: size.height + 12 + 24)
-+            // Below the cursor's line; above it when there isn't room.
-+            let below = shown.at.y + 6
-+            let top = below + box.height <= geo.size.height - 4 ? below : max(4, shown.at.y - shown.line - 6 - box.height)
++            let box = CGSize(width: max(size.width, 250) + 12, height: size.height + 12 + 24)
++            // Below the cursor's line; above it when there isn't room. A
++            // line's gap either side, so it never crowds what you're typing.
++            let gap = max(16, shown.line)
++            let below = shown.at.y + gap
++            let top = below + box.height <= geo.size.height - 4 ? below : max(4, shown.at.y - shown.line - gap - box.height)
 +            let left = min(max(4, shown.at.x), max(4, geo.size.width - box.width - 4))
 +            VStack(spacing: 6) {
 +                // Its Spacer would otherwise take the whole terminal's width,
@@ -8512,10 +8514,12 @@ index 000000000..89bc7ce88
 +            let left = max(0, DockImagePaste.seconds - context.date.timeIntervalSince(shown.started))
 +            HStack(spacing: 6) {
 +                Text("Pasted image").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
++                    .lineLimit(1).fixedSize()
 +                    .allowsHitTesting(false)
 +                Spacer(minLength: 8)
 +                Text("Closes in \(Int(left.rounded(.up)))s")
 +                    .font(.system(size: 12, weight: .bold).monospacedDigit()).foregroundStyle(.white)
++                    .lineLimit(1).fixedSize()
 +                    .allowsHitTesting(false)
 +                ZStack {
 +                    Circle().stroke(.white.opacity(0.35), lineWidth: 3)
