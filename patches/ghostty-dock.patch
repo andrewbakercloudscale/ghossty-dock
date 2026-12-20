@@ -10587,6 +10587,64 @@ index 000000000..d6250f4b7
 +        DispatchQueue.main.async(execute: action)
 +    }
 +}
+diff --git a/macos/Sources/Features/Dock/DockNewTabFolder.swift b/macos/Sources/Features/Dock/DockNewTabFolder.swift
+new file mode 100644
+index 000000000..fe927ceb5
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockNewTabFolder.swift
+@@ -0,0 +1,52 @@
++import AppKit
++
++/// Where a new tab (⌘T, the New tab button) starts: your home folder unless
++/// you chose otherwise. Ghostty's own default, the current tab's folder, is
++/// one of the choices. Sessions the Dock opens in a folder keep theirs.
++enum DockNewTabFolder {
++    static let key = "dock.newTabFolder"
++    static let customKey = "dock.newTabFolderPath"
++
++    enum Choice: String, CaseIterable {
++        case home, current, custom
++        var label: String {
++            switch self {
++            case .home: return "Your home folder"
++            case .current: return "The current tab's folder"
++            case .custom: return "A folder you choose"
++            }
++        }
++    }
++
++    static var choice: Choice { Choice(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .home }
++
++    static var customPath: String { UserDefaults.standard.string(forKey: customKey) ?? "" }
++
++    /// The folder a new tab starts in, or nil to keep the current tab's.
++    static var path: String? {
++        let home = FileManager.default.homeDirectoryForCurrentUser.path
++        switch choice {
++        case .current: return nil
++        case .home: return home
++        case .custom:
++            var isDir: ObjCBool = false
++            let path = customPath
++            guard !path.isEmpty, FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue
++            else { return home }
++            return path
++        }
++    }
++
++    /// Asks for the folder; true when one was picked.
++    @MainActor static func choose() -> Bool {
++        let panel = NSOpenPanel()
++        panel.canChooseDirectories = true
++        panel.canChooseFiles = false
++        panel.allowsMultipleSelection = false
++        panel.prompt = "Use for New Tabs"
++        if !customPath.isEmpty { panel.directoryURL = URL(fileURLWithPath: customPath) }
++        guard panel.runModal() == .OK, let url = panel.url else { return false }
++        UserDefaults.standard.set(url.path, forKey: customKey)
++        return true
++    }
++}
 diff --git a/macos/Sources/Features/Dock/DockNotices.swift b/macos/Sources/Features/Dock/DockNotices.swift
 new file mode 100644
 index 000000000..bc033d2cb
@@ -16325,10 +16383,10 @@ index 000000000..500343f5f
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 000000000..96f5ca175
+index 000000000..c247097bf
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,733 @@
+@@ -0,0 +1,757 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -16488,6 +16546,8 @@ index 000000000..96f5ca175
 +    @AppStorage(DockSettings.newOnTopKey) private var newOnTop = true
 +    @AppStorage(DockSettings.confirmCloseTabKey) private var confirmCloseTab = true
 +    @AppStorage(DockLinkMenu.key) private var linkClick = DockLinkMenu.Choice.browser
++    @AppStorage(DockNewTabFolder.key) private var newTabFolder = DockNewTabFolder.Choice.home
++    @AppStorage(DockNewTabFolder.customKey) private var newTabFolderPath = ""
 +    @AppStorage(DockSettings.showTabBarKey) private var showTabBar = false
 +    @AppStorage(DockSettings.jumpHotKeyKey) private var jumpHotKey = true
 +    @AppStorage(DockSettings.dockBadgeKey) private var dockBadge = true
@@ -16841,6 +16901,28 @@ index 000000000..96f5ca175
 +                    ForEach(DockLinkMenu.Choice.allCases, id: \.self) { Text($0.label).tag($0) }
 +                }
 +                Text("Links you click, pages commands open (sign-ins such as claude auth login and gh auth login) and links in the file viewer. Ghostty Dock's browser opens them beside the terminal. Ask shows a menu on a click: Ghostty Dock, your browser, or copy. Claude's own browser tools always use Ghostty Dock's browser.")
++                    .font(.callout)
++            }
++            Section {
++                Picker("New tabs start in", selection: $newTabFolder) {
++                    ForEach(DockNewTabFolder.Choice.allCases, id: \.self) { Text($0.label).tag($0) }
++                }
++                .onChange(of: newTabFolder) { choice in
++                    if choice == .custom, newTabFolderPath.isEmpty, !DockNewTabFolder.choose() {
++                        newTabFolder = .home
++                    }
++                }
++                if newTabFolder == .custom {
++                    HStack {
++                        Text(newTabFolderPath.isEmpty ? "No folder chosen" : (newTabFolderPath as NSString).abbreviatingWithTildeInPath)
++                            .font(.callout.monospaced())
++                            .lineLimit(1)
++                            .truncationMode(.middle)
++                        Spacer()
++                        Button("Choose…") { _ = DockNewTabFolder.choose() }
++                    }
++                }
++                Text("⌘T and the New tab button. Claude sessions you start in a folder still open there.")
 +                    .font(.callout)
 +            }
 +            Section {
@@ -25229,7 +25311,7 @@ index 81b6666a1..fa372be37 100644
  }
  
 diff --git a/macos/Sources/Ghostty/Ghostty.App.swift b/macos/Sources/Ghostty/Ghostty.App.swift
-index b9dc4b298..86392cc86 100644
+index b9dc4b298..438d52808 100644
 --- a/macos/Sources/Ghostty/Ghostty.App.swift
 +++ b/macos/Sources/Ghostty/Ghostty.App.swift
 @@ -330,6 +330,16 @@ extension Ghostty {
@@ -25339,6 +25421,21 @@ index b9dc4b298..86392cc86 100644
              // Unknown URLs are as untrusted as OSC 8 but may be plain paths,
              // which UntrustedURL rejects, so check the file URL built above.
              // Values with unsafe characters are passed unchanged so they are
+@@ -980,11 +1033,13 @@ extension Ghostty {
+                     return
+                 }
+ 
++                var config = SurfaceConfiguration(from: ghostty_surface_inherited_config(surface, GHOSTTY_SURFACE_CONTEXT_TAB))
++                if let folder = DockNewTabFolder.path { config.workingDirectory = folder }
+                 NotificationCenter.default.post(
+                     name: Notification.ghosttyNewTab,
+                     object: surfaceView,
+                     userInfo: [
+-                        Notification.NewSurfaceConfigKey: SurfaceConfiguration(from: ghostty_surface_inherited_config(surface, GHOSTTY_SURFACE_CONTEXT_TAB)),
++                        Notification.NewSurfaceConfigKey: config,
+                     ]
+                 )
+ 
 diff --git a/macos/Sources/Ghostty/Ghostty.Config.swift b/macos/Sources/Ghostty/Ghostty.Config.swift
 index 78cc9024d..934332d13 100644
 --- a/macos/Sources/Ghostty/Ghostty.Config.swift
