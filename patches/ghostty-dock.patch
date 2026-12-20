@@ -8386,10 +8386,10 @@ index 000000000..4b8472f3d
 +}
 diff --git a/macos/Sources/Features/Dock/DockImagePaste.swift b/macos/Sources/Features/Dock/DockImagePaste.swift
 new file mode 100644
-index 000000000..d102b531e
+index 000000000..89bc7ce88
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockImagePaste.swift
-@@ -0,0 +1,142 @@
+@@ -0,0 +1,157 @@
 +import AppKit
 +import SwiftUI
 +import GhosttyKit
@@ -8473,14 +8473,16 @@ index 000000000..d102b531e
 +
 +
 +/// The image just pasted, under the prompt line for a few seconds so you can
-+/// see what "[Image #N]" was. Floats over the terminal and never takes the mouse.
++/// see what "[Image #N]" was. Floats over the terminal; only its ✕ takes
++/// the mouse, to close it early.
 +struct DockPastedPreview: View {
 +    let shown: DockImagePaste.Shown
++    let close: () -> Void
 +
 +    var body: some View {
 +        GeometryReader { geo in
 +            let size = fit(shown.image.size, in: geo.size)
-+            let box = CGSize(width: max(size.width, 190) + 12, height: size.height + 12 + 24)
++            let box = CGSize(width: max(size.width, 220) + 12, height: size.height + 12 + 24)
 +            // Below the cursor's line; above it when there isn't room.
 +            let below = shown.at.y + 6
 +            let top = below + box.height <= geo.size.height - 4 ? below : max(4, shown.at.y - shown.line - 6 - box.height)
@@ -8492,6 +8494,7 @@ index 000000000..d102b531e
 +                Image(nsImage: shown.image).resizable().interpolation(.high)
 +                    .frame(width: size.width, height: size.height)
 +                    .clipShape(RoundedRectangle(cornerRadius: 6))
++                    .allowsHitTesting(false)
 +            }
 +            .padding(6)
 +            // Solid and dark, so the caption and seconds read on any theme.
@@ -8500,7 +8503,6 @@ index 000000000..d102b531e
 +            .shadow(radius: 8)
 +            .position(x: left + box.width / 2, y: top + box.height / 2)
 +        }
-+        .allowsHitTesting(false)
 +        .transition(.opacity)
 +    }
 +
@@ -8510,9 +8512,11 @@ index 000000000..d102b531e
 +            let left = max(0, DockImagePaste.seconds - context.date.timeIntervalSince(shown.started))
 +            HStack(spacing: 6) {
 +                Text("Pasted image").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
++                    .allowsHitTesting(false)
 +                Spacer(minLength: 8)
 +                Text("Closes in \(Int(left.rounded(.up)))s")
 +                    .font(.system(size: 12, weight: .bold).monospacedDigit()).foregroundStyle(.white)
++                    .allowsHitTesting(false)
 +                ZStack {
 +                    Circle().stroke(.white.opacity(0.35), lineWidth: 3)
 +                    Circle().trim(from: 0, to: left / DockImagePaste.seconds)
@@ -8520,6 +8524,17 @@ index 000000000..d102b531e
 +                        .rotationEffect(.degrees(-90))
 +                }
 +                .frame(width: 16, height: 16)
++                .allowsHitTesting(false)
++                Button(action: close) {
++                    Image(systemName: "xmark")
++                        .font(.system(size: 11, weight: .bold))
++                        .foregroundStyle(.white)
++                        .frame(width: 20, height: 20)
++                        .background(.white.opacity(0.18), in: Circle())
++                        .contentShape(Circle())
++                }
++                .buttonStyle(.plain)
++                .help("Close")
 +            }
 +            .padding(.horizontal, 2)
 +        }
@@ -25470,7 +25485,7 @@ index 78cc9024d..934332d13 100644
              // have to do this synchronously. When we support config updating we can do
              // this async and update later.
 diff --git a/macos/Sources/Ghostty/Surface View/SurfaceView.swift b/macos/Sources/Ghostty/Surface View/SurfaceView.swift
-index e1fab0a3a..37ecafdb2 100644
+index e1fab0a3a..da81beb6a 100644
 --- a/macos/Sources/Ghostty/Surface View/SurfaceView.swift	
 +++ b/macos/Sources/Ghostty/Surface View/SurfaceView.swift	
 @@ -99,7 +99,8 @@ extension Ghostty {
@@ -25490,7 +25505,7 @@ index e1fab0a3a..37ecafdb2 100644
 +                DockImageHoverHost(surfaceView: surfaceView)
 +
 +                if let shown = surfaceView.dockPasted {
-+                    DockPastedPreview(shown: shown)
++                    DockPastedPreview(shown: shown) { surfaceView.dockPasted = nil }
 +                }
 +
                  // If we have secure input enabled and we're the focused surface and window
