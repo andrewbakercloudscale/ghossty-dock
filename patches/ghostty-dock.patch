@@ -12691,10 +12691,10 @@ index 000000000..4e4bd0ab1
 +}
 diff --git a/macos/Sources/Features/Dock/DockRemoteReconnect.swift b/macos/Sources/Features/Dock/DockRemoteReconnect.swift
 new file mode 100644
-index 000000000..dd91f6e98
+index 000000000..c178bdece
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockRemoteReconnect.swift
-@@ -0,0 +1,298 @@
+@@ -0,0 +1,315 @@
 +import AppKit
 +import OSLog
 +
@@ -12799,7 +12799,13 @@ index 000000000..dd91f6e98
 +                }
 +                if !unknown.contains(s.sid), let pid = s.pid {
 +                    let args = DockScripts.args(pid)
-+                    if !args.isEmpty { flagged[s.sid] = DockRemote.has(args) }
++                    // Claude Code can relaunch itself without the flag (after
++                    // /model, an update) while a child keeps the command it
++                    // was started with: either one counts.
++                    if !args.isEmpty {
++                        flagged[s.sid] = DockRemote.has(args)
++                            || DockScripts.children(of: pid).contains { DockRemote.has(DockScripts.args($0)) }
++                    }
 +                }
 +            }
 +            var folders: [String: String] = [:]
@@ -12901,6 +12907,17 @@ index 000000000..dd91f6e98
 +        model2.sendText("/remote-control")
 +        model2.sendKeyEvent(Ghostty.Input.KeyEvent(key: .enter, action: .press, mods: []))
 +        model2.sendKeyEvent(Ghostty.Input.KeyEvent(key: .enter, action: .release, mods: []))
++        // Already on, Claude shows its Remote Control menu (Disconnect, QR,
++        // Continue) and waits there: close it, which leaves it connected.
++        for delay in [1.5, 3.0, 5.0] {
++            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak surface] in
++                guard let surface, let m = surface.surfaceModel else { return }
++                let s = DockSessions.lastLines(surface.cachedVisibleContents.get(), 14)
++                guard s.contains("Disconnect this session"), s.contains("esc to close") else { return }
++                m.sendKeyEvent(Ghostty.Input.KeyEvent(key: .escape, action: .press, mods: []))
++                m.sendKeyEvent(Ghostty.Input.KeyEvent(key: .escape, action: .release, mods: []))
++            }
++        }
 +        return true
 +    }
 +
@@ -13235,7 +13252,7 @@ index 000000000..f321688a1
 +}
 diff --git a/macos/Sources/Features/Dock/DockScripts.swift b/macos/Sources/Features/Dock/DockScripts.swift
 new file mode 100644
-index 000000000..9da7b429f
+index 000000000..e2a81f23a
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockScripts.swift
 @@ -0,0 +1,247 @@
@@ -13297,7 +13314,7 @@ index 000000000..9da7b429f
 +        }
 +    }
 +
-+    private static func children(of pid: Int32) -> [Int32] {
++    static func children(of pid: Int32) -> [Int32] {
 +        var buf = [pid_t](repeating: 0, count: 256)
 +        let n = proc_listchildpids(pid, &buf, Int32(buf.count * MemoryLayout<pid_t>.size))
 +        guard n > 0 else { return [] }
