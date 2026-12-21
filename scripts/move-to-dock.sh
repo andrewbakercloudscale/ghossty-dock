@@ -21,7 +21,9 @@ LOCK_DIR="$STATE_DIR/moving"
 OPENER="$HOME/.local/bin/ghostty-dock-open"
 GHOSTTY_APP="/Applications/Ghostty.app"
 GHOSTTY_BIN="$GHOSTTY_APP/Contents/MacOS/ghostty"
-DOCK_DIR="$HOME/Applications/Ghostty Dock.app/Contents/MacOS"
+DOCK_APP="$HOME/Applications/Ghostty Dock.app"
+[ -d "$DOCK_APP" ] || [ ! -d "/Applications/Ghostty Dock.app" ] || DOCK_APP="/Applications/Ghostty Dock.app"
+DOCK_DIR="$DOCK_APP/Contents/MacOS"
 DOCK_BIN="$DOCK_DIR/Ghostty Dock"
 QUIET_SECS=60
 # --now: move at once, interrupting a busy session.

@@ -57,13 +57,15 @@ HANDOVERS="$STATE_DIR/clean-restart.tsv"
 HANDOVER_SECS=$((15 * 60))
 CLEAN=false
 OPENER="$HOME/.local/bin/ghostty-dock-open"
-APP_BIN="$HOME/Applications/Ghostty Dock.app/Contents/MacOS/Ghostty Dock"
+# The app in ~/Applications, or in /Applications when dragged there from the disk image.
+DOCK_APP="$HOME/Applications/Ghostty Dock.app"
+[ -d "$DOCK_APP" ] || [ ! -d "/Applications/Ghostty Dock.app" ] || DOCK_APP="/Applications/Ghostty Dock.app"
+APP_BIN="$DOCK_APP/Contents/MacOS/Ghostty Dock"
 # What the program was called before 1.0.321: a restart into the renamed
 # build finds the app still running under the old name.
-APP_BIN_OLD="$HOME/Applications/Ghostty Dock.app/Contents/MacOS/ghostty"
-DOCK_APP="$HOME/Applications/Ghostty Dock.app"
+APP_BIN_OLD="$DOCK_APP/Contents/MacOS/ghostty"
 DOCK_ID="consulting.cloudscale.ghosttydock"
-HOLD="${GHOSTTY_DOCK_HOLD_BIN:-$HOME/Applications/Ghostty Dock.app/Contents/MacOS/ghostty-dock-hold}"
+HOLD="${GHOSTTY_DOCK_HOLD_BIN:-$DOCK_APP/Contents/MacOS/ghostty-dock-hold}"
 QUIET_SECS=10
 GIVE_UP_SECS=$((4 * 3600))
 # No restart until the keyboard and mouse have been still this long, so it

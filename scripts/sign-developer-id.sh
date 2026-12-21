@@ -18,7 +18,7 @@ function main() {
     [ $# -eq 2 ] || usage 1
     local app="${1%/}" id="$2" item kind before after
     [ -d "$app/Contents" ] || { echo "Error: no app at $app" >&2; exit 1; }
-    [ "$app" = "$HOME/Applications/Ghostty Dock.app" ] && { echo "Error: sign a copy, not the installed app" >&2; exit 1; }
+    { [ "$app" = "$HOME/Applications/Ghostty Dock.app" ] || [ "$app" = "/Applications/Ghostty Dock.app" ]; } && { echo "Error: sign a copy, not the installed app" >&2; exit 1; }
     security find-identity -v -p codesigning | grep -qF "$id" || { echo "Error: '$id' is not in the keychain" >&2; exit 1; }
 
     before=$(entitled "$app")

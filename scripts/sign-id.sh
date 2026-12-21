@@ -36,6 +36,7 @@ fi
 # What the installed app is signed with: its certificate's name, or "-" ad-hoc.
 function dock_installed_sign_id() {
     local app="$HOME/Applications/Ghostty Dock.app" info
+    [ -d "$app" ] || [ ! -d "/Applications/Ghostty Dock.app" ] || app="/Applications/Ghostty Dock.app"
     [[ -d "$app" ]] || return 0
     info=$(codesign -dvv "$app" 2>&1) || return 0
     if grep -q '^Authority=' <<<"$info"; then

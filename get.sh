@@ -33,7 +33,9 @@ SIGNERS=(
     cd657e31a5b785053512ed8d8303656588a89dc4 # Ghostty Dock Local (release Mac)
     66e498d4cb375533069a5346ce6290052f92c971 # Developer ID Application: Andrew Baker (6FFVAKTKNB)
 )
+# The app in ~/Applications, or in /Applications when dragged there from the disk image.
 APP="$HOME/Applications/Ghostty Dock.app"
+[ -d "$APP" ] || [ ! -d "/Applications/Ghostty Dock.app" ] || APP="/Applications/Ghostty Dock.app"
 
 function usage() {
     cat <<EOM

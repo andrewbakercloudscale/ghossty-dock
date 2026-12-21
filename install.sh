@@ -17,7 +17,11 @@ SERVICES="$HOME/Library/Services"
 STATE_DIR="$HOME/.local/state/ghostty-dock"
 AGENT_LABEL="consulting.cloudscale.ghosttydock"
 AGENT_PLIST="$HOME/Library/LaunchAgents/$AGENT_LABEL.plist"
+# The app in ~/Applications, or in /Applications when dragged there from the disk image.
 APP="$HOME/Applications/Ghostty Dock.app"
+[ -d "$APP" ] || [ ! -d "/Applications/Ghostty Dock.app" ] || APP="/Applications/Ghostty Dock.app"
+# The app installing itself from /Applications (DockSelfInstall) stays there.
+[[ "${DOCK_SOURCE_APP:-}" == /Applications/* ]] && APP="$DOCK_SOURCE_APP"
 HOOK_EVENTS=(SessionStart UserPromptSubmit PreToolUse PostToolUse Notification Stop StopFailure SessionEnd)
 # Claude Code's tools for the browser beside a tab (bin/ghostty-dock-browser-mcp).
 MCP_NAME="dock-browser"
@@ -92,6 +96,11 @@ function main() {
     local src_app="${DOCK_SOURCE_APP:-$ROOT/Ghostty Dock.app}"
     if [ -d "$src_app" ]; then
         print_step 4 4 "Install the app"
+        # A copy left in ~/Applications by an older install would be a second app.
+        if [ "$APP" != "$HOME/Applications/Ghostty Dock.app" ] && [ -d "$HOME/Applications/Ghostty Dock.app" ]; then
+            mv "$HOME/Applications/Ghostty Dock.app" "$HOME/.Trash/Ghostty Dock $(date +%s).app" ||
+                rm -rf "$HOME/Applications/Ghostty Dock.app"
+        fi
         if [ "$src_app" != "$APP" ]; then
             mkdir -p "$(dirname "$APP")" && rm -rf "$APP" && ditto "$src_app" "$APP" || exit 1
         fi
@@ -110,7 +119,7 @@ function main() {
         fi
         bash "$ROOT/scripts/build-terminal.sh" --no-open || exit 1
     fi
-    print_success "Ghostty Dock is installed: open it from ~/Applications"
+    print_success "Ghostty Dock is installed: $APP"
     check_claude_login
     echo "  - Sessions already open keep their own Ghostty app until closed."
 }

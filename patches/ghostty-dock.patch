@@ -13839,35 +13839,34 @@ index 000000000..266758780
 +}
 diff --git a/macos/Sources/Features/Dock/DockSelfInstall.swift b/macos/Sources/Features/Dock/DockSelfInstall.swift
 new file mode 100644
-index 000000000..222bd03c5
+index 000000000..be7fe2398
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSelfInstall.swift
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,99 @@
 +import AppKit
 +
-+/// An app dragged out of the disk image (into /Applications, or opened
-+/// straight from the image) installs itself: the release puts install.sh and
-+/// its scripts in Contents/Resources/setup (scripts/release.sh). The helpers,
-+/// the restart and the updater all expect ~/Applications/Ghostty Dock.app, so
-+/// the app copies itself there, sets up the hooks and helpers, opens that copy
-+/// and quits. A dev build has no setup folder and is left alone.
++/// An app dragged out of the disk image installs itself: the release puts
++/// install.sh and its scripts in Contents/Resources/setup (scripts/release.sh).
++/// It runs where the user put it, /Applications or ~/Applications, and sets up
++/// its helpers and Claude Code hooks there in the background, once per
++/// version. It never moves itself: a moved app leaves System Settings granting
++/// Full Disk Access to a copy that is gone, so the grant seems to vanish.
++/// Opened straight from the disk image, it offers to copy itself into
++/// /Applications. A dev build has no setup folder and is left alone.
 +@MainActor
 +enum DockSelfInstall {
-+    private static var home: URL {
-+        FileManager.default.homeDirectoryForCurrentUser
-+            .appendingPathComponent("Applications/Ghostty Dock.app")
-+    }
++    private static let fm = FileManager.default
++    private static let setupKey = "dock.setupVersion"
 +
 +    private static var installer: URL? {
 +        guard let url = Bundle.main.resourceURL?.appendingPathComponent("setup/install.sh"),
-+              FileManager.default.fileExists(atPath: url.path) else { return nil }
++              fm.fileExists(atPath: url.path) else { return nil }
 +        return url
 +    }
 +
 +    private static var log: URL {
-+        let dir = FileManager.default.homeDirectoryForCurrentUser
-+            .appendingPathComponent("Library/Logs/Ghostty Dock")
-+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
++        let dir = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Ghostty Dock")
++        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
 +        return dir.appendingPathComponent("install.log")
 +    }
 +
@@ -13875,70 +13874,72 @@ index 000000000..222bd03c5
 +    static func runIfNeeded() {
 +        guard let installer else { return }
 +        let here = Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL
-+        if here.path == home.resolvingSymlinksInPath().standardizedFileURL.path {
-+            // Installed in place but never set up (copied by hand): the
-+            // helpers and hooks, without touching the app.
-+            let opener = FileManager.default.homeDirectoryForCurrentUser
-+                .appendingPathComponent(".local/bin/ghostty-dock-open").path
-+            if !FileManager.default.fileExists(atPath: opener) {
-+                _ = run(installer, ["--skip-app"], app: nil, wait: false)
++        let home = fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications")
++            .resolvingSymlinksInPath().standardizedFileURL.path + "/"
++        if here.path.hasPrefix("/Applications/") || here.path.hasPrefix(home) {
++            let version = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
++            let opener = fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/ghostty-dock-open").path
++            let defaults = UserDefaults.standard
++            if defaults.string(forKey: setupKey) != version || !fm.fileExists(atPath: opener) {
++                run(installer, [], app: here) { ok in if ok { defaults.set(version, forKey: setupKey) } }
 +            }
 +            return
 +        }
 +
++        // Opened from the disk image or a download folder.
 +        NSApp.activate(ignoringOtherApps: true)
 +        let ask = NSAlert()
-+        ask.messageText = "Finish installing Ghostty Dock"
-+        ask.informativeText = "Ghostty Dock runs from the Applications folder in your home folder, "
-+            + "with its helpers and Claude Code hooks. Install moves it there and opens it."
-+        ask.addButton(withTitle: "Install")
++        ask.messageText = "Move Ghostty Dock to Applications"
++        ask.informativeText = "Ghostty Dock runs from your Applications folder. "
++            + "Move to Applications copies it there and opens it."
++        ask.addButton(withTitle: "Move to Applications")
 +        ask.addButton(withTitle: "Quit")
 +        guard ask.runModal() == .alertFirstButtonReturn else { exit(0) }
 +
-+        guard run(installer, [], app: here, wait: true) else {
++        let dest = URL(fileURLWithPath: "/Applications/Ghostty Dock.app")
++        do {
++            if fm.fileExists(atPath: dest.path) { try fm.trashItem(at: dest, resultingItemURL: nil) }
++            try fm.copyItem(at: here, to: dest)
++        } catch {
 +            let fail = NSAlert()
 +            fail.alertStyle = .warning
-+            fail.messageText = "Ghostty Dock could not install itself"
-+            fail.informativeText = "The details are in \(log.path). You can also install from Terminal: "
-+                + "bash \"\(installer.path)\""
++            fail.messageText = "Ghostty Dock could not copy itself to Applications"
++            fail.informativeText = "Drag Ghostty Dock onto the Applications folder in Finder, then open it from there.\n\n"
++                + error.localizedDescription
 +            fail.addButton(withTitle: "Quit")
 +            fail.runModal()
 +            exit(1)
 +        }
-+        // The dragged copy in /Applications would be a second, stale app.
-+        if here.path.hasPrefix("/Applications/") {
-+            try? FileManager.default.trashItem(at: here, resultingItemURL: nil)
-+        }
 +        let config = NSWorkspace.OpenConfiguration()
 +        config.createsNewApplicationInstance = true
-+        NSWorkspace.shared.openApplication(at: home, configuration: config) { _, _ in
++        NSWorkspace.shared.openApplication(at: dest, configuration: config) { _, _ in
 +            DispatchQueue.main.async { exit(0) }
 +        }
 +        // Holds this copy until the installed one is on its way.
 +        while true { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
 +    }
 +
-+    @discardableResult
-+    private static func run(_ installer: URL, _ args: [String], app: URL?, wait: Bool) -> Bool {
++    private static func run(_ installer: URL, _ args: [String], app: URL?, done: @escaping @Sendable (Bool) -> Void) {
 +        let p = Process()
 +        p.executableURL = URL(fileURLWithPath: "/bin/bash")
 +        p.arguments = [installer.path] + args
 +        var env = ProcessInfo.processInfo.environment
-+        let home = FileManager.default.homeDirectoryForCurrentUser.path
++        let home = fm.homeDirectoryForCurrentUser.path
 +        env["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin")
 +        env["NO_COLOR"] = "1"
 +        if let app { env["DOCK_SOURCE_APP"] = app.path }
 +        p.environment = env
-+        FileManager.default.createFile(atPath: log.path, contents: nil)
++        fm.createFile(atPath: log.path, contents: nil)
 +        if let out = try? FileHandle(forWritingTo: log) {
 +            p.standardOutput = out
 +            p.standardError = out
 +        }
 +        p.standardInput = FileHandle.nullDevice
-+        do { try p.run() } catch { return false }
-+        guard wait else { return true }
-+        p.waitUntilExit()
-+        return p.terminationStatus == 0
++        p.terminationHandler = { proc in
++            let ok = proc.terminationStatus == 0
++            DispatchQueue.main.async { done(ok) }
++        }
++        do { try p.run() } catch { done(false) }
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift

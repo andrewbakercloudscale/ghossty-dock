@@ -9,6 +9,7 @@ SCRIPT_NAME=$(basename "$0")
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 APP_NAME="Ghostty Dock"
 DEST="$HOME/Applications/$APP_NAME.app"
+[ -d "$DEST" ] || [ ! -d "/Applications/Ghostty Dock.app" ] || DEST="/Applications/Ghostty Dock.app"
 
 function usage() {
     cat <<EOM

@@ -19,7 +19,9 @@ LOG="$STATE_DIR/update.log"
 LOCK="$STATE_DIR/update.pid"
 SRC="$ROOT/vendor/ghostty"
 PATCH="patches/ghostty-dock.patch"
+# The app in ~/Applications, or in /Applications when dragged there from the disk image.
 APP="$HOME/Applications/Ghostty Dock.app"
+[ -d "$APP" ] || [ ! -d "/Applications/Ghostty Dock.app" ] || APP="/Applications/Ghostty Dock.app"
 BRANCH="main"
 REPO="andrewbakercloudscale/ghossty-dock"
 RELEASE=false

@@ -184,7 +184,8 @@ the new build before restarting into it. Maintainers releasing to GitHub use
 <img src="docs/statuses.png" width="268" alt="Session sidebar"> <img src="docs/icon.png" width="128" alt="Ghostty Dock icon">
 
 It is Ghostty 1.4.0 plus `patches/ghostty-dock.patch`, built as
-`~/Applications/Ghostty Dock.app`. A Claude Code hook (`bin/ghostty-dock-hook`)
+`~/Applications/Ghostty Dock.app` (or `/Applications`, when dragged there from
+the disk image). A Claude Code hook (`bin/ghostty-dock-hook`)
 reports each session's status.
 
 ## Sidebar
