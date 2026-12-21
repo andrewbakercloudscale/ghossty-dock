@@ -1,5 +1,5 @@
 diff --git a/macos/Sources/App/AppDelegate.swift b/macos/Sources/App/AppDelegate.swift
-index d559e547a..42a9c8f6e 100644
+index d559e547a..c169dfd87 100644
 --- a/macos/Sources/App/AppDelegate.swift
 +++ b/macos/Sources/App/AppDelegate.swift
 @@ -221,6 +221,21 @@ class AppDelegate: NSObject,
@@ -44,7 +44,20 @@ index d559e547a..42a9c8f6e 100644
                  undoManager.disableUndoRegistration()
                  _ = TerminalController.newWindow(ghostty)
                  undoManager.enableUndoRegistration()
-@@ -420,6 +439,9 @@ class AppDelegate: NSObject,
+@@ -413,6 +432,12 @@ class AppDelegate: NSObject,
+             }
+         }
+ 
++        // Ghostty Dock: System Settings' "Quit & Reopen" after a privacy
++        // switch (Full Disk Access) quits at once. A confirm sheet here sat
++        // behind System Settings, so the app never quit. The tabs' holders
++        // keep the sessions running across the restart anyway.
++        if DockPermissions.quitIsFromSystemSettings() { return .terminateNow }
++
+         // If our app says we don't need to confirm, we can exit now.
+         if !ghostty.needsConfirmQuit { return .terminateNow }
+ 
+@@ -420,6 +445,9 @@ class AppDelegate: NSObject,
      }
  
      func applicationWillTerminate(_ notification: Notification) {
@@ -54,7 +67,7 @@ index d559e547a..42a9c8f6e 100644
          // We have no notifications we want to persist after death,
          // so remove them all now. In the future we may want to be
          // more selective and only remove surface-targeted notifications.
-@@ -621,6 +643,9 @@ class AppDelegate: NSObject,
+@@ -621,6 +649,9 @@ class AppDelegate: NSObject,
      }
  
      private func localEventKeyDown(_ event: NSEvent) -> NSEvent? {
@@ -64,7 +77,7 @@ index d559e547a..42a9c8f6e 100644
          // If the tab overview is visible and escape is pressed, close it.
          // This can't POSSIBLY be right and is probably a FirstResponder problem
          // that we should handle elsewhere in our program. But this works and it
-@@ -859,13 +884,9 @@ class AppDelegate: NSObject,
+@@ -859,13 +890,9 @@ class AppDelegate: NSObject,
          DispatchQueue.main.async { self.syncAppearance(config: config) }
  
          // Decide whether to hide/unhide app from dock and app switcher
@@ -81,7 +94,7 @@ index d559e547a..42a9c8f6e 100644
  
          // If we have configuration errors, we need to show them.
          let c = ConfigurationErrorsController.sharedInstance
-@@ -950,6 +971,20 @@ class AppDelegate: NSObject,
+@@ -950,6 +977,20 @@ class AppDelegate: NSObject,
          didReceive: UNNotificationResponse,
          withCompletionHandler: () -> Void
      ) {
@@ -102,7 +115,7 @@ index d559e547a..42a9c8f6e 100644
          ghostty.handleUserNotification(response: didReceive)
          withCompletionHandler()
      }
-@@ -959,7 +994,8 @@ class AppDelegate: NSObject,
+@@ -959,7 +1000,8 @@ class AppDelegate: NSObject,
          willPresent: UNNotification,
          withCompletionHandler: (UNNotificationPresentationOptions) -> Void
      ) {
@@ -112,7 +125,7 @@ index d559e547a..42a9c8f6e 100644
          let options: UNNotificationPresentationOptions = shouldPresent ? [.banner, .sound] : []
          withCompletionHandler(options)
      }
-@@ -997,7 +1033,7 @@ class AppDelegate: NSObject,
+@@ -997,7 +1039,7 @@ class AppDelegate: NSObject,
      // MARK: - IB Actions
  
      @IBAction func openConfig(_ sender: Any?) {
@@ -121,7 +134,7 @@ index d559e547a..42a9c8f6e 100644
      }
  
      @IBAction func reloadConfig(_ sender: Any?) {
-@@ -1005,7 +1041,10 @@ class AppDelegate: NSObject,
+@@ -1005,7 +1047,10 @@ class AppDelegate: NSObject,
      }
  
      @IBAction func checkForUpdates(_ sender: Any?) {
@@ -133,7 +146,7 @@ index d559e547a..42a9c8f6e 100644
          // UpdateSimulator.happyPath.simulate(with: updateViewModel)
      }
  
-@@ -1026,12 +1065,12 @@ class AppDelegate: NSObject,
+@@ -1026,12 +1071,12 @@ class AppDelegate: NSObject,
      }
  
      @IBAction func showAbout(_ sender: Any?) {
@@ -149,7 +162,7 @@ index d559e547a..42a9c8f6e 100644
      }
  
      @IBAction func toggleSecureInput(_ sender: Any) {
-@@ -1160,6 +1199,8 @@ extension AppDelegate {
+@@ -1160,6 +1205,8 @@ extension AppDelegate {
          // Note: This COULD Be done all in the xib file, but I find it easier to
          // modify this stuff as code.
          self.menuAbout?.setImageIfDesired(systemSymbolName: "info.circle")
@@ -158,6 +171,10 @@ index d559e547a..42a9c8f6e 100644
          self.menuCheckForUpdates?.setImageIfDesired(systemSymbolName: "square.and.arrow.down")
          self.menuOpenConfig?.setImageIfDesired(systemSymbolName: "gear")
          self.menuReloadConfig?.setImageIfDesired(systemSymbolName: "arrow.trianglehead.2.clockwise.rotate.90")
+diff --git a/macos/Sources/App/default.profraw b/macos/Sources/App/default.profraw
+new file mode 100644
+index 000000000..e6d43f03e
+Binary files /dev/null and b/macos/Sources/App/default.profraw differ
 diff --git a/macos/Sources/App/main.swift b/macos/Sources/App/main.swift
 index ade9bf3f0..0556a3869 100644
 --- a/macos/Sources/App/main.swift
@@ -11336,10 +11353,10 @@ index 000000000..52a1cd5e9
 +}
 diff --git a/macos/Sources/Features/Dock/DockPermissions.swift b/macos/Sources/Features/Dock/DockPermissions.swift
 new file mode 100644
-index 000000000..c4153ca59
+index 000000000..d2d263565
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockPermissions.swift
-@@ -0,0 +1,385 @@
+@@ -0,0 +1,398 @@
 +import AppKit
 +import SwiftUI
 +import UserNotifications
@@ -11565,6 +11582,19 @@ index 000000000..c4153ca59
 +            if answer == .alertSecondButtonReturn { showSettings("Privacy_AllFiles"); continue }
 +            return
 +        }
++    }
++
++    /// True when the quit Apple Event being handled was sent by System
++    /// Settings, as its "Quit & Reopen" after a privacy switch does.
++    static func quitIsFromSystemSettings() -> Bool {
++        guard let event = NSAppleEventManager.shared().currentAppleEvent,
++              event.eventClass == AEEventClass(kCoreEventClass),
++              event.eventID == AEEventID(kAEQuitApplication),
++              let pid = event.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value,
++              pid > 0,
++              let sender = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
++        else { return false }
++        return sender == "com.apple.systempreferences" || sender == "com.apple.Settings"
 +    }
 +
 +    /// Reads a folder only Full Disk Access opens, which never prompts.
