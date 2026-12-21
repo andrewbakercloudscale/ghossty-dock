@@ -277,7 +277,12 @@ function add_quick_actions() {
     for src in "$ROOT/Resources/quick-actions"/*.workflow; do
         [ -d "$src" ] || continue
         name=$(basename "$src")
-        [ -e "$SERVICES/$name" ] && continue
+        # Before 1.0.467 "Continue last" ran claude --continue even in a folder
+        # with no conversation, which fails: replaced by the one that starts afresh.
+        if [ -e "$SERVICES/$name" ]; then
+            grep -qF -- '--command "claude --continue" "$folder"' "$SERVICES/$name/Contents/document.wflow" 2>/dev/null || continue
+            rm -rf "$SERVICES/$name"
+        fi
         mkdir -p "$SERVICES" && ditto "$src" "$SERVICES/$name" || return 1
         echo "  - ${name%.workflow}"
         added=$((added + 1))
