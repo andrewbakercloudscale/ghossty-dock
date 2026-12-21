@@ -11353,10 +11353,10 @@ index 000000000..52a1cd5e9
 +}
 diff --git a/macos/Sources/Features/Dock/DockPermissions.swift b/macos/Sources/Features/Dock/DockPermissions.swift
 new file mode 100644
-index 000000000..d2d263565
+index 000000000..bcbd4f3bd
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockPermissions.swift
-@@ -0,0 +1,398 @@
+@@ -0,0 +1,430 @@
 +import AppKit
 +import SwiftUI
 +import UserNotifications
@@ -11563,15 +11563,31 @@ index 000000000..d2d263565
 +        waitForFullDiskAccess()
 +    }
 +
++    /// When the wait last began. Back within the hour still without access
++    /// means the switch is on for an old entry: System Settings' Quit &
++    /// Reopen came back to the same gate.
++    private static let fdaWaitStartedKey = "dock.fdaWaitStarted"
++
 +    /// Holds the launch until Full Disk Access is on, or Continue Without.
 +    private static func waitForFullDiskAccess() {
++        let defaults = UserDefaults.standard
++        let started = defaults.double(forKey: fdaWaitStartedKey)
++        let cameBack = started > 0 && Date().timeIntervalSince1970 - started < 3600
++        defaults.set(Date().timeIntervalSince1970, forKey: fdaWaitStartedKey)
++        defer { if fullDiskAccess { defaults.removeObject(forKey: fdaWaitStartedKey) } }
++
 +        let wait = NSAlert()
-+        wait.messageText = "Waiting for Full Disk Access…"
-+        wait.informativeText = "In System Settings, Privacy & Security, Full Disk Access: turn on Ghostty Dock. "
++        wait.messageText = cameBack ? "Full Disk Access is still off for this copy" : "Waiting for Full Disk Access…"
++        wait.informativeText = (cameBack
++            ? "If Ghostty Dock is already switched on in System Settings, that entry belongs to an older copy "
++                + "of the app, so macOS ignores it. Click Reset Entry, then switch Ghostty Dock on again.\n\n"
++            : "")
++            + "In System Settings, Privacy & Security, Full Disk Access: turn on Ghostty Dock. "
 +            + "If it is not listed, click + and choose Ghostty Dock in your Applications folder. "
 +            + "If System Settings offers to quit and reopen Ghostty Dock, let it."
 +        wait.addButton(withTitle: "Continue Without")
 +        wait.addButton(withTitle: "Open Settings Again")
++        wait.addButton(withTitle: "Reset Entry")
 +        let timer = Timer(timeInterval: 1, repeats: true) { _ in
 +            if fullDiskAccess { MainActor.assumeIsolated { NSApp.stopModal(withCode: .OK) } }
 +        }
@@ -11580,8 +11596,24 @@ index 000000000..d2d263565
 +        while true {
 +            let answer = wait.runModal()
 +            if answer == .alertSecondButtonReturn { showSettings("Privacy_AllFiles"); continue }
++            if answer == .alertThirdButtonReturn {
++                resetFullDiskAccessEntry()
++                showSettings("Privacy_AllFiles")
++                continue
++            }
 +            return
 +        }
++    }
++
++    /// Removes this app's Full Disk Access entry, stale or not, so switching
++    /// it on again records this copy's signature. Needs no password.
++    private static func resetFullDiskAccessEntry() {
++        guard let id = Bundle.main.bundleIdentifier else { return }
++        let p = Process()
++        p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
++        p.arguments = ["reset", "SystemPolicyAllFiles", id]
++        try? p.run()
++        p.waitUntilExit()
 +    }
 +
 +    /// True when the quit Apple Event being handled was sent by System
