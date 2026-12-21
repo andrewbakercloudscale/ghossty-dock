@@ -1767,10 +1767,10 @@ index 000000000..bf8c90170
 +}
 diff --git a/macos/Sources/Features/Dock/DockAgentFindView.swift b/macos/Sources/Features/Dock/DockAgentFindView.swift
 new file mode 100644
-index 000000000..746c20d57
+index 000000000..0afd5794e
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockAgentFindView.swift
-@@ -0,0 +1,436 @@
+@@ -0,0 +1,442 @@
 +import AppKit
 +import SwiftUI
 +
@@ -2075,12 +2075,18 @@ index 000000000..746c20d57
 +            if !picked.isEmpty {
 +                Button("Clear") { picked = [] }
 +            }
-+            Button(picked.isEmpty ? "Install" : "Install \(picked.count)") {
-+                install((catalog?.agents ?? []).filter { picked.contains($0.id) })
++            // Nothing ticked: it installs the agent on show, so it is never
++            // a dead button beside a highlighted row.
++            let shown = picked.isEmpty ? focusedAgent.flatMap { (states[$0.id] ?? .notAdded) == .notAdded ? $0 : nil } : nil
++            Button(!picked.isEmpty ? "Install \(picked.count)" : shown.map { "Install \($0.slug)" } ?? "Install") {
++                if let shown { install([shown]) } else {
++                    install((catalog?.agents ?? []).filter { picked.contains($0.id) })
++                }
 +            }
 +            .buttonStyle(DockFilledButton(color: DockPalette.green))
 +            .keyboardShortcut(.defaultAction)
-+            .disabled(picked.isEmpty)
++            .disabled(picked.isEmpty && shown == nil)
++            .help(picked.isEmpty && shown == nil ? "Tick agents in the list to install them" : "")
 +        }
 +        .padding(.horizontal, 16).padding(.vertical, 10)
 +    }
@@ -13345,6 +13351,61 @@ index 000000000..f321688a1
 +        .frame(width: 360, alignment: .leading)
 +    }
 +}
+diff --git a/macos/Sources/Features/Dock/DockScreenshots.swift b/macos/Sources/Features/Dock/DockScreenshots.swift
+new file mode 100644
+index 000000000..b067b48d3
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockScreenshots.swift
+@@ -0,0 +1,49 @@
++import AppKit
++import SwiftUI
++
++/// macOS's own screenshot setting, shown in Settings → Shortcuts: ⌘⇧3 and
++/// ⌘⇧4 copy to the clipboard instead of saving a file to the Desktop, ready to
++/// paste into a session with ⌘V. The same switch as the Screenshot app's
++/// Options → Save to → Clipboard (com.apple.screencapture "target").
++enum DockScreenshots {
++    private static let domain = "com.apple.screencapture" as CFString
++
++    static var toClipboard: Bool {
++        CFPreferencesAppSynchronize(domain)
++        return (CFPreferencesCopyAppValue("target" as CFString, domain) as? String) == "clipboard"
++    }
++
++    static func set(toClipboard on: Bool) {
++        let args = on ? ["write", "com.apple.screencapture", "target", "-string", "clipboard"]
++            : ["delete", "com.apple.screencapture", "target"]
++        run("/usr/bin/defaults", args)
++        // The screenshot service reads the setting when it starts.
++        run("/usr/bin/killall", ["SystemUIServer"])
++    }
++
++    private static func run(_ tool: String, _ args: [String]) {
++        let p = Process()
++        p.executableURL = URL(fileURLWithPath: tool)
++        p.arguments = args
++        p.standardOutput = FileHandle.nullDevice
++        p.standardError = FileHandle.nullDevice
++        try? p.run()
++        p.waitUntilExit()
++    }
++}
++
++struct DockScreenshotsToggle: View {
++    @State private var on = DockScreenshots.toClipboard
++
++    var body: some View {
++        Toggle("⌘⇧3 and ⌘⇧4 copy screenshots to the clipboard", isOn: $on)
++            .onChange(of: on) { if $0 != DockScreenshots.toClipboard { DockScreenshots.set(toClipboard: $0) } }
++            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
++                let now = DockScreenshots.toClipboard
++                if now != on { on = now }
++            }
++        Text("Instead of a file on the Desktop: press ⌘V in a session to paste it in for Claude. This is macOS's own setting, so it applies everywhere. Off saves files again. Holding ⌃ as well always copies.")
++            .font(.callout)
++            .fixedSize(horizontal: false, vertical: true)
++    }
++}
 diff --git a/macos/Sources/Features/Dock/DockScripts.swift b/macos/Sources/Features/Dock/DockScripts.swift
 new file mode 100644
 index 000000000..e2a81f23a
@@ -16621,10 +16682,10 @@ index 000000000..aef8c5d94
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 000000000..51a050da6
+index 000000000..7e205318f
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,760 @@
+@@ -0,0 +1,763 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -17133,6 +17194,9 @@ index 000000000..51a050da6
 +                Text("Select a folder in Finder and press the shortcut, or right-click it and choose Quick Actions. Use ⌘ or ⌃ with a key; Esc cancels. Also in System Settings → Keyboard → Shortcuts → Services.")
 +                    .font(.callout)
 +                DockFinderMenuPicture()
++            }
++            Section("Screenshots") {
++                DockScreenshotsToggle()
 +            }
 +    }
 +
