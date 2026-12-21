@@ -78,6 +78,12 @@ function main() {
     local dir="$stage/Ghostty Dock"
     ditto "$APP" "$dir/Ghostty Dock.app" || exit 1
     cp -R "$ROOT/bin" "$ROOT/scripts" "$dir/" && mkdir -p "$dir/Resources" && cp -R "$ROOT/Resources/quick-actions" "$dir/Resources/" && cp "$ROOT/install.sh" "$ROOT/get.sh" "$ROOT/README.md" "$dir/" || exit 1
+    # The installer inside the app too, before signing: an app dragged out of
+    # the disk image into Applications sets itself up on first launch
+    # (DockSelfInstall.swift runs Contents/Resources/setup/install.sh).
+    local setup="$dir/Ghostty Dock.app/Contents/Resources/setup"
+    mkdir -p "$setup/Resources" && cp -R "$ROOT/bin" "$ROOT/scripts" "$setup/" &&
+        cp -R "$ROOT/Resources/quick-actions" "$setup/Resources/" && cp "$ROOT/install.sh" "$setup/" || exit 1
 
     local signed="this Mac only"
     if [ -n "${DEVELOPER_ID:-}" ]; then
@@ -107,11 +113,11 @@ function main() {
         rm -f "$zip" && (cd "$stage" && ditto -c -k --keepParent "Ghostty Dock" "$zip") || exit 1
         signed="Developer ID, notarized"
     fi
-    # The same folder as a disk image, for those who expect one: mount it and
-    # run install.sh from the volume (it copies the app to ~/Applications).
+    # The disk image: the app and an Applications shortcut, to drag one onto
+    # the other. The app sets itself up on first launch.
     local dmg="$OUT/Ghostty-Dock-$version.dmg"
     rm -f "$dmg"
-    hdiutil create -quiet -volname "Ghostty Dock" -srcfolder "$dir" -fs HFS+ -format UDZO -ov "$dmg" || exit 1
+    bash "$ROOT/scripts/make-dmg.sh" "$dir/Ghostty Dock.app" "Ghostty Dock" "$dmg" || exit 1
     if [ -n "${DEVELOPER_ID:-}" ]; then
         codesign --force --timestamp --sign "$DEVELOPER_ID" "$dmg" || exit 1
         if [ -n "${NOTARY_PROFILE:-}" ]; then
@@ -189,7 +195,7 @@ Built from $1. Signed: $2. Needs a Mac with Apple silicon.
 curl -fsSL https://raw.githubusercontent.com/andrewbakercloudscale/ghossty-dock/main/get.sh | bash
 \`\`\`
 
-Or download **Ghostty-Dock.zip** below, unzip it, and run \`bash "Ghostty Dock/install.sh"\`; or download **Ghostty-Dock.dmg**, open it, and run \`bash "/Volumes/Ghostty Dock/install.sh"\`. $(notarized_note "$2")
+Or download **Ghostty-Dock.zip** below, unzip it, and run \`bash "Ghostty Dock/install.sh"\`; or download **Ghostty-Dock.dmg**, open it, drag Ghostty Dock onto Applications and open it. $(notarized_note "$2")
 EOM
 }
 

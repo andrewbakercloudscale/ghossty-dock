@@ -1,8 +1,8 @@
 diff --git a/macos/Sources/App/AppDelegate.swift b/macos/Sources/App/AppDelegate.swift
-index d559e547a..c169dfd87 100644
+index d559e547a..5df0c8268 100644
 --- a/macos/Sources/App/AppDelegate.swift
 +++ b/macos/Sources/App/AppDelegate.swift
-@@ -221,6 +221,21 @@ class AppDelegate: NSObject,
+@@ -221,6 +221,24 @@ class AppDelegate: NSObject,
          // Store our start time
          applicationLaunchTime = ProcessInfo.processInfo.systemUptime
  
@@ -11,6 +11,9 @@ index d559e547a..c169dfd87 100644
 +        // Ghostty Dock: session statuses, badge and hotkey run with or without the sidebar.
 +        DockSettings.register()
 +        DockTheme.startAppearance()
++        // Dragged out of the disk image: installs itself into ~/Applications
++        // and opens that copy instead.
++        DockSelfInstall.runIfNeeded()
 +        // Before any session or shell starts: without Full Disk Access each
 +        // one asks macOS for every folder it touches.
 +        DockPermissions.gateOnFullDiskAccess()
@@ -24,7 +27,7 @@ index d559e547a..c169dfd87 100644
          // Check if secure input was enabled when we last quit.
          if UserDefaults.ghostty.bool(forKey: "SecureInput") != SecureInput.shared.enabled {
              toggleSecureInput(self)
-@@ -324,6 +339,9 @@ class AppDelegate: NSObject,
+@@ -324,6 +342,9 @@ class AppDelegate: NSObject,
              }
  
              ghostty_app_set_color_scheme(app, scheme)
@@ -34,7 +37,7 @@ index d559e547a..c169dfd87 100644
          }
  
          // Setup our menu
-@@ -373,7 +391,8 @@ class AppDelegate: NSObject,
+@@ -373,7 +394,8 @@ class AppDelegate: NSObject,
              // is possible to have other windows in a few scenarios:
              //   - if we're opening a URL since `application(_:openFile:)` is called before this.
              //   - if we're restoring from persisted state
@@ -44,7 +47,7 @@ index d559e547a..c169dfd87 100644
                  undoManager.disableUndoRegistration()
                  _ = TerminalController.newWindow(ghostty)
                  undoManager.enableUndoRegistration()
-@@ -413,6 +432,12 @@ class AppDelegate: NSObject,
+@@ -413,6 +435,12 @@ class AppDelegate: NSObject,
              }
          }
  
@@ -57,7 +60,7 @@ index d559e547a..c169dfd87 100644
          // If our app says we don't need to confirm, we can exit now.
          if !ghostty.needsConfirmQuit { return .terminateNow }
  
-@@ -420,6 +445,9 @@ class AppDelegate: NSObject,
+@@ -420,6 +448,9 @@ class AppDelegate: NSObject,
      }
  
      func applicationWillTerminate(_ notification: Notification) {
@@ -67,7 +70,7 @@ index d559e547a..c169dfd87 100644
          // We have no notifications we want to persist after death,
          // so remove them all now. In the future we may want to be
          // more selective and only remove surface-targeted notifications.
-@@ -621,6 +649,9 @@ class AppDelegate: NSObject,
+@@ -621,6 +652,9 @@ class AppDelegate: NSObject,
      }
  
      private func localEventKeyDown(_ event: NSEvent) -> NSEvent? {
@@ -77,7 +80,7 @@ index d559e547a..c169dfd87 100644
          // If the tab overview is visible and escape is pressed, close it.
          // This can't POSSIBLY be right and is probably a FirstResponder problem
          // that we should handle elsewhere in our program. But this works and it
-@@ -859,13 +890,9 @@ class AppDelegate: NSObject,
+@@ -859,13 +893,9 @@ class AppDelegate: NSObject,
          DispatchQueue.main.async { self.syncAppearance(config: config) }
  
          // Decide whether to hide/unhide app from dock and app switcher
@@ -94,7 +97,7 @@ index d559e547a..c169dfd87 100644
  
          // If we have configuration errors, we need to show them.
          let c = ConfigurationErrorsController.sharedInstance
-@@ -950,6 +977,20 @@ class AppDelegate: NSObject,
+@@ -950,6 +980,20 @@ class AppDelegate: NSObject,
          didReceive: UNNotificationResponse,
          withCompletionHandler: () -> Void
      ) {
@@ -115,7 +118,7 @@ index d559e547a..c169dfd87 100644
          ghostty.handleUserNotification(response: didReceive)
          withCompletionHandler()
      }
-@@ -959,7 +1000,8 @@ class AppDelegate: NSObject,
+@@ -959,7 +1003,8 @@ class AppDelegate: NSObject,
          willPresent: UNNotification,
          withCompletionHandler: (UNNotificationPresentationOptions) -> Void
      ) {
@@ -125,7 +128,7 @@ index d559e547a..c169dfd87 100644
          let options: UNNotificationPresentationOptions = shouldPresent ? [.banner, .sound] : []
          withCompletionHandler(options)
      }
-@@ -997,7 +1039,7 @@ class AppDelegate: NSObject,
+@@ -997,7 +1042,7 @@ class AppDelegate: NSObject,
      // MARK: - IB Actions
  
      @IBAction func openConfig(_ sender: Any?) {
@@ -134,7 +137,7 @@ index d559e547a..c169dfd87 100644
      }
  
      @IBAction func reloadConfig(_ sender: Any?) {
-@@ -1005,7 +1047,10 @@ class AppDelegate: NSObject,
+@@ -1005,7 +1050,10 @@ class AppDelegate: NSObject,
      }
  
      @IBAction func checkForUpdates(_ sender: Any?) {
@@ -146,7 +149,7 @@ index d559e547a..c169dfd87 100644
          // UpdateSimulator.happyPath.simulate(with: updateViewModel)
      }
  
-@@ -1026,12 +1071,12 @@ class AppDelegate: NSObject,
+@@ -1026,12 +1074,12 @@ class AppDelegate: NSObject,
      }
  
      @IBAction func showAbout(_ sender: Any?) {
@@ -162,7 +165,7 @@ index d559e547a..c169dfd87 100644
      }
  
      @IBAction func toggleSecureInput(_ sender: Any) {
-@@ -1160,6 +1205,8 @@ extension AppDelegate {
+@@ -1160,6 +1208,8 @@ extension AppDelegate {
          // Note: This COULD Be done all in the xib file, but I find it easier to
          // modify this stuff as code.
          self.menuAbout?.setImageIfDesired(systemSymbolName: "info.circle")
@@ -403,7 +406,7 @@ index 000000000..d6dd4fa5b
 +}
 diff --git a/macos/Sources/Features/Dock/DockAbout.swift b/macos/Sources/Features/Dock/DockAbout.swift
 new file mode 100644
-index 000000000..dd9102af5
+index 000000000..3af66b658
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockAbout.swift
 @@ -0,0 +1,509 @@
@@ -573,9 +576,9 @@ index 000000000..dd9102af5
 +
 +        To install it (a Mac with Apple silicon):
 +        1. Download it: \(dmgURL)
-+        2. Open the download.
-+        3. Open Terminal and paste: bash "/Volumes/Ghostty Dock/install.sh"
-+        It installs the app and sets up Claude Code for it. It is signed and checked by Apple, so it opens without warnings.
++        2. Open the download and drag Ghostty Dock onto Applications.
++        3. Open Ghostty Dock from Applications and click Install.
++        It installs itself and sets up Claude Code for it. It is signed and checked by Apple, so it opens without warnings.
 +
 +        Or do it all in one step: open Terminal and paste
 +        \(installCommand)
@@ -13832,6 +13835,110 @@ index 000000000..266758780
 +        .padding(.horizontal, 10)
 +        .padding(.vertical, 6)
 +        .background(RoundedRectangle(cornerRadius: 7).fill(selected ? DockPalette.blue.opacity(0.24) : Color.clear))
++    }
++}
+diff --git a/macos/Sources/Features/Dock/DockSelfInstall.swift b/macos/Sources/Features/Dock/DockSelfInstall.swift
+new file mode 100644
+index 000000000..222bd03c5
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockSelfInstall.swift
+@@ -0,0 +1,98 @@
++import AppKit
++
++/// An app dragged out of the disk image (into /Applications, or opened
++/// straight from the image) installs itself: the release puts install.sh and
++/// its scripts in Contents/Resources/setup (scripts/release.sh). The helpers,
++/// the restart and the updater all expect ~/Applications/Ghostty Dock.app, so
++/// the app copies itself there, sets up the hooks and helpers, opens that copy
++/// and quits. A dev build has no setup folder and is left alone.
++@MainActor
++enum DockSelfInstall {
++    private static var home: URL {
++        FileManager.default.homeDirectoryForCurrentUser
++            .appendingPathComponent("Applications/Ghostty Dock.app")
++    }
++
++    private static var installer: URL? {
++        guard let url = Bundle.main.resourceURL?.appendingPathComponent("setup/install.sh"),
++              FileManager.default.fileExists(atPath: url.path) else { return nil }
++        return url
++    }
++
++    private static var log: URL {
++        let dir = FileManager.default.homeDirectoryForCurrentUser
++            .appendingPathComponent("Library/Logs/Ghostty Dock")
++        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
++        return dir.appendingPathComponent("install.log")
++    }
++
++    /// Called first thing at launch. Returns only when this copy carries on.
++    static func runIfNeeded() {
++        guard let installer else { return }
++        let here = Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL
++        if here.path == home.resolvingSymlinksInPath().standardizedFileURL.path {
++            // Installed in place but never set up (copied by hand): the
++            // helpers and hooks, without touching the app.
++            let opener = FileManager.default.homeDirectoryForCurrentUser
++                .appendingPathComponent(".local/bin/ghostty-dock-open").path
++            if !FileManager.default.fileExists(atPath: opener) {
++                _ = run(installer, ["--skip-app"], app: nil, wait: false)
++            }
++            return
++        }
++
++        NSApp.activate(ignoringOtherApps: true)
++        let ask = NSAlert()
++        ask.messageText = "Finish installing Ghostty Dock"
++        ask.informativeText = "Ghostty Dock runs from the Applications folder in your home folder, "
++            + "with its helpers and Claude Code hooks. Install moves it there and opens it."
++        ask.addButton(withTitle: "Install")
++        ask.addButton(withTitle: "Quit")
++        guard ask.runModal() == .alertFirstButtonReturn else { exit(0) }
++
++        guard run(installer, [], app: here, wait: true) else {
++            let fail = NSAlert()
++            fail.alertStyle = .warning
++            fail.messageText = "Ghostty Dock could not install itself"
++            fail.informativeText = "The details are in \(log.path). You can also install from Terminal: "
++                + "bash \"\(installer.path)\""
++            fail.addButton(withTitle: "Quit")
++            fail.runModal()
++            exit(1)
++        }
++        // The dragged copy in /Applications would be a second, stale app.
++        if here.path.hasPrefix("/Applications/") {
++            try? FileManager.default.trashItem(at: here, resultingItemURL: nil)
++        }
++        let config = NSWorkspace.OpenConfiguration()
++        config.createsNewApplicationInstance = true
++        NSWorkspace.shared.openApplication(at: home, configuration: config) { _, _ in
++            DispatchQueue.main.async { exit(0) }
++        }
++        // Holds this copy until the installed one is on its way.
++        while true { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
++    }
++
++    @discardableResult
++    private static func run(_ installer: URL, _ args: [String], app: URL?, wait: Bool) -> Bool {
++        let p = Process()
++        p.executableURL = URL(fileURLWithPath: "/bin/bash")
++        p.arguments = [installer.path] + args
++        var env = ProcessInfo.processInfo.environment
++        let home = FileManager.default.homeDirectoryForCurrentUser.path
++        env["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin")
++        env["NO_COLOR"] = "1"
++        if let app { env["DOCK_SOURCE_APP"] = app.path }
++        p.environment = env
++        FileManager.default.createFile(atPath: log.path, contents: nil)
++        if let out = try? FileHandle(forWritingTo: log) {
++            p.standardOutput = out
++            p.standardError = out
++        }
++        p.standardInput = FileHandle.nullDevice
++        do { try p.run() } catch { return false }
++        guard wait else { return true }
++        p.waitUntilExit()
++        return p.terminationStatus == 0
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift

@@ -20,7 +20,8 @@ Signed with Developer ID and notarized by Apple. Unzip it and run
 `bash "Ghostty Dock/install.sh"`, or use the one line install below. Prefer a
 disk image? Download
 [Ghostty-Dock.dmg](https://github.com/andrewbakercloudscale/ghossty-dock/releases/latest/download/Ghostty-Dock.dmg),
-open it and run `bash "/Volumes/Ghostty Dock/install.sh"`. Once
+open it, drag Ghostty Dock onto Applications, then open it and click
+**Install**. Once
 installed, it updates itself: About → **Update now**.
 
 ## Install

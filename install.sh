@@ -86,10 +86,15 @@ function main() {
         print_warning "skipped the app (--skip-app)"
         return
     fi
-    # A release zip carries the app ready-built (scripts/release.sh).
-    if [ -d "$ROOT/Ghostty Dock.app" ]; then
+    # A release zip carries the app ready-built (scripts/release.sh). An app
+    # dragged out of the disk image runs this from inside itself, naming
+    # itself in DOCK_SOURCE_APP.
+    local src_app="${DOCK_SOURCE_APP:-$ROOT/Ghostty Dock.app}"
+    if [ -d "$src_app" ]; then
         print_step 4 4 "Install the app"
-        mkdir -p "$(dirname "$APP")" && rm -rf "$APP" && ditto "$ROOT/Ghostty Dock.app" "$APP" || exit 1
+        if [ "$src_app" != "$APP" ]; then
+            mkdir -p "$(dirname "$APP")" && rm -rf "$APP" && ditto "$src_app" "$APP" || exit 1
+        fi
         # Without a Developer ID the release carries its maintainer's local
         # signature, which this Mac does not trust: macOS would keep turning
         # Full Disk Access off. Signed with this Mac's own certificate instead.
