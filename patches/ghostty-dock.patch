@@ -13774,10 +13774,10 @@ index 000000000..266758780
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 000000000..500343f5f
+index 000000000..aef8c5d94
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2650 @@
+@@ -0,0 +1,2671 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -15266,6 +15266,19 @@ index 000000000..500343f5f
 +            // session in a different folder (a tab whose holder let go, then
 +            // reused) gave one project's colour to another.
 +            let folder = best?.project ?? pwd
++            // A new shell tab takes a folder's key ("dir:/Users/you") that an
++            // old, closed shell left in the dragged order, and appeared in
++            // that one's place (often the bottom) not where new sessions go.
++            // Not while tabs come back at launch: those keep their places.
++            if tabKeys[id] == nil, key.hasPrefix("dir:"),
++               Date().timeIntervalSince(launchedAt) > 20,
++               !tabKeys.contains(where: { $0.value.key == key }) {
++                var order = DockSettings.manualOrder
++                if order.contains(key) {
++                    order.removeAll { $0 == key }
++                    UserDefaults.standard.set(order, forKey: DockSettings.manualOrderKey)
++                }
++            }
 +            if let old = tabKeys[id], old.controller === controller, old.key != key,
 +               !liveSids.contains(old.key), !restarting.contains(old.key),
 +               !tabKeys.contains(where: { $0.key != id && $0.value.key == old.key }),
@@ -15509,6 +15522,14 @@ index 000000000..500343f5f
 +            }
 +        } else if let i = order.firstIndex(of: old), !order.contains(new) {
 +            order[i] = new
++            UserDefaults.standard.set(order, forKey: DockSettings.manualOrderKey)
++        } else if new.hasPrefix("dir:"), let i = order.firstIndex(of: old),
++                  !tabKeys.contains(where: { $0.value.key == new }) {
++            // The folder's key is in the order already, left by a shell long
++            // closed: the tab keeps its own place, not that one's.
++            order[i] = new
++            if let j = order.lastIndex(of: new), j != i { order.remove(at: j) }
++            if let j = order.firstIndex(of: new), j != i { order.remove(at: j) }
 +            UserDefaults.standard.set(order, forKey: DockSettings.manualOrderKey)
 +        }
 +        if carryMeta, let m = meta[old], meta[new] == nil {
