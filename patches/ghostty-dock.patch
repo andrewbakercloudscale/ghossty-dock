@@ -25236,7 +25236,7 @@ index c93ea75b6..c9d429b11 100644
              return
          }
 diff --git a/macos/Sources/Features/Terminal/TerminalView.swift b/macos/Sources/Features/Terminal/TerminalView.swift
-index b6e1c637c..a08831ed5 100644
+index b6e1c637c..9276fe68f 100644
 --- a/macos/Sources/Features/Terminal/TerminalView.swift
 +++ b/macos/Sources/Features/Terminal/TerminalView.swift
 @@ -79,6 +79,10 @@ struct TerminalView<ViewModel: TerminalViewModel>: View {
@@ -25261,12 +25261,15 @@ index b6e1c637c..a08831ed5 100644
                  }
                  // Ignore safe area to extend up in to the titlebar region if we have the "hidden" titlebar style
                  .ignoresSafeArea(.container, edges: ghostty.config.macosTitlebarStyle == .hidden ? .top : [])
-@@ -117,6 +125,13 @@ struct TerminalView<ViewModel: TerminalViewModel>: View {
+@@ -117,6 +125,16 @@ struct TerminalView<ViewModel: TerminalViewModel>: View {
                      }
                  }
  
-+                // Ghostty Dock: a pasted image, in the window's bottom-right corner.
-+                if let surfaceView = lastFocusedSurface?.value {
++                // Ghostty Dock: a pasted image, in the window's bottom-right
++                // corner. Every surface of the tab is watched: the last
++                // focused one is unset when a tab was focused from the
++                // sidebar, and the image never showed.
++                ForEach(Array(viewModel.surfaceTree), id: \.id) { surfaceView in
 +                    DockPastedCorner(surfaceView: surfaceView)
 +                }
 +
