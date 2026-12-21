@@ -8386,10 +8386,10 @@ index 000000000..4b8472f3d
 +}
 diff --git a/macos/Sources/Features/Dock/DockImagePaste.swift b/macos/Sources/Features/Dock/DockImagePaste.swift
 new file mode 100644
-index 000000000..625ddae7e
+index 000000000..129deff89
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockImagePaste.swift
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,172 @@
 +import AppKit
 +import SwiftUI
 +import GhosttyKit
@@ -8472,9 +8472,9 @@ index 000000000..625ddae7e
 +}
 +
 +
-+/// The image just pasted, under the prompt line for a few seconds so you can
-+/// see what "[Image #N]" was. Floats over the terminal; only its ✕ takes
-+/// the mouse, to close it early.
++/// The image just pasted, in the window's bottom-right corner for a few
++/// seconds so you can see what "[Image #N]" was. Only its ✕ takes the
++/// mouse, to close it early.
 +struct DockPastedPreview: View {
 +    let shown: DockImagePaste.Shown
 +    let close: () -> Void
@@ -8483,12 +8483,10 @@ index 000000000..625ddae7e
 +        GeometryReader { geo in
 +            let size = fit(shown.image.size, in: geo.size)
 +            let box = CGSize(width: max(size.width, 250) + 12, height: size.height + 12 + 24)
-+            // Below the cursor's line; above it when there isn't room. A
-+            // line's gap either side, so it never crowds what you're typing.
-+            let gap = max(16, shown.line)
-+            let below = shown.at.y + gap
-+            let top = below + box.height <= geo.size.height - 4 ? below : max(4, shown.at.y - shown.line - gap - box.height)
-+            let left = min(max(4, shown.at.x), max(4, geo.size.width - box.width - 4))
++            // In the window's bottom-right corner, over the foot of the
++            // usage pane (Turns) when it's open: clear of what you type.
++            let left = max(4, geo.size.width - box.width - 14)
++            let top = max(4, geo.size.height - box.height - 14)
 +            VStack(spacing: 6) {
 +                // Its Spacer would otherwise take the whole terminal's width,
 +                // and the caption and seconds ended up off both sides.
@@ -8544,11 +8542,24 @@ index 000000000..625ddae7e
 +        }
 +    }
 +
-+    /// At most 320×200 and well inside the terminal, keeping the shape.
++    /// At most 360×240 (inside the usage pane's width) and well inside the
++    /// window, keeping the shape.
 +    private func fit(_ s: CGSize, in area: CGSize) -> CGSize {
-+        let maxW = min(320, area.width * 0.6), maxH = min(200, area.height * 0.4)
++        let maxW = min(360, area.width * 0.6), maxH = min(240, area.height * 0.4)
 +        let k = min(1, maxW / max(s.width, 1), maxH / max(s.height, 1))
 +        return CGSize(width: max(40, s.width * k), height: max(30, s.height * k))
++    }
++}
++
++
++/// The front surface's pasted image, shown over the whole window.
++struct DockPastedCorner: View {
++    @ObservedObject var surfaceView: Ghostty.SurfaceView
++
++    var body: some View {
++        if let shown = surfaceView.dockPasted {
++            DockPastedPreview(shown: shown) { surfaceView.dockPasted = nil }
++        }
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockImages.swift b/macos/Sources/Features/Dock/DockImages.swift
@@ -25204,7 +25215,7 @@ index c93ea75b6..c9d429b11 100644
              return
          }
 diff --git a/macos/Sources/Features/Terminal/TerminalView.swift b/macos/Sources/Features/Terminal/TerminalView.swift
-index b6e1c637c..0515ee6a6 100644
+index b6e1c637c..a08831ed5 100644
 --- a/macos/Sources/Features/Terminal/TerminalView.swift
 +++ b/macos/Sources/Features/Terminal/TerminalView.swift
 @@ -79,6 +79,10 @@ struct TerminalView<ViewModel: TerminalViewModel>: View {
@@ -25229,10 +25240,15 @@ index b6e1c637c..0515ee6a6 100644
                  }
                  // Ignore safe area to extend up in to the titlebar region if we have the "hidden" titlebar style
                  .ignoresSafeArea(.container, edges: ghostty.config.macosTitlebarStyle == .hidden ? .top : [])
-@@ -117,6 +125,8 @@ struct TerminalView<ViewModel: TerminalViewModel>: View {
+@@ -117,6 +125,13 @@ struct TerminalView<ViewModel: TerminalViewModel>: View {
                      }
                  }
  
++                // Ghostty Dock: a pasted image, in the window's bottom-right corner.
++                if let surfaceView = lastFocusedSurface?.value {
++                    DockPastedCorner(surfaceView: surfaceView)
++                }
++
 +                DockLoadingOverlay()
 +
                  // Show update information above all else.
@@ -25492,7 +25508,7 @@ index 78cc9024d..934332d13 100644
              // have to do this synchronously. When we support config updating we can do
              // this async and update later.
 diff --git a/macos/Sources/Ghostty/Surface View/SurfaceView.swift b/macos/Sources/Ghostty/Surface View/SurfaceView.swift
-index e1fab0a3a..da81beb6a 100644
+index e1fab0a3a..5fa1f910b 100644
 --- a/macos/Sources/Ghostty/Surface View/SurfaceView.swift	
 +++ b/macos/Sources/Ghostty/Surface View/SurfaceView.swift	
 @@ -99,7 +99,8 @@ extension Ghostty {
@@ -25505,20 +25521,16 @@ index e1fab0a3a..da81beb6a 100644
                          URLHoverBanner(url: url)
                      }
  
-@@ -111,6 +112,12 @@ extension Ghostty {
+@@ -111,6 +112,8 @@ extension Ghostty {
                  }
                  .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
  
 +                DockImageHoverHost(surfaceView: surfaceView)
 +
-+                if let shown = surfaceView.dockPasted {
-+                    DockPastedPreview(shown: shown) { surfaceView.dockPasted = nil }
-+                }
-+
                  // If we have secure input enabled and we're the focused surface and window
                  // then we want to show the secure input overlay.
                  if ghostty.config.secureInputIndication &&
-@@ -139,13 +146,22 @@ extension Ghostty {
+@@ -139,13 +142,22 @@ extension Ghostty {
                  // Show a highlight effect when this surface needs attention
                  HighlightOverlay(highlighted: surfaceView.highlighted)
  
@@ -25541,7 +25553,7 @@ index e1fab0a3a..da81beb6a 100644
                  }
  
                  // If we're part of a split view and don't have focus, we put a semi-transparent
-@@ -647,12 +663,25 @@ extension Ghostty {
+@@ -647,12 +659,25 @@ extension Ghostty {
              return try workingDirectory.withCString { cWorkingDir in
                  config.working_directory = cWorkingDir
  
