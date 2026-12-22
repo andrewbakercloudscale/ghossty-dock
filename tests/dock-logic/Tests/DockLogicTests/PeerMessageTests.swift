@@ -40,4 +40,21 @@ final class PeerMessageTests: XCTestCase {
         XCTAssertEqual(DockCost.formatCents(0.42), "$0.42")
         XCTAssertEqual(DockCost.formatCents(128.4), "$128")
     }
+
+    func testCostMeterMarksTheLastMessageForTenMinutes() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("peer-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let lines = [
+            #"{"type":"user","timestamp":"2026-12-22T10:00:00.000Z","uuid":"u1","message":{"content":"x"},"origin":{"kind":"peer","from":"uds:/tmp/cc-socks/56252.sock","name":"claude-burst","msg_id":"m1","body":"Bug report\nmore"}}"#,
+            #"{"type":"user","timestamp":"2026-12-22T10:00:05.000Z","message":{"content":"plain"}}"#,
+        ]
+        try (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+        let meter = DockCost()
+        _ = meter.dollars(transcript: url)
+        let at = DockUsage.date(iso: "2026-12-22T10:00:00.000Z")!
+        let m = meter.peer(transcript: url, now: at.addingTimeInterval(60))
+        XCTAssertEqual(m?.peer, "claude-burst")
+        XCTAssertEqual(m?.incoming, true)
+        XCTAssertNil(meter.peer(transcript: url, now: at.addingTimeInterval(601)))
+    }
 }

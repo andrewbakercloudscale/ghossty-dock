@@ -4863,10 +4863,10 @@ index 000000000..f64b60ba0
 +}
 diff --git a/macos/Sources/Features/Dock/DockCost.swift b/macos/Sources/Features/Dock/DockCost.swift
 new file mode 100644
-index 000000000..03b548b16
+index 000000000..f1bfde50b
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockCost.swift
-@@ -0,0 +1,262 @@
+@@ -0,0 +1,285 @@
 +import Foundation
 +
 +/// What a Claude Code session has cost so far, from its transcript, priced as
@@ -4940,6 +4940,17 @@ index 000000000..03b548b16
 +        /// The last messages counted: the next line can repeat one (a
 +        /// message is written once per content block).
 +        var lastKeys: [String] = []
++        /// The last message to or from another Claude session.
++        var peer: PeerMark?
++    }
++
++    /// The last message a session sent to or got from another Claude
++    /// session, for the sidebar's marker.
++    struct PeerMark: Equatable, Codable {
++        var date: Date
++        var incoming: Bool
++        var peer: String
++        var body: String
 +    }
 +
 +    /// One reply's cost and tokens, and when it came.
@@ -5011,10 +5022,15 @@ index 000000000..03b548b16
 +        var state = files[url.path] ?? FileState()
 +        if let size = DockUsage.size(url), size < state.offset { state = FileState() }   // rewritten
 +        let usage = Data("\"usage\"".utf8)
++        var names: [String: String] = [:]
 +        // A chunk at a time, each line in its own pool (DockUsage.eachLine).
 +        guard let (used, _) = DockUsage.eachLine(url, from: state.offset, { line in
-+            guard line.range(of: usage) != nil,
++            let isPeer = line.range(of: DockUsage.peerKey) != nil || line.range(of: DockUsage.sendKey) != nil
++            guard isPeer || line.range(of: usage) != nil,
 +                  let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
++            if isPeer, let m = DockPeerMessage.parse(d, names: &names).last {
++                state.peer = PeerMark(date: m.date, incoming: m.incoming, peer: m.peer, body: String(m.body.prefix(200)))
++            }
 +            if let (key, dollars) = Self.cost(of: d), counted.insert(key).inserted {
 +                state.dollars += dollars
 +                state.lastKeys = Array((state.lastKeys + [key]).suffix(20))
@@ -5085,6 +5101,13 @@ index 000000000..03b548b16
 +    /// before the first. Call after `dollars(transcript:)`, which reads it.
 +    func context(transcript: URL) -> Int? {
 +        files[transcript.path]?.context
++    }
++
++    /// The session's last message to or from another session, if it came
++    /// within `window` seconds of `now`. Call after `dollars(transcript:)`.
++    func peer(transcript: URL, now: Date = Date(), window: TimeInterval = 600) -> PeerMark? {
++        guard let m = files[transcript.path]?.peer, now.timeIntervalSince(m.date) < window else { return nil }
++        return m
 +    }
 +
 +    /// "8k", "168k", "1.2M".
@@ -14729,10 +14752,10 @@ index 000000000..be7fe2398
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 000000000..daf1ddaf6
+index 000000000..8fa6e7d6a
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2693 @@
+@@ -0,0 +1,2698 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -14867,6 +14890,9 @@ index 000000000..daf1ddaf6
 +    @Published private(set) var costs: [String: Double] = [:]
 +    /// Session id to how many tokens its context holds now.
 +    @Published private(set) var contexts: [String: Int] = [:]
++    /// Sessions that sent or got a message from another Claude session in
++    /// the last ten minutes, for the sidebar's marker.
++    @Published private(set) var peerMarks: [String: DockCost.PeerMark] = [:]
 +    /// How fast the open sessions are spending.
 +    @Published private(set) var velocity = DockCost.Velocity()
 +    /// Subagents of the open sessions at work now, for the header's 👥.
@@ -16028,8 +16054,10 @@ index 000000000..daf1ddaf6
 +            for ((sid, url), _) in sized.sorted(by: { $0.1 < $1.1 }) {
 +                let dollars = self.costMeter.dollars(transcript: url)
 +                let size = self.costMeter.context(transcript: url)
++                let peer = self.costMeter.peer(transcript: url)
 +                DispatchQueue.main.async {
 +                    if self.costs[sid] != dollars { self.costs[sid] = dollars }
++                    if self.peerMarks[sid] != peer { self.peerMarks[sid] = peer }
 +                    self.noticeSpend(sid, dollars)
 +                    if let size, self.contexts[sid] != size { self.contexts[sid] = size }
 +                }
@@ -18572,10 +18600,10 @@ index 000000000..c9cd5d7ce
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 000000000..807bfaae6
+index 000000000..1b9465b20
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,1999 @@
+@@ -0,0 +1,2017 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -18775,6 +18803,7 @@ index 000000000..807bfaae6
 +                    restarting: row.sessionId.map(model.restarting.contains) ?? false,
 +                    context: row.sessionId.flatMap { model.contexts[$0] },
 +                    remote: row.sessionId.flatMap { remote.states[$0] },
++                    peer: row.sessionId.flatMap { model.peerMarks[$0] },
 +                    workspace: showWorkspace ? model.workspaces[row.key] : nil,
 +                    compacting: row.sessionId.map(model.compacting.contains) ?? false,
 +                    compactQueued: row.sessionId.map(model.pendingCompact.contains) ?? false,
@@ -19387,6 +19416,7 @@ index 000000000..807bfaae6
 +    var restarting: Bool
 +    var context: Int?
 +    var remote: DockRemoteReconnect.State? = nil
++    var peer: DockCost.PeerMark? = nil
 +    var workspace: DockWorkspace?
 +    var compacting: Bool
 +    var compactQueued: Bool
@@ -19424,6 +19454,21 @@ index 000000000..807bfaae6
 +        }
 +    }
 +
++    /// A message to or from another Claude session in the last ten
++    /// minutes: teal when one came in, quieter when this session sent it.
++    @ViewBuilder private var peerIcon: some View {
++        if let peer {
++            let body = peer.body.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
++            let at = peer.date.formatted(date: .omitted, time: .shortened)
++            Image(systemName: peer.incoming ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
++                .font(.system(size: 9, weight: .semibold))
++                .foregroundStyle(peer.incoming ? UsagePalette.teal : ink.opacity(0.55))
++                .dockTip((peer.incoming ? "Message from \(peer.peer)" : "Sent to \(peer.peer)")
++                         + " at \(at): \(body.count > 90 ? body.prefix(90) + "…" : body)"
++                         + "\nAll messages: This Session, in the right panel")
++        }
++    }
++
 +    private func viewDiff() { DockDiffWindow.shared.show(folder: folder, name: row.name, since: row.started) }
 +
 +    var body: some View {
@@ -19457,6 +19502,7 @@ index 000000000..807bfaae6
 +                        .lineLimit(1)
 +                        .truncationMode(.middle)
 +                    remoteIcon
++                    peerIcon
 +                }
 +                TimelineView(.periodic(from: .now, by: 30)) { ctx in
 +                    Text(row.failed ? "Didn't start · see the tab" : subtitle(now: ctx.date))
