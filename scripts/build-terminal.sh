@@ -232,6 +232,9 @@ function package_app() {
     cp "$ROOT/Resources/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns" || exit 1
     # Find Agents' catalogue, from Plexiform (scripts/import-agent-catalog.py).
     cp -R "$ROOT/Resources/agent-catalog" "$app/Contents/Resources/agent-catalog" || exit 1
+    # Goals (⌘⇧G): what each goal adds, and its skills, pinned
+    # (scripts/import-goal-skills.sh).
+    cp -R "$ROOT/Resources/goals" "$app/Contents/Resources/goals" || exit 1
     # The file viewer's page (⌘⇧E, DockViewer.swift).
     cp -R "$ROOT/Resources/viewer" "$app/Contents/Resources/viewer" || exit 1
     # Its own updater, so it can always check for and install a release, even

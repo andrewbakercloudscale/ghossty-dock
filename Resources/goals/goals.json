@@ -1,0 +1,114 @@
+{
+  "skills": {
+    "ios-simulator-skill": {
+      "title": "iOS Simulator",
+      "what": "Builds your Xcode project, launches it in the Simulator, taps and types by on-screen label, takes screenshots, audits accessibility and reads the logs.",
+      "author": "Conor Luddy",
+      "url": "https://github.com/conorluddy/ios-simulator-skill",
+      "license": "MIT"
+    },
+    "android-emulator-skill": {
+      "title": "Android Emulator",
+      "what": "Builds with Gradle and reads its errors, launches the app on an emulator, taps and types by on-screen label, takes screenshots and reads logcat, crashes and ANRs.",
+      "author": "fluxxion82",
+      "url": "https://github.com/fluxxion82/android-emulator-skill",
+      "license": "MIT"
+    }
+  },
+  "goals": [
+    {
+      "id": "ios",
+      "title": "Build iPhone and iPad apps",
+      "icon": "iphone",
+      "summary": "Claude builds your app, runs it in the Simulator, taps through it and looks at the screen, so it sees what it broke before you do. Expert agents review the Swift and get it ready for the App Store.",
+      "skills": ["ios-simulator-skill"],
+      "agents": ["ios-developer", "swiftui-expert", "mobile-release-engineer"],
+      "checks": [
+        { "id": "xcode", "label": "Xcode", "test": "xcodebuild -version", "fix": "Install Xcode from the App Store, open it once, then run: sudo xcode-select -s /Applications/Xcode.app" },
+        { "id": "python", "label": "Python 3.12 or newer", "test": "python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))'", "fix": "brew install python@3.12" },
+        { "id": "idb", "label": "idb, to tap and type in the Simulator", "test": "command -v idb && command -v idb_companion", "fix": "brew trust --formula meta/fb/idb meta/fb/idb-cli meta/fb/idb-companion && brew install meta/fb/idb" }
+      ],
+      "examples": [
+        "Use the ios-simulator-skill: build my app, launch it in the Simulator, tap through the main screens and show me screenshots of anything that looks broken.",
+        "After every change: build, launch it in the Simulator, look at the screen, tap through what you changed and check the logs. Don't tell me it's done until you've seen it working.",
+        "Use the ios-developer agent to review this app for bugs, crashes and App Store rejection risks, worst first.",
+        "Use the mobile-release-engineer agent to get this app ready for TestFlight: signing, version and build numbers, icons and privacy labels."
+      ]
+    },
+    {
+      "id": "android",
+      "title": "Build Android apps",
+      "icon": "candybarphone",
+      "summary": "Claude builds with Gradle, runs your app on an emulator, taps through it and reads logcat, so it finds crashes itself. Expert agents review the Kotlin and get it ready for Google Play.",
+      "skills": ["android-emulator-skill"],
+      "agents": ["android-expert", "kotlin-specialist", "mobile-release-engineer"],
+      "checks": [
+        { "id": "java", "label": "Java (comes with Android Studio)", "test": "/usr/libexec/java_home >/dev/null 2>&1 || test -d '/Applications/Android Studio.app/Contents/jbr'", "fix": "brew install --cask android-studio" },
+        { "id": "adb", "label": "Android SDK: adb", "test": "command -v adb || test -x \"$HOME/Library/Android/sdk/platform-tools/adb\"", "fix": "Open Android Studio once and let it install the SDK, then add to ~/.zshrc: export ANDROID_HOME=\"$HOME/Library/Android/sdk\"; export PATH=\"$PATH:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator\"" },
+        { "id": "emulator", "label": "Android emulator", "test": "command -v emulator || test -x \"$HOME/Library/Android/sdk/emulator/emulator\"", "fix": "In Android Studio: Tools ▸ Device Manager ▸ Create Virtual Device" },
+        { "id": "python", "label": "Python 3.12 or newer", "test": "python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))'", "fix": "brew install python@3.12" }
+      ],
+      "examples": [
+        "Use the android-emulator-skill: build my app, launch it on the emulator, tap through the main screens and show me screenshots of anything that looks broken.",
+        "After every change: build, launch it on the emulator, look at the screen, tap through what you changed and check logcat for crashes. Don't tell me it's done until you've seen it working.",
+        "Use the android-expert agent to review this app for bugs, crashes and Google Play rejection risks, worst first.",
+        "Use the mobile-release-engineer agent to get this app ready for a Google Play internal test: signing, version codes and the store listing."
+      ]
+    },
+    {
+      "id": "review",
+      "title": "Get my code reviewed",
+      "icon": "checkmark.seal",
+      "summary": "A second pair of eyes on every change: bugs, security holes and code that is hard to change, worst first.",
+      "skills": [],
+      "agents": ["code-reviewer", "security-auditor", "refactoring-specialist"],
+      "checks": [],
+      "examples": [
+        "Use the code-reviewer agent to review my uncommitted changes. List real bugs only, worst first, with the file and line.",
+        "Use the security-auditor agent to check this project for security holes: secrets in code, injection, unsafe input, weak auth.",
+        "Use the refactoring-specialist agent to find the three parts of this code that are hardest to change, and how to fix each in small safe steps."
+      ]
+    },
+    {
+      "id": "tests",
+      "title": "Write tests that catch bugs",
+      "icon": "testtube.2",
+      "summary": "Tests for the code that matters, fixes for the ones that fail, and a plan for what isn't tested yet.",
+      "skills": [],
+      "agents": ["test-automator", "qa-expert", "debugger"],
+      "checks": [],
+      "examples": [
+        "Use the qa-expert agent to list what in this project has no tests, riskiest first.",
+        "Use the test-automator agent to write tests for the riskiest untested code, run them, and fix any that fail for the wrong reason.",
+        "Use the debugger agent to find out why this test fails and fix the cause, not the test: "
+      ]
+    },
+    {
+      "id": "web",
+      "title": "Build a better website",
+      "icon": "globe",
+      "summary": "Faster pages, a cleaner design that works for everyone, and front-end code that holds up.",
+      "skills": [],
+      "agents": ["frontend-developer", "ui-ux-designer", "accessibility-tester", "performance-engineer"],
+      "checks": [],
+      "examples": [
+        "Use the ui-ux-designer agent to review the main pages and list the five changes that would help users most.",
+        "Use the accessibility-tester agent to check the site for people using screen readers, keyboards and large text, and fix what it finds.",
+        "Use the performance-engineer agent to find why the home page is slow to load, and fix the biggest cause first."
+      ]
+    },
+    {
+      "id": "bugs",
+      "title": "Find and fix bugs faster",
+      "icon": "ladybug",
+      "summary": "From an error message or a log to the real cause, and a fix that doesn't break something else.",
+      "skills": [],
+      "agents": ["debugger", "error-detective"],
+      "checks": [],
+      "examples": [
+        "Use the debugger agent to find the cause of this bug, prove it with a failing test, then fix it: ",
+        "Use the error-detective agent to read the recent logs, group the errors by cause, and tell me which to fix first."
+      ]
+    }
+  ]
+}

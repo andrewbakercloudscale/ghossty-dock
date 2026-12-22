@@ -371,6 +371,20 @@ reports each session's status.
   by their slug and with dated model ids swapped for sonnet/opus/haiku.
   `scripts/import-agent-catalog.py` refreshes the catalogue from a Plexiform
   checkout; licences are in Resources/agent-catalog.
+  **Goals** (⌘⇧G, the ◎ button, or the fourth tab) is for saying what you
+  want help with: build iPhone and iPad apps, build Android apps, get my code
+  reviewed, write tests, build a better website, find and fix bugs. **Set Up**
+  adds that goal's skills and agents to the selected session's project (or
+  every project); it then checks what the Mac still needs (Xcode, idb, the
+  Android SDK…) and shows the command to paste for anything missing, and
+  example prompts to paste into a session (Copy) or start one with. The iOS
+  and Android goals add the MIT-licensed
+  [ios-simulator-skill](https://github.com/conorluddy/ios-simulator-skill) and
+  [android-emulator-skill](https://github.com/fluxxion82/android-emulator-skill):
+  Claude builds the app, runs it in the Simulator or an emulator, taps through
+  it and reads the logs. Both ship in the app at a pinned commit
+  (`scripts/import-goal-skills.sh`); nothing is downloaded. Remove puts what
+  a goal added in the Trash.
   A **Spend** line shows how fast money is going across every open session,
   agents included: $/hr now (last 10 minutes), last hour, today's average
   $/hr, today, and tokens a minute.
@@ -603,6 +617,7 @@ to run commands.
 | ⌘⇧S | Show or hide the sidebar |
 | ⌘P | Find a session by name or folder |
 | ⌘⇧A | Agents across all sessions |
+| ⌘⇧G | Goals: skills and agents for what you want help with |
 | ⌘⇧O | Overview: every session on one screen |
 | ⌘⇧Y | Daily recap |
 | ⌘⇧T | Reopen the last closed session |

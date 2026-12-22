@@ -2410,10 +2410,10 @@ index 000000000..858646561
 +}
 diff --git a/macos/Sources/Features/Dock/DockAgentsView.swift b/macos/Sources/Features/Dock/DockAgentsView.swift
 new file mode 100644
-index 000000000..9aad47c6e
+index 000000000..a507fb47c
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockAgentsView.swift
-@@ -0,0 +1,788 @@
+@@ -0,0 +1,799 @@
 +import AppKit
 +import SwiftUI
 +
@@ -2645,9 +2645,14 @@ index 000000000..9aad47c6e
 +    @ObservedObject var sessions = DockSessions.shared
 +    @AppStorage(DockSettings.themeKey) private var themeName = ""
 +    @State private var showGuide = false
-+    @State private var page = Page.activity
++    @ObservedObject private var window = DockAgentsWindow.shared
 +
-+    enum Page: String, CaseIterable { case activity = "Activity", setup = "Set Up", find = "Find Agents" }
++    enum Page: String, CaseIterable { case activity = "Activity", setup = "Set Up", find = "Find Agents", goals = "Goals" }
++
++    private var page: Page {
++        get { window.page }
++        nonmutating set { window.page = newValue }
++    }
 +
 +    var body: some View {
 +        VStack(spacing: 0) {
@@ -2657,6 +2662,8 @@ index 000000000..9aad47c6e
 +                DockAgentConfigView(findAgents: { page = .find })
 +            } else if page == .find {
 +                DockAgentFindView()
++            } else if page == .goals {
++                DockGoalsView()
 +            } else {
 +                ScrollView {
 +                    VStack(alignment: .leading, spacing: 22) {
@@ -2693,14 +2700,15 @@ index 000000000..9aad47c6e
 +
 +    private var toolbar: some View {
 +        HStack(spacing: 12) {
-+            Picker("", selection: $page) {
++            Picker("", selection: $window.page) {
 +                ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
 +            }
 +            .pickerStyle(.segmented)
 +            .labelsHidden()
-+            .frame(width: 300)
++            .frame(width: 380)
 +            .help("Activity: what agents are doing. Set Up: how each agent is configured, and change it. "
-+                  + "Find Agents: ready-made agents to install.")
++                  + "Find Agents: ready-made agents to install. Goals: say what you want help with, "
++                  + "and get the skills and agents for it (⌘⇧G).")
 +            Spacer()
 +            if page == .activity {
 +                Picker("", selection: $model.scope) {
@@ -3120,9 +3128,11 @@ index 000000000..9aad47c6e
 +}
 +
 +/// Agents in its own window, opened from the sidebar or ⌘⇧A.
-+final class DockAgentsWindow {
++final class DockAgentsWindow: ObservableObject {
 +    static let shared = DockAgentsWindow()
 +    private var window: NSWindow?
++    /// The page showing, so Goals (⌘⇧G) can open on its own page.
++    @Published var page = DockAgentsView.Page.activity
 +
 +    /// The window is open and some of it can be seen.
 +    var onScreen: Bool {
@@ -3130,7 +3140,8 @@ index 000000000..9aad47c6e
 +        return window.isVisible && window.occlusionState.contains(.visible)
 +    }
 +
-+    func show(near point: NSPoint? = nil) {
++    func show(near point: NSPoint? = nil, page: DockAgentsView.Page? = nil) {
++        if let page { self.page = page }
 +        if window == nil {
 +            let w = NSWindow(contentViewController: NSHostingController(rootView: DockAgentsView()))
 +            w.title = "Agents"
@@ -7887,6 +7898,599 @@ index 000000000..276d13e81
 +        .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .windowBackgroundColor)))
 +        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.12)))
 +        .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
++    }
++}
+diff --git a/macos/Sources/Features/Dock/DockGoals.swift b/macos/Sources/Features/Dock/DockGoals.swift
+new file mode 100644
+index 000000000..0a6866f12
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockGoals.swift
+@@ -0,0 +1,145 @@
++import Foundation
++
++/// Goals: say what you want help with (build iOS apps, get code reviewed…)
++/// and one click adds the skills and agents for it. The goals and the skills
++/// ship in the app (Resources/goals, scripts/import-goal-skills.sh), pinned
++/// and read before shipping: nothing is downloaded. Only Foundation, so
++/// tests/dock-logic can run it.
++struct DockGoal: Decodable, Identifiable, Equatable {
++    struct Check: Decodable, Equatable {
++        let id: String
++        let label: String
++        /// Shell that exits 0 when this Mac has it.
++        let test: String
++        /// What to do, or the command to paste, when it hasn't.
++        let fix: String
++    }
++
++    let id: String
++    let title: String
++    let icon: String
++    let summary: String
++    let skills: [String]
++    let agents: [String]
++    let checks: [Check]
++    /// Prompts to paste into a session once it's set up.
++    let examples: [String]
++
++    /// The fix is a command to paste, not a thing to do.
++    static func isCommand(_ fix: String) -> Bool {
++        ["brew ", "sudo ", "xcode-select "].contains { fix.hasPrefix($0) }
++    }
++}
++
++struct DockGoalSkill: Decodable, Equatable {
++    let title: String
++    let what: String
++    let author: String
++    let url: String
++    let license: String
++}
++
++struct DockGoals: Decodable {
++    let skills: [String: DockGoalSkill]
++    let goals: [DockGoal]
++
++    static let shared: DockGoals? = Bundle.main.url(forResource: "goals", withExtension: "json",
++                                                    subdirectory: "goals").flatMap(load)
++
++    /// Where the app keeps the skills it can add.
++    static let skillsDir = Bundle.main.resourceURL?.appendingPathComponent("goals/skills")
++
++    static func load(_ url: URL) -> DockGoals? {
++        guard let data = try? Data(contentsOf: url) else { return nil }
++        return try? JSONDecoder().decode(DockGoals.self, from: data)
++    }
++
++    // MARK: What this Mac has
++
++    /// One script that runs every check and says which passed, for the
++    /// user's login shell, so PATH is theirs (Homebrew, the Android SDK).
++    static func checkScript(_ checks: [DockGoal.Check]) -> String {
++        var lines = ["PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\""]
++        for c in checks {
++            lines.append("if ( \(c.test) ) >/dev/null 2>&1 </dev/null; then echo 'GD_OK:\(c.id)'; "
++                         + "else echo 'GD_NO:\(c.id)'; fi")
++        }
++        return lines.joined(separator: "\n")
++    }
++
++    /// The checks' answers in `output`: id to passed. A check with no
++    /// answer (the shell stopped) is missing, not failed.
++    static func parse(_ output: String) -> [String: Bool] {
++        var found: [String: Bool] = [:]
++        for line in output.split(whereSeparator: \.isNewline) {
++            if line.hasPrefix("GD_OK:") { found[String(line.dropFirst(6))] = true }
++            else if line.hasPrefix("GD_NO:") { found[String(line.dropFirst(6))] = false }
++        }
++        return found
++    }
++}
++
++/// Adding a skill folder to ~/.claude/skills or a project's .claude/skills,
++/// and taking it out again.
++enum DockSkillInstall {
++    enum State: Equatable {
++        case notAdded
++        case added
++        /// Another skill already has its folder name.
++        case clash
++    }
++
++    /// added-skills.json: each added folder's path and the skill's name, so
++    /// a skill of yours with the same name is never taken for one of these.
++    static var ledgerURL = FileManager.default.homeDirectoryForCurrentUser
++        .appendingPathComponent(".local/state/ghostty-dock/added-skills.json")
++
++    static func ledger() -> [String: String] {
++        guard let data = try? Data(contentsOf: ledgerURL),
++              let map = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
++        return map
++    }
++
++    private static func saveLedger(_ map: [String: String]) {
++        try? FileManager.default.createDirectory(at: ledgerURL.deletingLastPathComponent(),
++                                                 withIntermediateDirectories: true)
++        if let data = try? JSONEncoder().encode(map) { try? data.write(to: ledgerURL, options: .atomic) }
++    }
++
++    /// `dir` is a .claude/skills folder.
++    static func folder(_ name: String, in dir: URL) -> URL { dir.appendingPathComponent(name) }
++
++    static func state(_ name: String, in dir: URL, ledger: [String: String] = ledger()) -> State {
++        let url = folder(name, in: dir)
++        guard FileManager.default.fileExists(atPath: url.path) else { return .notAdded }
++        return ledger[url.path] == name ? .added : .clash
++    }
++
++    /// Copies the app's copy of the skill in. Its scripts keep their
++    /// execute bits; a half-copied folder is removed.
++    static func add(_ name: String, from source: URL, in dir: URL) throws {
++        let url = folder(name, in: dir)
++        let fm = FileManager.default
++        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
++        do {
++            try fm.copyItem(at: source.appendingPathComponent(name), to: url)
++        } catch {
++            try? fm.removeItem(at: url)
++            throw error
++        }
++        var map = ledger()
++        map[url.path] = name
++        saveLedger(map)
++    }
++
++    /// Moves it to the Trash, so it can be put back.
++    static func remove(_ name: String, in dir: URL) throws {
++        let url = folder(name, in: dir)
++        if FileManager.default.fileExists(atPath: url.path) {
++            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
++        }
++        var map = ledger()
++        map[url.path] = nil
++        saveLedger(map)
++    }
++}
+diff --git a/macos/Sources/Features/Dock/DockGoalsView.swift b/macos/Sources/Features/Dock/DockGoalsView.swift
+new file mode 100644
+index 000000000..e189deaa2
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockGoalsView.swift
+@@ -0,0 +1,436 @@
++import AppKit
++import SwiftUI
++
++/// Goals: pick what you want help with; Set Up adds its skills and agents
++/// to a project (or every project), shows what this Mac still needs, with
++/// the command to paste, and what to ask Claude once it's ready.
++struct DockGoalsView: View {
++    @ObservedObject var sessions = DockSessions.shared
++    @State private var chosen: String?
++    /// The project installs go to; empty is every project (~/.claude).
++    @State private var target: String = ""
++    @State private var skillStates: [String: DockSkillInstall.State] = [:]
++    @State private var agentStates: [String: DockAgentInstall.State] = [:]
++    /// Goal id to its checks' answers; absent while checking.
++    @State private var checks: [String: [String: Bool]] = [:]
++    @State private var checking: Set<String> = []
++    @State private var note: String?
++    @State private var error: String?
++
++    private let goals = DockGoals.shared
++    private let catalog = DockAgentCatalog.shared
++    private let home = FileManager.default.homeDirectoryForCurrentUser
++
++    private var projects: [String] {
++        Set(sessions.rows.map(\.detail).filter { !$0.isEmpty }.map(DockAgentConfig.projectRoot))
++            .filter { $0 != home.path }.sorted()
++    }
++
++    private var claudeDir: URL {
++        (target.isEmpty ? home : URL(fileURLWithPath: target)).appendingPathComponent(".claude")
++    }
++    private var skillsDir: URL { claudeDir.appendingPathComponent("skills") }
++    private var agentsDir: URL { claudeDir.appendingPathComponent("agents") }
++    private var targetName: String { target.isEmpty ? "every project" : (target as NSString).lastPathComponent }
++
++    private var goal: DockGoal? {
++        goals?.goals.first { $0.id == chosen } ?? goals?.goals.first
++    }
++
++    private func agent(_ slug: String) -> DockCatalogAgent? { catalog?.agents.first { $0.slug == slug } }
++
++    var body: some View {
++        if let goals {
++            VStack(spacing: 0) {
++                HStack(spacing: 0) {
++                    list(goals).frame(width: 300)
++                    Divider().overlay(DockPalette.surface)
++                    if let goal { detail(goal, goals) }
++                }
++                Divider().overlay(DockPalette.surface)
++                footer
++            }
++            .onAppear {
++                if let row = sessions.rows.first(where: \.selected), !row.detail.isEmpty {
++                    let root = DockAgentConfig.projectRoot(row.detail)
++                    if projects.contains(root) { target = root }
++                }
++                reload()
++                if let goal { check(goal) }
++            }
++            .onChange(of: target) { _ in reload() }
++            .onChange(of: chosen) { _ in
++                note = nil
++                error = nil
++                if let goal { check(goal) }
++            }
++        } else {
++            Text("Goals are missing from the app: reinstall Ghostty Dock.")
++                .foregroundStyle(DockPalette.grey)
++                .frame(maxWidth: .infinity, maxHeight: .infinity)
++        }
++    }
++
++    // MARK: List
++
++    private func list(_ goals: DockGoals) -> some View {
++        ScrollView {
++            VStack(alignment: .leading, spacing: 4) {
++                Text("What do you want help with?")
++                    .font(.headline).foregroundStyle(DockPalette.text)
++                    .padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 4)
++                ForEach(goals.goals) { g in
++                    let ready = isSetUp(g)
++                    HStack(spacing: 10) {
++                        Image(systemName: g.icon).font(.title3).foregroundStyle(DockPalette.teal).frame(width: 26)
++                        VStack(alignment: .leading, spacing: 1) {
++                            Text(g.title).font(.callout.weight(.semibold)).foregroundStyle(DockPalette.text)
++                            Text(ready ? "Set up for \(targetName)" : itemsLine(g))
++                                .font(.caption).foregroundStyle(ready ? DockPalette.green : DockPalette.grey)
++                        }
++                        Spacer(minLength: 0)
++                        if ready { Image(systemName: "checkmark.circle.fill").foregroundStyle(DockPalette.green) }
++                    }
++                    .padding(.horizontal, 8).padding(.vertical, 8)
++                    .background(RoundedRectangle(cornerRadius: 7)
++                        .fill(goal?.id == g.id ? DockPalette.blue.opacity(0.2) : Color.clear))
++                    .contentShape(Rectangle())
++                    .onTapGesture { chosen = g.id }
++                }
++            }
++            .padding(8)
++        }
++        .background(DockPalette.mantle)
++    }
++
++    private func itemsLine(_ g: DockGoal) -> String {
++        var parts: [String] = []
++        if !g.skills.isEmpty { parts.append(g.skills.count == 1 ? "1 skill" : "\(g.skills.count) skills") }
++        parts.append(g.agents.count == 1 ? "1 agent" : "\(g.agents.count) agents")
++        return parts.joined(separator: " + ")
++    }
++
++    // MARK: Detail
++
++    private func detail(_ g: DockGoal, _ goals: DockGoals) -> some View {
++        let ready = isSetUp(g)
++        return ScrollView {
++            VStack(alignment: .leading, spacing: 16) {
++                HStack(alignment: .firstTextBaseline, spacing: 10) {
++                    Image(systemName: g.icon).font(.title2).foregroundStyle(DockPalette.teal)
++                    Text(g.title).font(.title2.weight(.bold)).foregroundStyle(DockPalette.text)
++                    Spacer()
++                }
++                Text(g.summary).font(.callout).foregroundStyle(DockPalette.text)
++                    .fixedSize(horizontal: false, vertical: true)
++
++                step(1, ready ? "Set up for \(targetName)" : "Set it up") {
++                    VStack(alignment: .leading, spacing: 8) {
++                        ForEach(g.skills, id: \.self) { name in
++                            if let s = goals.skills[name] { skillRow(name, s) }
++                        }
++                        ForEach(g.agents, id: \.self) { slug in agentRow(slug) }
++                        HStack(spacing: 10) {
++                            if ready {
++                                Label("Ready. New sessions in \(targetName) can use them.",
++                                      systemImage: "checkmark.circle.fill").foregroundStyle(DockPalette.green)
++                                Spacer()
++                                Button("Remove…") { remove(g) }
++                            } else {
++                                Button("Set Up for \(targetName.prefix(1).uppercased() + targetName.dropFirst())") { setUp(g) }
++                                    .buttonStyle(DockFilledButton(color: DockPalette.green))
++                                Spacer()
++                            }
++                        }
++                        .padding(.top, 4)
++                        Text("Sessions read skills and agents when they start: ↻ restarts one so it gets them.")
++                            .font(.caption).foregroundStyle(DockPalette.grey)
++                    }
++                }
++
++                if !g.checks.isEmpty {
++                    step(2, "What this Mac needs") { checkList(g) }
++                }
++
++                step(g.checks.isEmpty ? 2 : 3, "Then ask Claude") {
++                    VStack(alignment: .leading, spacing: 10) {
++                        Text("Paste one into a session in \(target.isEmpty ? "any project" : targetName), "
++                             + "or start a new session with it.")
++                            .font(.caption).foregroundStyle(DockPalette.grey)
++                        ForEach(g.examples, id: \.self) { example in exampleRow(example, ready: ready) }
++                    }
++                }
++            }
++            .padding(20)
++            .frame(maxWidth: .infinity, alignment: .leading)
++        }
++    }
++
++    private func step<Content: View>(_ n: Int, _ title: String, @ViewBuilder _ content: () -> Content) -> some View {
++        VStack(alignment: .leading, spacing: 10) {
++            HStack(spacing: 8) {
++                Text("\(n)").font(.caption.weight(.bold)).foregroundStyle(DockPalette.base)
++                    .frame(width: 20, height: 20).background(Circle().fill(DockPalette.blue))
++                Text(title).font(.headline).foregroundStyle(DockPalette.text)
++            }
++            content()
++        }
++        .padding(14)
++        .frame(maxWidth: .infinity, alignment: .leading)
++        .background(RoundedRectangle(cornerRadius: 8).fill(DockPalette.mantle))
++    }
++
++    private func badge(_ state: Bool?) -> some View {
++        Group {
++            switch state {
++            case .some(true): Text("Added").foregroundStyle(DockPalette.green)
++            case .some(false): Text("You have your own").foregroundStyle(DockPalette.peach)
++            case .none: EmptyView()
++            }
++        }
++        .font(.caption2.weight(.semibold))
++    }
++
++    private func skillRow(_ name: String, _ s: DockGoalSkill) -> some View {
++        let state = skillStates[name] ?? .notAdded
++        return HStack(alignment: .top, spacing: 8) {
++            Image(systemName: "wrench.and.screwdriver").foregroundStyle(DockPalette.mauve).frame(width: 20)
++            VStack(alignment: .leading, spacing: 2) {
++                HStack(spacing: 6) {
++                    Text("Skill: " + s.title).font(.callout.weight(.semibold)).foregroundStyle(DockPalette.text)
++                    badge(state == .notAdded ? nil : state == .added)
++                }
++                Text(s.what).font(.caption).foregroundStyle(DockPalette.grey)
++                    .fixedSize(horizontal: false, vertical: true)
++                if let url = URL(string: s.url) {
++                    Link("By \(s.author), \(s.license) licence", destination: url).font(.caption)
++                }
++            }
++        }
++    }
++
++    @ViewBuilder
++    private func agentRow(_ slug: String) -> some View {
++        if let a = agent(slug) {
++            let state = agentStates[slug] ?? .notAdded
++            HStack(alignment: .top, spacing: 8) {
++                Image(systemName: "person.crop.circle").foregroundStyle(DockPalette.blue).frame(width: 20)
++                VStack(alignment: .leading, spacing: 2) {
++                    HStack(spacing: 6) {
++                        Text("Agent: " + slug).font(.callout.weight(.semibold)).foregroundStyle(DockPalette.text)
++                        badge(state == .notAdded ? nil : state != .clash)
++                    }
++                    Text(a.oneLiner).font(.caption).foregroundStyle(DockPalette.grey).lineLimit(2)
++                    let warn = (a.allTools ? ["can use every tool your session can"] : [])
++                        + a.risk.map { $0.lowercased().replacingOccurrences(of: "it ", with: "").trimmingCharacters(in: .punctuationCharacters) }
++                    if !warn.isEmpty {
++                        Text("Note: " + warn.joined(separator: "; ") + ".")
++                            .font(.caption).foregroundStyle(DockPalette.peach)
++                    }
++                }
++            }
++        }
++    }
++
++    @ViewBuilder
++    private func checkList(_ g: DockGoal) -> some View {
++        let found = checks[g.id]
++        VStack(alignment: .leading, spacing: 10) {
++            ForEach(g.checks, id: \.id) { c in
++                let ok = found?[c.id]
++                HStack(alignment: .top, spacing: 8) {
++                    Group {
++                        if found == nil {
++                            ProgressView().controlSize(.small)
++                        } else if ok == true {
++                            Image(systemName: "checkmark.circle.fill").foregroundStyle(DockPalette.green)
++                        } else {
++                            Image(systemName: "xmark.circle.fill").foregroundStyle(DockPalette.peach)
++                        }
++                    }
++                    .frame(width: 20)
++                    VStack(alignment: .leading, spacing: 4) {
++                        Text(c.label).font(.callout).foregroundStyle(DockPalette.text)
++                        if found != nil, ok != true {
++                            if DockGoal.isCommand(c.fix) {
++                                Text("Paste this into a terminal tab:").font(.caption).foregroundStyle(DockPalette.grey)
++                                HStack(alignment: .top, spacing: 8) {
++                                    Text(c.fix).font(.system(.caption, design: .monospaced))
++                                        .foregroundStyle(DockPalette.text).textSelection(.enabled)
++                                        .fixedSize(horizontal: false, vertical: true)
++                                        .padding(6)
++                                        .background(RoundedRectangle(cornerRadius: 5).fill(DockPalette.base))
++                                    Button("Copy") { copy(c.fix, "Copied. Paste it into a terminal tab and press Return.") }
++                                        .controlSize(.small)
++                                }
++                            } else {
++                                Text(c.fix).font(.caption).foregroundStyle(DockPalette.grey)
++                                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
++                            }
++                        }
++                    }
++                }
++            }
++            HStack {
++                if let found, g.checks.allSatisfy({ found[$0.id] == true }) {
++                    Text("This Mac has everything it needs.").font(.caption).foregroundStyle(DockPalette.green)
++                }
++                Spacer()
++                Button("Check Again") { check(g) }.controlSize(.small).disabled(checking.contains(g.id))
++            }
++        }
++    }
++
++    private func exampleRow(_ example: String, ready: Bool) -> some View {
++        HStack(alignment: .top, spacing: 8) {
++            Text("› " + example).font(.system(.callout, design: .monospaced))
++                .foregroundStyle(DockPalette.text).textSelection(.enabled)
++                .fixedSize(horizontal: false, vertical: true)
++            Spacer(minLength: 4)
++            VStack(alignment: .trailing, spacing: 4) {
++                Button("Copy") { copy(example, "Copied. Paste it into a Claude session and press Return.") }
++                    .controlSize(.small)
++                Button("Start Session") { start(example) }
++                    .controlSize(.small)
++                    .disabled(!ready || example.hasSuffix(": "))
++                    .help(example.hasSuffix(": ") ? "Copy it and finish the sentence" : ready ? "A new tab in \(target.isEmpty ? "your home folder" : targetName) with Claude asked this"
++                          : "Set it up first")
++            }
++        }
++    }
++
++    // MARK: Footer
++
++    private var footer: some View {
++        HStack(spacing: 10) {
++            Text("Set up for").font(.callout).foregroundStyle(DockPalette.grey)
++            Picker("", selection: $target) {
++                Text("Every project (~/.claude)").tag("")
++                if !projects.isEmpty { Divider() }
++                ForEach(projects, id: \.self) { p in Text("\((p as NSString).lastPathComponent) only").tag(p) }
++            }
++            .labelsHidden().frame(width: 260)
++            if let error {
++                Text(error).font(.callout).foregroundStyle(Color(hex: 0xf0566a)).lineLimit(2)
++            } else if let note {
++                Text(note).font(.callout).foregroundStyle(DockPalette.green).lineLimit(2)
++            }
++            Spacer()
++        }
++        .padding(.horizontal, 16).padding(.vertical, 10)
++    }
++
++    // MARK: Actions
++
++    /// Every skill and agent in place: added from here, or one of yours by
++    /// that name, which Claude uses just the same.
++    private func isSetUp(_ g: DockGoal) -> Bool {
++        g.skills.allSatisfy { (skillStates[$0] ?? .notAdded) != .notAdded }
++            && g.agents.allSatisfy { (agentStates[$0] ?? .notAdded) != .notAdded || agent($0) == nil }
++    }
++
++    private func reload() {
++        guard let goals else { return }
++        let skillLedger = DockSkillInstall.ledger()
++        let agentLedger = DockAgentInstall.ledger()
++        var s: [String: DockSkillInstall.State] = [:]
++        var a: [String: DockAgentInstall.State] = [:]
++        for g in goals.goals {
++            for name in g.skills { s[name] = DockSkillInstall.state(name, in: skillsDir, ledger: skillLedger) }
++            for slug in g.agents {
++                if let ag = agent(slug) { a[slug] = DockAgentInstall.state(ag, in: agentsDir, ledger: agentLedger) }
++            }
++        }
++        skillStates = s
++        agentStates = a
++    }
++
++    private func check(_ g: DockGoal) {
++        guard !g.checks.isEmpty, !checking.contains(g.id) else { return }
++        checking.insert(g.id)
++        checks[g.id] = nil
++        let script = DockGoals.checkScript(g.checks)
++        let shell = DockHold.loginShell
++        DispatchQueue.global(qos: .userInitiated).async {
++            let found = DockProcess.run(shell, ["-ilc", script], timeout: 25, quiet: [1]).map { DockGoals.parse($0.text) } ?? [:]
++            DispatchQueue.main.async {
++                checks[g.id] = found
++                checking.remove(g.id)
++            }
++        }
++    }
++
++    private func setUp(_ g: DockGoal) {
++        guard let source = DockGoals.skillsDir else { return }
++        var added = 0
++        do {
++            for name in g.skills where (skillStates[name] ?? .notAdded) == .notAdded {
++                try DockSkillInstall.add(name, from: source, in: skillsDir)
++                added += 1
++            }
++            for slug in g.agents where (agentStates[slug] ?? .notAdded) == .notAdded {
++                guard let a = agent(slug) else { continue }
++                try DockAgentInstall.add(a, in: agentsDir)
++                added += 1
++            }
++        } catch {
++            self.error = "Could not set it up: \(error.localizedDescription)"
++            reload()
++            return
++        }
++        error = nil
++        note = "Added \(added) for \(targetName). New sessions can use them."
++        reload()
++        check(g)
++    }
++
++    private func remove(_ g: DockGoal) {
++        let alert = NSAlert()
++        alert.messageText = "Remove \(g.title) from \(targetName)?"
++        alert.informativeText = "The skills and agents it added go to the Trash, so you can put them back. "
++            + "Ones you had before, or another goal also uses, stay."
++        alert.addButton(withTitle: "Remove")
++        alert.addButton(withTitle: "Cancel")
++        guard alert.runModalNearPointer() == .alertFirstButtonReturn else { return }
++        // Keep what another set-up goal still needs.
++        let others = (goals?.goals ?? []).filter { $0.id != g.id && isSetUp($0) }
++        let keepSkills = Set(others.flatMap(\.skills)), keepAgents = Set(others.flatMap(\.agents))
++        do {
++            for name in g.skills where skillStates[name] == .added && !keepSkills.contains(name) {
++                try DockSkillInstall.remove(name, in: skillsDir)
++            }
++            for slug in g.agents where !keepAgents.contains(slug) {
++                guard let a = agent(slug), let s = agentStates[slug], s == .added || s == .edited else { continue }
++                try DockAgentInstall.remove(a, in: agentsDir)
++            }
++            note = "Removed \(g.title) from \(targetName)."
++            error = nil
++        } catch {
++            self.error = "Could not remove it: \(error.localizedDescription)"
++        }
++        reload()
++    }
++
++    /// A new tab in the chosen project (or home) with Claude asked `prompt`.
++    private func start(_ prompt: String) {
++        let folder = target.isEmpty ? home.path : target
++        let opener = home.appendingPathComponent(".local/bin/ghostty-dock-open").path
++        guard FileManager.default.isExecutableFile(atPath: opener) else {
++            error = "ghostty-dock-open is not installed: run install.sh again."
++            return
++        }
++        let flags = DockBypass.flags("")
++        let args = flags.isEmpty ? DockHold.quote(prompt) : flags + " " + DockHold.quote(prompt)
++        _ = DockProcess.launch("/bin/bash", [opener, "--command",
++                                             DockAwake.command("claude \(DockRemote.flags(args, folder: folder))"), folder],
++                               log: DockLog.sessions)
++        note = "Started a session in \((folder as NSString).lastPathComponent)."
++    }
++
++    private func copy(_ text: String, _ message: String) {
++        NSPasteboard.general.clearContents()
++        NSPasteboard.general.setString(text, forType: .string)
++        note = message
++        error = nil
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockHistory.swift b/macos/Sources/Features/Dock/DockHistory.swift
@@ -17664,10 +18268,10 @@ index 000000000..3de66af07
 +}
 diff --git a/macos/Sources/Features/Dock/DockShortcuts.swift b/macos/Sources/Features/Dock/DockShortcuts.swift
 new file mode 100644
-index 000000000..01bcfc7d2
+index 000000000..c9cd5d7ce
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockShortcuts.swift
-@@ -0,0 +1,290 @@
+@@ -0,0 +1,292 @@
 +import AppKit
 +import Carbon
 +import SwiftUI
@@ -17727,6 +18331,8 @@ index 000000000..01bcfc7d2
 +            },
 +            Shortcut(keys: "⌘⇧A", title: "Show Agents", keyCode: kVK_ANSI_A,
 +                     modifiers: [.command, .shift]) { DockAgentsWindow.shared.show() },
++            Shortcut(keys: "⌘⇧G", title: "Show Goals", keyCode: kVK_ANSI_G,
++                     modifiers: [.command, .shift]) { DockAgentsWindow.shared.show(page: .goals) },
 +            Shortcut(keys: "⌘⇧O", title: "Show Overview", keyCode: kVK_ANSI_O,
 +                     modifiers: [.command, .shift]) { DockOverviewWindow.shared.show() },
 +            Shortcut(keys: "⌘⇧Y", title: "Show Daily Recap", keyCode: kVK_ANSI_Y,
@@ -17960,10 +18566,10 @@ index 000000000..01bcfc7d2
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 000000000..310026bf6
+index 000000000..f05252e90
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,1973 @@
+@@ -0,0 +1,1978 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -18490,6 +19096,11 @@ index 000000000..310026bf6
 +                             badge: model.agentsRunning,
 +                             shownTip: $headerTip, tipColor: $headerTipColor) {
 +                DockAgentsWindow.shared.show(near: NSEvent.mouseLocation)
++            }
++            DockHeaderButton(symbol: "scope", size: 11, color: DockPalette.teal,
++                             tip: "Goals: say what you want help with, get the skills and agents for it (⌘⇧G)",
++                             shownTip: $headerTip, tipColor: $headerTipColor) {
++                DockAgentsWindow.shared.show(near: NSEvent.mouseLocation, page: .goals)
 +            }
 +            if showBell {
 +            DockHeaderButton(symbol: notices.unread > 0 ? "bell.badge.fill" : "bell",
