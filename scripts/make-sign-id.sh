@@ -18,7 +18,7 @@ function usage() {
 function main() {
     case "${1:-}" in -h | --help) usage ;; esac
     if security find-certificate -c "$NAME" "$KEYCHAIN" >/dev/null 2>&1; then
-        if security find-identity -v -p codesigning | grep -q "\"$NAME\""; then
+        if grep -q "\"$NAME\"" <<<"$(security find-identity -v -p codesigning)"; then
             echo "== '$NAME' is already in the login keychain and trusted"
             return 0
         fi

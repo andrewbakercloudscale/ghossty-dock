@@ -24,7 +24,7 @@ function main() {
     local app="${1%/}" id="$2" item kind before after
     [ -d "$app/Contents" ] || { echo "Error: no app at $app" >&2; exit 1; }
     { [ "$app" = "$HOME/Applications/Ghostty Dock.app" ] || [ "$app" = "/Applications/Ghostty Dock.app" ]; } && { echo "Error: sign a copy, not the installed app" >&2; exit 1; }
-    security find-identity -v -p codesigning | grep -qF "$id" || { echo "Error: '$id' is not in the keychain" >&2; exit 1; }
+    grep -qF "$id" <<<"$(security find-identity -v -p codesigning)" || { echo "Error: '$id' is not in the keychain" >&2; exit 1; }
 
     before=$(entitled "$app")
     # Loose programs and libraries, then bundles, deepest path first. A
@@ -67,7 +67,7 @@ function sign() {
 function lv_check() {
     local app="$1" id="$2" item team teams probe
     for item in "$app" "$app/Contents/Frameworks/"*.app; do
-        if codesign -d --entitlements - --xml "$item" 2>/dev/null | grep -q "$LV_KEY"; then
+        if grep -q "$LV_KEY" <<<"$(codesign -d --entitlements - --xml "$item" 2>/dev/null)"; then
             echo "Error: $(basename "$item") still has $LV_KEY" >&2
             return 1
         fi

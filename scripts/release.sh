@@ -101,6 +101,17 @@ function main() {
         echo "       Add its SHA-1 to SIGNERS in get.sh, commit, push and release once before switching to it." >&2
         exit 1
     fi
+    # As a Mac installs it: the app's own setup re-signs it or not, then it
+    # must still start (1.0.470 was re-signed and could not load Sparkle).
+    local trial
+    trial=$(mktemp -d) && mkdir -p "$trial/home" && ditto "$dir/Ghostty Dock.app" "$trial/Ghostty Dock.app" || exit 1
+    if [ -n "${DEVELOPER_ID:-}" ]; then
+        HOME="$trial/home" bash "$setup/scripts/sign-local.sh" "$trial/Ghostty Dock.app" >/dev/null 2>&1
+        "$trial/Ghostty Dock.app/Contents/MacOS/Ghostty Dock" +version >/dev/null 2>&1 ||
+            { rm -rf "$trial"; echo "Error: the app does not start once installed" >&2; exit 1; }
+        echo "== installed as a Mac installs it, it starts"
+    fi
+    rm -rf "$trial"
 
     local zip="$OUT/Ghostty-Dock-$version.zip"
     rm -f "$zip"

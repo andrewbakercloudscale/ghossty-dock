@@ -44,18 +44,18 @@ function main() {
     source "$ROOT/scripts/update-config.sh" && dock_update_config
     if [ -n "${DOCK_SIGN_IDENTITY:-}" ]; then
         NAME="$DOCK_SIGN_IDENTITY"
-        security find-identity -v -p codesigning | grep -qF "\"$NAME\"" || {
+        grep -qF "\"$NAME\"" <<<"$(security find-identity -v -p codesigning)" || {
             echo "Error: sign_identity '$NAME' is not a valid codesigning identity on this Mac" >&2
             exit 1
         }
-    elif codesign -dvv "$app" 2>&1 | grep -q '^Authority=Developer ID Application:'; then
+    elif grep -q '^Authority=Developer ID Application:' <<<"$(codesign -dvv "$app" 2>&1)"; then
         echo "== Developer ID signed: keeping its signature"
         return 0
     fi
 
     if [ -z "${DOCK_SIGN_IDENTITY:-}" ]; then
         bash "$ROOT/scripts/make-sign-id.sh" || exit 1
-        security find-identity -v -p codesigning | grep -q "\"$NAME\"" || {
+        grep -q "\"$NAME\"" <<<"$(security find-identity -v -p codesigning)" || {
             echo "Error: '$NAME' is not trusted for code signing; Full Disk Access would not stick" >&2
             exit 1
         }
