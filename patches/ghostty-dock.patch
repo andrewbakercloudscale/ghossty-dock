@@ -4863,10 +4863,10 @@ index 000000000..f64b60ba0
 +}
 diff --git a/macos/Sources/Features/Dock/DockCost.swift b/macos/Sources/Features/Dock/DockCost.swift
 new file mode 100644
-index 000000000..067b3158b
+index 000000000..03b548b16
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockCost.swift
-@@ -0,0 +1,256 @@
+@@ -0,0 +1,262 @@
 +import Foundation
 +
 +/// What a Claude Code session has cost so far, from its transcript, priced as
@@ -5095,6 +5095,12 @@ index 000000000..067b3158b
 +    /// To the nearest dollar: "$0", "<$1", "$3", "$128".
 +    static func format(_ dollars: Double) -> String {
 +        dollars > 0 && dollars < 0.5 ? "<$1" : String(format: "$%.0f", dollars)
++    }
++
++    /// With cents, for one turn's cost, where whole dollars say nothing:
++    /// "$0.42", "$3.10", "$128".
++    static func formatCents(_ dollars: Double) -> String {
++        dollars >= 100 ? String(format: "$%.0f", dollars) : String(format: "$%.2f", dollars)
 +    }
 +}
 +
@@ -21964,10 +21970,10 @@ index 000000000..ca66c7d04
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsage.swift b/macos/Sources/Features/Dock/DockUsage.swift
 new file mode 100644
-index 000000000..feee7a9aa
+index 000000000..2b2c04a69
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsage.swift
-@@ -0,0 +1,870 @@
+@@ -0,0 +1,936 @@
 +import Foundation
 +
 +/// Ghostty Dock: the figures behind the Usage pane (⌘⇧I), read from Claude
@@ -21994,6 +22000,54 @@ index 000000000..feee7a9aa
 +
 +    /// The share of the context read from the cache.
 +    var cacheHit: Double { context > 0 ? Double(cacheRead) / Double(context) : 0 }
++}
++
++/// A message between this Claude session and another: one it was sent
++/// (a cross-session message) or one it sent with SendMessage.
++struct DockPeerMessage: Equatable, Identifiable {
++    var id: String
++    var date: Date
++    var incoming: Bool
++    /// Who sent it, or who it went to: a session's name when known.
++    var peer: String
++    var body: String
++
++    /// A sender's or recipient's address, shown as a person reads it: the
++    /// name a message from it gave, else "session 56252" for a local
++    /// socket, else the address itself.
++    static func display(_ address: String, names: [String: String]) -> String {
++        if let n = names[address], !n.isEmpty { return n }
++        if address.hasPrefix("uds:"), let pid = address.split(separator: "/").last?
++            .split(separator: ".").first { return "session \(pid)" }
++        return address
++    }
++
++    /// The messages in one transcript line, if any: a user line whose
++    /// origin is a peer, or an assistant line's SendMessage calls. `names`
++    /// learns each sender's name from its address.
++    static func parse(_ d: [String: Any], names: inout [String: String]) -> [DockPeerMessage] {
++        let date = (d["timestamp"] as? String).flatMap { DockUsage.date(iso: Substring($0)) } ?? Date()
++        if d["type"] as? String == "user", let o = d["origin"] as? [String: Any], o["kind"] as? String == "peer" {
++            let from = o["from"] as? String ?? ""
++            let name = o["name"] as? String ?? ""
++            if !name.isEmpty, !from.isEmpty { names[from] = name }
++            let body = o["body"] as? String ?? ""
++            guard !body.isEmpty else { return [] }
++            return [DockPeerMessage(id: o["msg_id"] as? String ?? d["uuid"] as? String ?? UUID().uuidString,
++                                    date: date, incoming: true,
++                                    peer: name.isEmpty ? display(from, names: names) : name, body: body)]
++        }
++        guard d["type"] as? String == "assistant", let msg = d["message"] as? [String: Any],
++              let blocks = msg["content"] as? [[String: Any]] else { return [] }
++        return blocks.compactMap { b in
++            guard b["type"] as? String == "tool_use", b["name"] as? String == "SendMessage",
++                  let input = b["input"] as? [String: Any],
++                  let body = input["message"] as? String, !body.isEmpty,
++                  let to = input["to"] as? String else { return nil }
++            return DockPeerMessage(id: b["id"] as? String ?? UUID().uuidString, date: date, incoming: false,
++                                   peer: display(to, names: names), body: body)
++        }
++    }
 +}
 +
 +/// The old cost panel's colours for a row of its Turns table
@@ -22230,6 +22284,8 @@ index 000000000..feee7a9aa
 +    static let usageKey = Data("\"usage\"".utf8)
 +    static let userKey = Data("\"type\":\"user\"".utf8)
 +    static let assistantKey = Data("\"type\":\"assistant\"".utf8)
++    static let peerKey = Data("\"kind\":\"peer\"".utf8)
++    static let sendKey = Data("\"name\":\"SendMessage\"".utf8)
 +    /// For the one figure that is converted: about four characters a token.
 +    static let charsPerToken = 4
 +
@@ -22379,6 +22435,9 @@ index 000000000..feee7a9aa
 +        var toolChars = 0
 +        var messageChars = 0
 +        var base: Int?
++        var messages: [DockPeerMessage] = []
++        var messageIds: Set<String> = []
++        var peerNames: [String: String] = [:]
 +    }
 +
 +    private var states: [String: State] = [:]
@@ -22402,6 +22461,11 @@ index 000000000..feee7a9aa
 +            guard line.range(of: DockUsage.userKey) != nil || line.range(of: DockUsage.assistantKey) != nil,
 +                  let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
 +                  d["isSidechain"] as? Bool != true, let msg = d["message"] as? [String: Any] else { return }
++            if line.range(of: DockUsage.peerKey) != nil || line.range(of: DockUsage.sendKey) != nil {
++                for m in DockPeerMessage.parse(d, names: &s.peerNames) where s.messageIds.insert(m.id).inserted {
++                    s.messages.append(m)
++                }
++            }
 +            // What it adds to the conversation, counted after its own reply's
 +            // context: a reply's text is not in what it was sent.
 +            defer {
@@ -22436,9 +22500,17 @@ index 000000000..feee7a9aa
 +        s.offset += UInt64(used)
 +        if s.turns.count > Self.keep { s.turns.removeFirst(s.turns.count - Self.keep) }
 +        if s.keys.count > Self.keep * 4 { s.keys = Set(s.keys.suffix(Self.keep)) }
++        if s.messages.count > Self.keepMessages { s.messages.removeFirst(s.messages.count - Self.keepMessages) }
 +        states[url.path] = s
 +        return s.turns
 +    }
++
++    /// Messages kept per session.
++    static let keepMessages = 200
++
++    /// The session's messages with other sessions, oldest first. Read
++    /// after `turns`, which collects them.
++    func messages(_ url: URL) -> [DockPeerMessage] { states[url.path]?.messages ?? [] }
 +
 +    func prune(keeping urls: [URL]) {
 +        let keep = Set(urls.map(\.path))
@@ -22840,10 +22912,10 @@ index 000000000..feee7a9aa
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageModel.swift b/macos/Sources/Features/Dock/DockUsageModel.swift
 new file mode 100644
-index 000000000..d3f9773ec
+index 000000000..fdd07e3e4
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageModel.swift
-@@ -0,0 +1,451 @@
+@@ -0,0 +1,456 @@
 +import AppKit
 +import Combine
 +import Darwin
@@ -22905,6 +22977,8 @@ index 000000000..d3f9773ec
 +    @Published private(set) var turns: [String: [DockTurn]] = [:]
 +    /// Session id to an estimate of what its context holds, from its transcript.
 +    @Published private(set) var estimates: [String: [DockUsage.Burst.Part]] = [:]
++    /// Each watched session's messages with other Claude sessions.
++    @Published private(set) var messages: [String: [DockPeerMessage]] = [:]
 +    /// How full the context was at Claude Code's own compactions, last 30 days.
 +    @Published private(set) var compactions: [Int] = []
 +    /// ~/.claude/settings.json, for an autocompact percentage set there.
@@ -23105,9 +23179,11 @@ index 000000000..d3f9773ec
 +            worker.queue.async {
 +                var got: [String: [DockTurn]] = [:]
 +                var est: [String: [DockUsage.Burst.Part]] = [:]
++                var msgs: [String: [DockPeerMessage]] = [:]
 +                for (sid, url) in files {
 +                    got[sid] = worker.reader.turns(url)
 +                    est[sid] = worker.reader.estimate(url)
++                    msgs[sid] = worker.reader.messages(url)
 +                }
 +                let settings = try? Data(contentsOf: FileManager.default.homeDirectoryForCurrentUser
 +                    .appendingPathComponent(".claude/settings.json"))
@@ -23116,6 +23192,7 @@ index 000000000..d3f9773ec
 +                    if readAccount, self.account != account { self.account = account }
 +                    for (sid, t) in got where self.turns[sid] != t { self.turns[sid] = t }
 +                    for (sid, e) in est where self.estimates[sid] != e { self.estimates[sid] = e }
++                    for (sid, m) in msgs where self.messages[sid] != m { self.messages[sid] = m }
 +                    if self.claudeSettings != settings { self.claudeSettings = settings }
 +                }
 +            }
@@ -23297,10 +23374,10 @@ index 000000000..d3f9773ec
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 000000000..45ce613b7
+index 000000000..fe148574d
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1671 @@
+@@ -0,0 +1,1728 @@
 +import Charts
 +import SwiftUI
 +
@@ -23629,6 +23706,7 @@ index 000000000..45ce613b7
 +        switch title {
 +        case "Context": return ("brain.head.profile", UsagePalette.mauve)
 +        case "Turns": return ("list.bullet.rectangle", UsagePalette.blue)
++        case "Messages": return ("bubble.left.and.bubble.right.fill", UsagePalette.teal)
 +        case "Context over turns": return ("chart.line.uptrend.xyaxis", UsagePalette.blue)
 +        case "Cost per turn": return ("chart.bar.fill", UsagePalette.green)
 +        case "What stands out": return ("sparkles", UsagePalette.peach)
@@ -23771,6 +23849,7 @@ index 000000000..45ce613b7
 +            header(row, sid: sid, turns: turns)
 +            contextCard(context: context, window: window, limit: limit, burst: burst,
 +                        estimate: burst == nil ? self.model.estimates[sid] : nil, guess: burst == nil && own.guess)
++            DockUsageMessagesCard(sid: sid)
 +            // The turns next, so the top of the list shows without scrolling.
 +            DockUsageTurnsCard(row: row)
 +            if turns.count >= 2 {
@@ -24155,6 +24234,61 @@ index 000000000..45ce613b7
 +    }
 +}
 +
++// MARK: Messages
++
++/// What this session and other Claude sessions said to each other, newest
++/// first: shown only once there is some. Click one to read all of it.
++private struct DockUsageMessagesCard: View {
++    let sid: String
++    @ObservedObject private var model = DockUsageModel.shared
++    @State private var open: Set<String> = []
++    @State private var limit = 5
++
++    var body: some View {
++        if let list = model.messages[sid], !list.isEmpty {
++            let all = Array(list.reversed())
++            let received = list.filter(\.incoming).count
++            UsageCard(title: "Messages", trailing: "\(received) in · \(list.count - received) out") {
++                VStack(alignment: .leading, spacing: 6) {
++                    ForEach(all.prefix(limit)) { m in row(m) }
++                    if all.count > limit {
++                        Button("More: \(all.count - limit) older") { limit += 10 }
++                            .buttonStyle(.bordered).controlSize(.small).font(.system(size: 11))
++                    }
++                }
++            }
++        }
++    }
++
++    private func row(_ m: DockPeerMessage) -> some View {
++        let expanded = open.contains(m.id)
++        let color = m.incoming ? UsagePalette.teal : UsagePalette.blue
++        return VStack(alignment: .leading, spacing: 2) {
++            HStack(spacing: 5) {
++                Image(systemName: m.incoming ? "arrow.down.left" : "arrow.up.right")
++                    .font(.system(size: 9, weight: .bold)).foregroundStyle(color)
++                Text(m.incoming ? "From \(m.peer)" : "To \(m.peer)")
++                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(color)
++                    .lineLimit(1).truncationMode(.middle)
++                Spacer(minLength: 4)
++                Text(m.date.formatted(date: Calendar.current.isDateInToday(m.date) ? .omitted : .abbreviated,
++                                      time: .shortened))
++                    .font(.system(size: 10).monospacedDigit()).foregroundStyle(UsagePalette.grey)
++            }
++            Text(m.body)
++                .font(.system(size: 11)).foregroundStyle(UsagePalette.text)
++                .lineLimit(expanded ? nil : 3)
++                .fixedSize(horizontal: false, vertical: true)
++                .textSelection(.enabled)
++        }
++        .padding(6)
++        .background(RoundedRectangle(cornerRadius: 6).fill(color.opacity(0.08)))
++        .contentShape(Rectangle())
++        .onTapGesture { if expanded { open.remove(m.id) } else { open.insert(m.id) } }
++        .help(expanded ? "Click to fold" : "Click to read all of it")
++    }
++}
++
 +// MARK: Turns
 +
 +/// The session's turns, newest first: 20 at a time, More adds 20.
@@ -24185,7 +24319,7 @@ index 000000000..45ce613b7
 +                            .background(RoundedRectangle(cornerRadius: 4).fill(
 +                                rag.compaction ? UsagePalette.blue.opacity(0.12)
 +                                : i % 2 == 1 ? UsagePalette.surface.opacity(0.45) : Color.clear))
-+                            .help("Turn \(t.n) · \(DockUsage.modelName(t.model)) · \(money(t.cost)) · \(tokens(t.context)) sent")
++                            .help("Turn \(t.n) · \(DockUsage.modelName(t.model)) · \(DockCost.formatCents(t.cost)) · \(tokens(t.context)) sent")
 +                        if rag.replayed > 0 {
 +                            UsageCallout(icon: "arrow.clockwise", color: UsageColor.yellow,
 +                                         text: "Replayed in full: \(tokens(rag.replayed)) sent again")
@@ -24221,7 +24355,7 @@ index 000000000..45ce613b7
 +    /// Today's average reply, every session, and the 5-hour block's burn.
 +    private var trailing: String {
 +        var parts: [String] = []
-+        if let s = model.spend, s.repliesToday > 0 { parts.append("Avg API \(money(s.today / Double(s.repliesToday)))") }
++        if let s = model.spend, s.repliesToday > 0 { parts.append("Avg API \(DockCost.formatCents(s.today / Double(s.repliesToday)))") }
 +        if let b = model.spend?.block { parts.append("All \(money(b.perHour))/hr") }
 +        else if sessions.velocity.nowPerHour > 0 { parts.append("All \(money(sessions.velocity.nowPerHour))/hr") }
 +        return parts.joined(separator: " · ")
@@ -24255,7 +24389,7 @@ index 000000000..45ce613b7
 +            Text(head ? "Turn" : "\(t!.n)").frame(width: 38, alignment: .leading)
 +            Text(head ? "Time" : t!.date.formatted(date: .omitted, time: .shortened)).minimumScaleFactor(0.7)
 +                .frame(width: 48, alignment: .leading)
-+            Text(head ? "Cost" : money(t!.cost)).frame(minWidth: 40, maxWidth: .infinity, alignment: .trailing)
++            Text(head ? "Cost" : DockCost.formatCents(t!.cost)).frame(minWidth: 40, maxWidth: .infinity, alignment: .trailing)
 +            Text(head ? "Input" : tokens(t!.context)).foregroundStyle(contextColor)
 +                .frame(minWidth: 36, maxWidth: .infinity, alignment: .trailing)
 +            Text(head ? "Added" : t!.delta > 0 ? "+" + tokens(t!.delta) : t!.compacted ? "cmp" : "–")
