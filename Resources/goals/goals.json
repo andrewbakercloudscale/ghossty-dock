@@ -13,47 +13,776 @@
       "author": "fluxxion82",
       "url": "https://github.com/fluxxion82/android-emulator-skill",
       "license": "MIT"
+    },
+    "systematic-debugging": {
+      "title": "Systematic Debugging",
+      "what": "Finds the root cause before fixing: reproduce, trace, test one idea at a time, and never guess at a fix.",
+      "author": "Jesse Vincent (Superpowers)",
+      "url": "https://github.com/obra/superpowers",
+      "license": "MIT"
+    },
+    "test-driven-development": {
+      "title": "Test-Driven Development",
+      "what": "Writes a failing test first, then the smallest code that passes it, then tidies up.",
+      "author": "Jesse Vincent (Superpowers)",
+      "url": "https://github.com/obra/superpowers",
+      "license": "MIT"
+    },
+    "writing-plans": {
+      "title": "Writing Plans",
+      "what": "Turns an idea into a step-by-step plan with small tasks someone new could follow.",
+      "author": "Jesse Vincent (Superpowers)",
+      "url": "https://github.com/obra/superpowers",
+      "license": "MIT"
+    },
+    "frontend-design": {
+      "title": "Frontend Design",
+      "what": "Distinctive, polished interfaces instead of generic-looking AI pages: type, colour, layout and motion.",
+      "author": "Anthropic",
+      "url": "https://github.com/anthropics/skills",
+      "license": "Apache-2.0"
+    },
+    "webapp-testing": {
+      "title": "Web App Testing",
+      "what": "Drives a real browser with Playwright to click through your web app, take screenshots and read console errors.",
+      "author": "Anthropic",
+      "url": "https://github.com/anthropics/skills",
+      "license": "Apache-2.0"
+    },
+    "mcp-builder": {
+      "title": "MCP Builder",
+      "what": "How to design, build and evaluate a good MCP server, in Python or TypeScript.",
+      "author": "Anthropic",
+      "url": "https://github.com/anthropics/skills",
+      "license": "Apache-2.0"
+    },
+    "accessibility": {
+      "title": "Accessibility",
+      "what": "Checks pages against WCAG 2.2: contrast, keyboard use, screen readers, labels and focus.",
+      "author": "Addy Osmani",
+      "url": "https://github.com/addyosmani/web-quality-skills",
+      "license": "MIT"
+    },
+    "seo": {
+      "title": "SEO",
+      "what": "Technical SEO: titles, meta tags, structured data, sitemaps, crawlability and mobile.",
+      "author": "Addy Osmani",
+      "url": "https://github.com/addyosmani/web-quality-skills",
+      "license": "MIT"
+    },
+    "dotnet-webapi": {
+      "title": ".NET Web API",
+      "what": "Microsoft's guidance for ASP.NET Core web APIs: controllers or minimal APIs, validation, errors and OpenAPI.",
+      "author": ".NET Foundation",
+      "url": "https://github.com/dotnet/skills",
+      "license": "MIT"
+    },
+    "sql-pro": {
+      "title": "SQL Pro",
+      "what": "Query tuning, indexes, execution plans and schema design for Postgres, MySQL and SQL Server.",
+      "author": "Jeff Allan",
+      "url": "https://github.com/Jeffallan/claude-skills",
+      "license": "MIT"
+    },
+    "legacy-modernizer": {
+      "title": "Legacy Modernizer",
+      "what": "Moves old code forward safely: tests around it first, then small steps (strangler fig), never a big-bang rewrite.",
+      "author": "Jeff Allan",
+      "url": "https://github.com/Jeffallan/claude-skills",
+      "license": "MIT"
+    },
+    "spring-boot-engineer": {
+      "title": "Spring Boot Engineer",
+      "what": "Spring Boot 3 done right: REST APIs, JPA, security and tests.",
+      "author": "Jeff Allan",
+      "url": "https://github.com/Jeffallan/claude-skills",
+      "license": "MIT"
+    },
+    "pandas-pro": {
+      "title": "pandas Pro",
+      "what": "Cleaning, reshaping and analysing data with pandas, fast and without the usual pitfalls.",
+      "author": "Jeff Allan",
+      "url": "https://github.com/Jeffallan/claude-skills",
+      "license": "MIT"
+    },
+    "code-documenter": {
+      "title": "Code Documenter",
+      "what": "Docstrings, API docs and guides that match the code.",
+      "author": "Jeff Allan",
+      "url": "https://github.com/Jeffallan/claude-skills",
+      "license": "MIT"
+    },
+    "terraform-style-guide": {
+      "title": "Terraform Style Guide",
+      "what": "HashiCorp's own conventions for clean, safe Terraform.",
+      "author": "HashiCorp",
+      "url": "https://github.com/hashicorp/agent-skills",
+      "license": "MPL-2.0"
+    },
+    "react-native-best-practices": {
+      "title": "React Native Best Practices",
+      "what": "Callstack's guide to fast React Native apps: rendering, lists, bundle size, memory and profiling.",
+      "author": "Callstack",
+      "url": "https://github.com/callstackincubator/agent-skills",
+      "license": "MIT"
+    },
+    "gdpr-compliance": {
+      "title": "GDPR Compliance",
+      "what": "Checks how your code collects, stores and shares personal data against GDPR. A starting point, not legal advice.",
+      "author": "Hemant Naik",
+      "url": "https://github.com/Sushegaad/Claude-Skills-Governance-Risk-and-Compliance",
+      "license": "MIT"
+    },
+    "cloudflare": {
+      "title": "Cloudflare",
+      "what": "Cloudflare's own guide to choosing and using its products: Workers, R2, D1, KV, Durable Objects, Queues and more.",
+      "author": "Cloudflare",
+      "url": "https://github.com/cloudflare/skills",
+      "license": "Apache-2.0"
+    },
+    "workers-best-practices": {
+      "title": "Workers Best Practices",
+      "what": "Cloudflare's rules for production Workers: config, bindings, limits, streaming and security.",
+      "author": "Cloudflare",
+      "url": "https://github.com/cloudflare/skills",
+      "license": "Apache-2.0"
+    },
+    "frameworks-on-cloudflare": {
+      "title": "Frameworks on Cloudflare",
+      "what": "Moves Astro, SvelteKit, Next-style, Hono and React or Vue apps onto Cloudflare Workers.",
+      "author": "Cloudflare",
+      "url": "https://github.com/cloudflare/skills",
+      "license": "Apache-2.0"
     }
   },
   "goals": [
     {
+      "id": "security",
+      "title": "Check my code for security issues",
+      "icon": "lock.shield",
+      "summary": "Finds security holes before attackers do: injection, secrets in code, weak logins, risky dependencies and the OWASP Top 10, worst first, with how to fix each.",
+      "skills": [],
+      "agents": [
+        "security-auditor",
+        "owasp-top10-expert",
+        "ai-generated-code-security-auditor"
+      ],
+      "checks": [],
+      "examples": [
+        "Use the security-auditor agent to check this project for security issues: the OWASP Top 10, secrets in the code, weak authentication and risky dependencies. List real issues worst first, with file, line and how to fix each. Don't change any code yet.",
+        "Use the owasp-top10-expert agent to check every place this app takes input from users, files or the network, and show me any that can be abused.",
+        "Use the ai-generated-code-security-auditor agent to review the code Claude wrote in this project for the mistakes AI code often makes: missing auth checks, trusting input, hard-coded keys.",
+        "Fix the worst security issue you found, add a test that proves it's fixed, and show me the diff."
+      ],
+      "keywords": [
+        "secur",
+        "cyber",
+        "hack",
+        "vulnerab",
+        "owasp",
+        "pentest",
+        "pen test",
+        "exploit",
+        "secret",
+        "injection",
+        "xss",
+        "csrf",
+        "attack",
+        "threat",
+        "breach",
+        "safe code",
+        "cve"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the security-auditor agent to check this project for security issues, worst first, with file, line and how to fix each. Don't change code until I say which to fix. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
       "id": "ios",
-      "title": "Build iPhone and iPad apps",
+      "title": "Build an iPhone or iPad app",
       "icon": "iphone",
       "summary": "Claude builds your app, runs it in the Simulator, taps through it and looks at the screen, so it sees what it broke before you do. Expert agents review the Swift and get it ready for the App Store.",
-      "skills": ["ios-simulator-skill"],
-      "agents": ["ios-developer", "swiftui-expert", "mobile-release-engineer"],
+      "skills": [
+        "ios-simulator-skill"
+      ],
+      "agents": [
+        "ios-developer",
+        "swiftui-expert",
+        "mobile-release-engineer"
+      ],
       "checks": [
-        { "id": "xcode", "label": "Xcode", "test": "xcodebuild -version", "fix": "Install Xcode from the App Store, open it once, then run: sudo xcode-select -s /Applications/Xcode.app" },
-        { "id": "python", "label": "Python 3.12 or newer", "test": "python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))'", "fix": "brew install python@3.12" },
-        { "id": "idb", "label": "idb, to tap and type in the Simulator", "test": "command -v idb && command -v idb_companion", "fix": "brew trust --formula meta/fb/idb meta/fb/idb-cli meta/fb/idb-companion && brew install meta/fb/idb" }
+        {
+          "id": "xcode",
+          "label": "Xcode",
+          "test": "xcodebuild -version",
+          "fix": "Install Xcode from the App Store, open it once, then run: sudo xcode-select -s /Applications/Xcode.app"
+        },
+        {
+          "id": "python",
+          "label": "Python 3.12 or newer",
+          "test": "python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))'",
+          "fix": "brew install python@3.12"
+        },
+        {
+          "id": "idb",
+          "label": "idb, to tap and type in the Simulator",
+          "test": "command -v idb && command -v idb_companion",
+          "fix": "brew trust --formula meta/fb/idb meta/fb/idb-cli meta/fb/idb-companion && brew install meta/fb/idb"
+        }
       ],
       "examples": [
         "Use the ios-simulator-skill: build my app, launch it in the Simulator, tap through the main screens and show me screenshots of anything that looks broken.",
         "After every change: build, launch it in the Simulator, look at the screen, tap through what you changed and check the logs. Don't tell me it's done until you've seen it working.",
         "Use the ios-developer agent to review this app for bugs, crashes and App Store rejection risks, worst first.",
         "Use the mobile-release-engineer agent to get this app ready for TestFlight: signing, version and build numbers, icons and privacy labels."
-      ]
+      ],
+      "keywords": [
+        "iphone",
+        "ipad",
+        "ios",
+        "swift",
+        "swiftui",
+        "xcode",
+        "app store",
+        "testflight",
+        "apple app"
+      ],
+      "markers": [
+        "*.xcodeproj",
+        "*.xcworkspace",
+        "Package.swift",
+        "Podfile"
+      ],
+      "starter": "I'm working on this: \"{what}\". Use the ios-developer agent to help me build it: start by looking at the project and telling me what's there and what to do first. Explain your plan in plain English first, then work in small steps and check with me before any big change."
     },
     {
       "id": "android",
-      "title": "Build Android apps",
+      "title": "Build an Android app",
       "icon": "candybarphone",
       "summary": "Claude builds with Gradle, runs your app on an emulator, taps through it and reads logcat, so it finds crashes itself. Expert agents review the Kotlin and get it ready for Google Play.",
-      "skills": ["android-emulator-skill"],
-      "agents": ["android-expert", "kotlin-specialist", "mobile-release-engineer"],
+      "skills": [
+        "android-emulator-skill"
+      ],
+      "agents": [
+        "android-expert",
+        "kotlin-specialist",
+        "mobile-release-engineer"
+      ],
       "checks": [
-        { "id": "java", "label": "Java (comes with Android Studio)", "test": "/usr/libexec/java_home >/dev/null 2>&1 || test -d '/Applications/Android Studio.app/Contents/jbr'", "fix": "brew install --cask android-studio" },
-        { "id": "adb", "label": "Android SDK: adb", "test": "command -v adb || test -x \"$HOME/Library/Android/sdk/platform-tools/adb\"", "fix": "Open Android Studio once and let it install the SDK, then add to ~/.zshrc: export ANDROID_HOME=\"$HOME/Library/Android/sdk\"; export PATH=\"$PATH:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator\"" },
-        { "id": "emulator", "label": "Android emulator", "test": "command -v emulator || test -x \"$HOME/Library/Android/sdk/emulator/emulator\"", "fix": "In Android Studio: Tools ▸ Device Manager ▸ Create Virtual Device" },
-        { "id": "python", "label": "Python 3.12 or newer", "test": "python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))'", "fix": "brew install python@3.12" }
+        {
+          "id": "java",
+          "label": "Java (comes with Android Studio)",
+          "test": "/usr/libexec/java_home >/dev/null 2>&1 || test -d '/Applications/Android Studio.app/Contents/jbr'",
+          "fix": "brew install --cask android-studio"
+        },
+        {
+          "id": "adb",
+          "label": "Android SDK: adb",
+          "test": "command -v adb || test -x \"$HOME/Library/Android/sdk/platform-tools/adb\"",
+          "fix": "Open Android Studio once and let it install the SDK, then add to ~/.zshrc: export ANDROID_HOME=\"$HOME/Library/Android/sdk\"; export PATH=\"$PATH:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator\""
+        },
+        {
+          "id": "emulator",
+          "label": "Android emulator",
+          "test": "command -v emulator || test -x \"$HOME/Library/Android/sdk/emulator/emulator\"",
+          "fix": "In Android Studio: Tools ▸ Device Manager ▸ Create Virtual Device"
+        },
+        {
+          "id": "python",
+          "label": "Python 3.12 or newer",
+          "test": "python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))'",
+          "fix": "brew install python@3.12"
+        }
       ],
       "examples": [
         "Use the android-emulator-skill: build my app, launch it on the emulator, tap through the main screens and show me screenshots of anything that looks broken.",
         "After every change: build, launch it on the emulator, look at the screen, tap through what you changed and check logcat for crashes. Don't tell me it's done until you've seen it working.",
         "Use the android-expert agent to review this app for bugs, crashes and Google Play rejection risks, worst first.",
         "Use the mobile-release-engineer agent to get this app ready for a Google Play internal test: signing, version codes and the store listing."
-      ]
+      ],
+      "keywords": [
+        "android",
+        "kotlin",
+        "gradle",
+        "google play",
+        "play store",
+        "jetpack",
+        "compose"
+      ],
+      "markers": [
+        "build.gradle",
+        "build.gradle.kts",
+        "settings.gradle",
+        "settings.gradle.kts",
+        "gradlew"
+      ],
+      "starter": "I'm working on this: \"{what}\". Use the android-expert agent to help me build it: start by looking at the project and telling me what's there and what to do first. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "mobile",
+      "title": "Build a cross-platform app (React Native or Flutter)",
+      "icon": "apps.iphone",
+      "summary": "One codebase for iPhone and Android: React Native, Expo or Flutter, built and checked on both.",
+      "skills": [
+        "react-native-best-practices"
+      ],
+      "agents": [
+        "react-native-expert",
+        "flutter-expert",
+        "expo-expert",
+        "mobile-release-engineer"
+      ],
+      "checks": [
+        {
+          "id": "node",
+          "label": "Node.js",
+          "test": "node --version",
+          "fix": "brew install node"
+        }
+      ],
+      "examples": [
+        "Use the react-native-expert agent to look at this app and tell me what's working, what's broken and what to do first.",
+        "Use the flutter-expert agent to review this Flutter app for bugs, slow screens and things that will break on older phones.",
+        "Use the mobile-release-engineer agent to get this app ready for TestFlight and a Google Play internal test."
+      ],
+      "keywords": [
+        "react native",
+        "flutter",
+        "expo",
+        "dart",
+        "cross platform",
+        "cross-platform",
+        "both ios and android",
+        "ios and android"
+      ],
+      "markers": [
+        "pubspec.yaml",
+        "app.json",
+        "metro.config.js",
+        "eas.json"
+      ],
+      "starter": "I'm working on this: \"{what}\". Use the react-native-expert agent to help me build it: look at the project, tell me what's there and what to do first. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "dotnet",
+      "title": "Work on a .NET / C# project",
+      "icon": "number",
+      "summary": "C#, ASP.NET Core and the .NET way of doing things: explained, built, tested and improved without breaking what works.",
+      "skills": [
+        "dotnet-webapi"
+      ],
+      "agents": [
+        "dotnet-architect",
+        "csharp-developer",
+        "aspnet-core-expert"
+      ],
+      "checks": [
+        {
+          "id": "dotnet",
+          "label": ".NET SDK",
+          "test": "dotnet --version",
+          "fix": "brew install --cask dotnet-sdk"
+        }
+      ],
+      "examples": [
+        "Use the dotnet-architect agent to walk me through how this solution is structured: the projects, how they depend on each other, and where requests go.",
+        "Use the csharp-developer agent to build the solution, run the tests and fix what fails, one at a time.",
+        "Use the aspnet-core-expert agent to review the API for bugs, missing validation and slow endpoints, worst first."
+      ],
+      "keywords": [
+        ".net",
+        "dotnet",
+        "c#",
+        "csharp",
+        "asp.net",
+        "aspnet",
+        "blazor",
+        "entity framework",
+        "nuget",
+        "visual studio",
+        "maui",
+        "wpf"
+      ],
+      "markers": [
+        "*.sln",
+        "*.csproj",
+        "global.json",
+        "Directory.Build.props"
+      ],
+      "starter": "I'm working on this: \"{what}\". Use the dotnet-architect agent to walk me through how this solution is structured, then help me with it the way this codebase already does things. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "java",
+      "title": "Work on a Java / Spring project",
+      "icon": "cup.and.saucer",
+      "summary": "Java and Spring Boot: built with Maven or Gradle, explained, tested and kept up to date.",
+      "skills": [
+        "spring-boot-engineer"
+      ],
+      "agents": [
+        "spring-boot-engineer",
+        "java-architect",
+        "java-pro"
+      ],
+      "checks": [
+        {
+          "id": "java",
+          "label": "Java (JDK 17 or newer)",
+          "test": "/usr/libexec/java_home -v 17+",
+          "fix": "brew install --cask temurin"
+        }
+      ],
+      "examples": [
+        "Use the java-architect agent to explain how this project is put together: modules, layers and where requests go.",
+        "Use the spring-boot-engineer agent to build it, run the tests and fix what fails.",
+        "Use the java-pro agent to find the code most likely to break in production: null handling, threads, resources not closed."
+      ],
+      "keywords": [
+        "java",
+        "spring",
+        "maven",
+        "jvm",
+        "hibernate",
+        "jakarta",
+        "junit"
+      ],
+      "markers": [
+        "pom.xml",
+        "build.gradle",
+        "mvnw"
+      ],
+      "starter": "I'm working on this: \"{what}\". Use the spring-boot-engineer agent to explain how this project is put together, then help me with it. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "python",
+      "title": "Build a Python app",
+      "icon": "chevron.left.forwardslash.chevron.right",
+      "summary": "Python done well: FastAPI, Django or a plain script, with virtual environments, tests and clean code.",
+      "skills": [],
+      "agents": [
+        "python-pro",
+        "fastapi-developer",
+        "django-developer"
+      ],
+      "checks": [
+        {
+          "id": "python",
+          "label": "Python 3",
+          "test": "python3 --version",
+          "fix": "brew install python"
+        }
+      ],
+      "examples": [
+        "Use the python-pro agent to look at this project and set it up properly: a virtual environment, dependencies pinned, and one command to run the tests.",
+        "Use the fastapi-developer agent to add an endpoint for this, with validation and a test: ",
+        "Use the python-pro agent to find the slowest and most fragile parts of this code and fix the worst first."
+      ],
+      "keywords": [
+        "python",
+        "django",
+        "fastapi",
+        "flask",
+        "pip",
+        "pytest",
+        "venv",
+        "jupyter"
+      ],
+      "markers": [
+        "pyproject.toml",
+        "requirements.txt",
+        "manage.py",
+        "setup.py",
+        "Pipfile"
+      ],
+      "starter": "I'm working on this: \"{what}\". Use the python-pro agent to help me build it: look at the project, tell me what's there and what to do first. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "web",
+      "title": "Build a website or web app",
+      "icon": "globe",
+      "summary": "Faster pages, a cleaner design that works for everyone, and front-end code that holds up.",
+      "skills": [
+        "frontend-design",
+        "webapp-testing"
+      ],
+      "agents": [
+        "frontend-developer",
+        "ui-ux-designer",
+        "accessibility-tester",
+        "performance-engineer"
+      ],
+      "checks": [
+        {
+          "id": "playwright",
+          "label": "Playwright for Python, to drive a browser",
+          "test": "python3 -c 'import playwright'",
+          "fix": "pip3 install playwright && python3 -m playwright install chromium"
+        }
+      ],
+      "examples": [
+        "Use the ui-ux-designer agent to review the main pages and list the five changes that would help users most.",
+        "Use the accessibility-tester agent to check the site for people using screen readers, keyboards and large text, and fix what it finds.",
+        "Use the performance-engineer agent to find why the home page is slow to load, and fix the biggest cause first."
+      ],
+      "keywords": [
+        "website",
+        "web site",
+        "web app",
+        "webapp",
+        "landing page",
+        "html",
+        "css",
+        "react",
+        "next.js",
+        "nextjs",
+        "vue",
+        "frontend",
+        "front end",
+        "svelte",
+        "angular",
+        "tailwind"
+      ],
+      "markers": [
+        "package.json",
+        "next.config.js",
+        "next.config.mjs",
+        "vite.config.ts",
+        "vite.config.js",
+        "index.html",
+        "angular.json"
+      ],
+      "starter": "I'm working on this: \"{what}\". Use the frontend-developer agent to help me with it: look at the site, tell me what's there and what would help users most. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "design",
+      "title": "Help with UI/UX design",
+      "icon": "paintbrush.pointed",
+      "summary": "Screens people understand at a glance: layout, colour, wording and flow, reviewed like a designer would and then built.",
+      "skills": [
+        "frontend-design"
+      ],
+      "agents": [
+        "ui-ux-designer",
+        "ux-researcher",
+        "design-system-architect"
+      ],
+      "checks": [],
+      "examples": [
+        "Use the ui-ux-designer agent to review the main screens and list the five changes that would help users most, with a before and after for each.",
+        "Use the ux-researcher agent to walk through signing up and the main task as a first-time user, and tell me where they'd get stuck.",
+        "Use the design-system-architect agent to pull the colours, spacing and buttons into one consistent set and use it everywhere."
+      ],
+      "keywords": [
+        "ui",
+        "ux",
+        "design",
+        "layout",
+        "user experience",
+        "user interface",
+        "figma",
+        "colour",
+        "color",
+        "look better",
+        "looks bad",
+        "ugly",
+        "usability",
+        "wireframe",
+        "mockup"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the ui-ux-designer agent to review the main screens like a designer would and list the five changes that would help users most, then make them one at a time. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "accessibility",
+      "title": "Make it accessible to everyone",
+      "icon": "accessibility",
+      "summary": "Works with screen readers, keyboards, large text and colour blindness, checked against WCAG.",
+      "skills": [
+        "accessibility"
+      ],
+      "agents": [
+        "accessibility-tester",
+        "accessibility-expert",
+        "section-508-accessibility-specialist"
+      ],
+      "checks": [],
+      "examples": [
+        "Use the accessibility-tester agent to check the app against WCAG 2.2 AA and list the problems worst first, with how to fix each.",
+        "Use the accessibility-expert agent to fix the five worst problems, and check each fix with a screen reader's view of the page.",
+        "Use the accessibility-tester agent to check colour contrast and text sizes across every screen."
+      ],
+      "keywords": [
+        "accessib",
+        "a11y",
+        "wcag",
+        "screen reader",
+        "voiceover",
+        "talkback",
+        "disabilit",
+        "colour blind",
+        "color blind",
+        "keyboard only"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the accessibility-tester agent to check it against WCAG for people using screen readers, keyboards and large text, worst problems first. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "sql",
+      "title": "Optimise my SQL and database",
+      "icon": "cylinder.split.1x2",
+      "summary": "Slow queries found and fixed: better indexes, rewrites and schema changes, with before and after timings.",
+      "skills": [
+        "sql-pro"
+      ],
+      "agents": [
+        "database-optimizer",
+        "sql-pro",
+        "postgres-pro",
+        "mssql-expert"
+      ],
+      "checks": [],
+      "examples": [
+        "Use the database-optimizer agent to find the slowest queries in this project, explain why each is slow, and suggest indexes or rewrites with before and after estimates.",
+        "Use the sql-pro agent to review this query and make it faster without changing what it returns: ",
+        "Use the database-optimizer agent to check the schema for missing indexes, missing foreign keys and columns with the wrong type."
+      ],
+      "keywords": [
+        "sql",
+        "query",
+        "queries",
+        "database",
+        "postgres",
+        "postgresql",
+        "mysql",
+        "sql server",
+        "mssql",
+        "oracle",
+        "index",
+        "indexes",
+        "schema",
+        "stored proc",
+        "slow query",
+        "sqlite",
+        "t-sql",
+        "tsql"
+      ],
+      "markers": [
+        "*.sql",
+        "schema.prisma",
+        "migrations",
+        "alembic.ini",
+        "flyway.conf"
+      ],
+      "starter": "I'm working on this: \"{what}\". Use the database-optimizer agent to find the slowest queries, explain why each is slow in plain English, and suggest indexes or rewrites with before and after estimates. Don't change the database without asking. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "api",
+      "title": "Build an API or backend",
+      "icon": "server.rack",
+      "summary": "A backend that's clear and solid: well-designed endpoints, validation, errors that make sense, and tests.",
+      "skills": [],
+      "agents": [
+        "backend-architect",
+        "api-designer",
+        "api-tester"
+      ],
+      "checks": [],
+      "examples": [
+        "Use the backend-architect agent to explain how this backend is put together and what would break first under load.",
+        "Use the api-designer agent to review the endpoints for naming, error responses, validation and versioning, and fix the worst.",
+        "Use the api-tester agent to write tests for every endpoint, including bad input and missing auth."
+      ],
+      "keywords": [
+        "api",
+        "backend",
+        "back end",
+        "endpoint",
+        "rest",
+        "graphql",
+        "server",
+        "microservice",
+        "webhook"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the backend-architect agent to look at the backend and tell me how it's put together and what to improve first. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "tests",
+      "title": "Test it and look for bugs",
+      "icon": "testtube.2",
+      "summary": "Tests for the code that matters, fixes for the ones that fail, and a plan for what isn't tested yet.",
+      "skills": [
+        "test-driven-development",
+        "webapp-testing"
+      ],
+      "agents": [
+        "test-automator",
+        "qa-expert",
+        "debugger"
+      ],
+      "checks": [
+        {
+          "id": "playwright",
+          "label": "Playwright for Python, to drive a browser",
+          "test": "python3 -c 'import playwright'",
+          "fix": "pip3 install playwright && python3 -m playwright install chromium"
+        }
+      ],
+      "examples": [
+        "Use the qa-expert agent to list what in this project has no tests, riskiest first.",
+        "Use the test-automator agent to write tests for the riskiest untested code, run them, and fix any that fail for the wrong reason.",
+        "Use the debugger agent to find out why this test fails and fix the cause, not the test: "
+      ],
+      "keywords": [
+        "test",
+        "tests",
+        "testing",
+        "unit test",
+        "qa",
+        "quality",
+        "coverage",
+        "e2e",
+        "end to end",
+        "regression",
+        "find bugs",
+        "look for bugs"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the test-automator agent to find what in this project has no tests, riskiest first, then write tests for the riskiest part and run them. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "bugs",
+      "title": "Fix a bug",
+      "icon": "ladybug",
+      "summary": "From an error message or a log to the real cause, and a fix that doesn't break something else.",
+      "skills": [
+        "systematic-debugging"
+      ],
+      "agents": [
+        "debugger",
+        "error-detective"
+      ],
+      "checks": [],
+      "examples": [
+        "Use the debugger agent to find the cause of this bug, prove it with a failing test, then fix it: ",
+        "Use the error-detective agent to read the recent logs, group the errors by cause, and tell me which to fix first."
+      ],
+      "keywords": [
+        "bug",
+        "bugs",
+        "broken",
+        "error",
+        "crash",
+        "crashes",
+        "exception",
+        "not working",
+        "doesn't work",
+        "fails",
+        "failing",
+        "debug",
+        "stack trace"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the debugger agent to find the real cause of this, prove it with a failing test, then fix it. Explain your plan in plain English first, then work in small steps and check with me before any big change."
     },
     {
       "id": "review",
@@ -61,54 +790,676 @@
       "icon": "checkmark.seal",
       "summary": "A second pair of eyes on every change: bugs, security holes and code that is hard to change, worst first.",
       "skills": [],
-      "agents": ["code-reviewer", "security-auditor", "refactoring-specialist"],
+      "agents": [
+        "code-reviewer",
+        "security-auditor",
+        "refactoring-specialist"
+      ],
       "checks": [],
       "examples": [
         "Use the code-reviewer agent to review my uncommitted changes. List real bugs only, worst first, with the file and line.",
         "Use the security-auditor agent to check this project for security holes: secrets in code, injection, unsafe input, weak auth.",
         "Use the refactoring-specialist agent to find the three parts of this code that are hardest to change, and how to fix each in small safe steps."
-      ]
+      ],
+      "keywords": [
+        "review",
+        "code review",
+        "pull request",
+        "pr",
+        "clean up",
+        "messy",
+        "code quality",
+        "best practice"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the code-reviewer agent to review my uncommitted changes and list real problems only, worst first, with file and line. Explain your plan in plain English first, then work in small steps and check with me before any big change."
     },
     {
-      "id": "tests",
-      "title": "Write tests that catch bugs",
-      "icon": "testtube.2",
-      "summary": "Tests for the code that matters, fixes for the ones that fail, and a plan for what isn't tested yet.",
+      "id": "understand",
+      "title": "Help me understand this codebase",
+      "icon": "map",
+      "summary": "A guided tour of code you didn't write: what it does, how the parts fit, and where to start.",
       "skills": [],
-      "agents": ["test-automator", "qa-expert", "debugger"],
+      "agents": [
+        "codebase-onboarding-engineer",
+        "codebase-archaeologist",
+        "c4-context"
+      ],
       "checks": [],
       "examples": [
-        "Use the qa-expert agent to list what in this project has no tests, riskiest first.",
-        "Use the test-automator agent to write tests for the riskiest untested code, run them, and fix any that fail for the wrong reason.",
-        "Use the debugger agent to find out why this test fails and fix the cause, not the test: "
-      ]
+        "Use the codebase-onboarding-engineer agent to give me a guided tour of this codebase: what it does, the main parts and where to start reading.",
+        "Use the c4-context agent to draw a diagram of this system and the things it talks to, as Mermaid.",
+        "Use the codebase-archaeologist agent to explain why this part was written the way it was, from the git history: "
+      ],
+      "keywords": [
+        "understand",
+        "explain",
+        "new to",
+        "onboard",
+        "learn",
+        "how does",
+        "what does",
+        "codebase",
+        "inherited",
+        "walk me through",
+        "tour"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the codebase-onboarding-engineer agent to give me a guided tour of this codebase: what it does, how the parts fit together, and where I should start reading. Explain your plan in plain English first, then work in small steps and check with me before any big change."
     },
     {
-      "id": "web",
-      "title": "Build a better website",
-      "icon": "globe",
-      "summary": "Faster pages, a cleaner design that works for everyone, and front-end code that holds up.",
-      "skills": [],
-      "agents": ["frontend-developer", "ui-ux-designer", "accessibility-tester", "performance-engineer"],
+      "id": "legacy",
+      "title": "Modernise old code",
+      "icon": "arrow.triangle.2.circlepath",
+      "summary": "Old code brought up to date safely: upgraded frameworks, tests first, small steps that keep it working.",
+      "skills": [
+        "legacy-modernizer"
+      ],
+      "agents": [
+        "legacy-modernizer",
+        "refactoring-specialist",
+        "dotnet-framework-4-8-expert"
+      ],
       "checks": [],
       "examples": [
-        "Use the ui-ux-designer agent to review the main pages and list the five changes that would help users most.",
-        "Use the accessibility-tester agent to check the site for people using screen readers, keyboards and large text, and fix what it finds.",
-        "Use the performance-engineer agent to find why the home page is slow to load, and fix the biggest cause first."
-      ]
+        "Use the legacy-modernizer agent to make a step-by-step plan to modernise this code, where every step keeps it working.",
+        "Use the refactoring-specialist agent to add tests around the riskiest old code before anything changes.",
+        "Use the dotnet-framework-4-8-expert agent to plan moving this from .NET Framework to modern .NET, project by project."
+      ],
+      "keywords": [
+        "legacy",
+        "old code",
+        "modernis",
+        "moderniz",
+        "upgrade",
+        "migrate",
+        "migration",
+        "rewrite",
+        "outdated",
+        ".net framework",
+        "cobol",
+        "vb6",
+        "technical debt",
+        "tech debt"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the legacy-modernizer agent to make a step-by-step plan to modernise this code safely, tests first, and do the first small step. Explain your plan in plain English first, then work in small steps and check with me before any big change."
     },
     {
-      "id": "bugs",
-      "title": "Find and fix bugs faster",
-      "icon": "ladybug",
-      "summary": "From an error message or a log to the real cause, and a fix that doesn't break something else.",
+      "id": "performance",
+      "title": "Make it faster",
+      "icon": "gauge.with.dots.needle.67percent",
+      "summary": "Measured, not guessed: finds what is actually slow, fixes the biggest cause first and proves it got faster.",
       "skills": [],
-      "agents": ["debugger", "error-detective"],
+      "agents": [
+        "performance-engineer",
+        "performance-benchmarker"
+      ],
       "checks": [],
       "examples": [
-        "Use the debugger agent to find the cause of this bug, prove it with a failing test, then fix it: ",
-        "Use the error-detective agent to read the recent logs, group the errors by cause, and tell me which to fix first."
-      ]
+        "Use the performance-engineer agent to measure what is actually slow here, fix the biggest cause first and show me before and after numbers.",
+        "Use the performance-benchmarker agent to add a benchmark for the slowest path so we notice if it gets slower again.",
+        "Use the performance-engineer agent to look for memory leaks and things that grow without limit."
+      ],
+      "keywords": [
+        "slow",
+        "faster",
+        "speed",
+        "perform",
+        "latency",
+        "memory",
+        "cpu",
+        "optimis",
+        "optimiz",
+        "lag",
+        "takes too long",
+        "load time"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the performance-engineer agent to measure what is actually slow, fix the biggest cause first and prove it got faster with before and after numbers. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "deploy",
+      "title": "Deploy it and set up CI",
+      "icon": "shippingbox",
+      "summary": "From your Mac to running somewhere: Docker, GitHub Actions and a deploy you can repeat with one command.",
+      "skills": [],
+      "agents": [
+        "deployment-engineer",
+        "github-actions-expert",
+        "docker-expert"
+      ],
+      "checks": [
+        {
+          "id": "git",
+          "label": "git",
+          "test": "git --version",
+          "fix": "xcode-select --install"
+        },
+        {
+          "id": "gh",
+          "label": "GitHub CLI, to open pull requests and read CI",
+          "test": "command -v gh",
+          "fix": "brew install gh"
+        }
+      ],
+      "examples": [
+        "Use the deployment-engineer agent to work out the simplest safe way to deploy this and set it up step by step.",
+        "Use the github-actions-expert agent to add CI that builds and runs the tests on every push and pull request.",
+        "Use the docker-expert agent to write a small, secure Dockerfile for this app and check it builds and runs."
+      ],
+      "keywords": [
+        "deploy",
+        "ci",
+        "cd",
+        "pipeline",
+        "github actions",
+        "docker",
+        "container",
+        "kubernetes",
+        "k8s",
+        "release",
+        "hosting",
+        "host it",
+        "put it online",
+        "go live",
+        "vercel",
+        "netlify"
+      ],
+      "markers": [
+        "Dockerfile",
+        "docker-compose.yml",
+        "compose.yaml",
+        ".github"
+      ],
+      "starter": "I'm working on this: \"{what}\". Use the deployment-engineer agent to work out the simplest safe way to deploy this, set up CI that runs the tests on every push, and explain each step. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "cloud",
+      "title": "Cloud and infrastructure (AWS, Azure, Terraform)",
+      "icon": "cloud",
+      "summary": "Cloud set up as code: Terraform, AWS or Azure, sized sensibly, locked down and costed before anything is created.",
+      "skills": [
+        "terraform-style-guide"
+      ],
+      "agents": [
+        "cloud-architect",
+        "terraform-engineer",
+        "azure-infra-engineer"
+      ],
+      "checks": [
+        {
+          "id": "terraform",
+          "label": "Terraform",
+          "test": "command -v terraform",
+          "fix": "brew install hashicorp/tap/terraform"
+        }
+      ],
+      "examples": [
+        "Use the cloud-architect agent to review this infrastructure for security holes and wasted money, worst first. Don't apply anything.",
+        "Use the terraform-engineer agent to check the Terraform: run fmt and validate, and explain what a plan would change. Never run apply.",
+        "Use the azure-infra-engineer agent to explain what this Azure setup costs each month and how to cut it."
+      ],
+      "keywords": [
+        "cloud",
+        "aws",
+        "azure",
+        "gcp",
+        "google cloud",
+        "terraform",
+        "infrastructure",
+        "iac",
+        "s3",
+        "lambda",
+        "ec2",
+        "bicep",
+        "cloudformation"
+      ],
+      "markers": [
+        "*.tf",
+        "terragrunt.hcl",
+        "cdk.json",
+        "serverless.yml",
+        "*.bicep"
+      ],
+      "starter": "I'm working on this: \"{what}\". Use the cloud-architect agent to review the infrastructure for security holes and wasted money, and explain any change before it is applied. Never run apply or delete anything without asking. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "compliance",
+      "title": "Compliance and privacy (POPIA, GDPR)",
+      "icon": "checkmark.shield",
+      "summary": "Where personal data goes, who can see it, how long it's kept, and what POPIA and GDPR expect, checked against the code.",
+      "skills": [
+        "gdpr-compliance"
+      ],
+      "agents": [
+        "compliance-auditor",
+        "gdpr-ccpa-compliance",
+        "data-privacy-officer"
+      ],
+      "checks": [],
+      "examples": [
+        "Use the data-privacy-officer agent to map where this code collects, stores, logs and sends personal data.",
+        "Use the gdpr-ccpa-compliance agent to check that map against POPIA and GDPR and list what to fix, worst first.",
+        "Use the compliance-auditor agent to check logging: no ID numbers, card numbers or passwords in logs, and who can read them."
+      ],
+      "keywords": [
+        "complian",
+        "privacy",
+        "popia",
+        "gdpr",
+        "personal data",
+        "pii",
+        "audit",
+        "regulat",
+        "pci",
+        "hipaa",
+        "iso 27001",
+        "soc 2",
+        "soc2",
+        "consent",
+        "data protection"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the compliance-auditor agent to find where this code collects, stores and sends personal data, and list what POPIA and GDPR would expect us to change, worst first. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "ai",
+      "title": "Add AI features or a chatbot",
+      "icon": "sparkles",
+      "summary": "AI that works in your app: the Claude API, chatbots that answer from your documents (RAG), and prompts that hold up.",
+      "skills": [],
+      "agents": [
+        "ai-engineer",
+        "prompt-engineer",
+        "rag-pipeline-engineer"
+      ],
+      "checks": [],
+      "examples": [
+        "Use the ai-engineer agent to plan the simplest way to add this AI feature and build a small working version first: ",
+        "Use the rag-pipeline-engineer agent to build a chatbot that answers questions from the documents in this folder, and show me where its answers came from.",
+        "Use the prompt-engineer agent to improve this prompt and test it on ten tricky examples: "
+      ],
+      "keywords": [
+        "ai",
+        "chatbot",
+        "chat bot",
+        "llm",
+        "gpt",
+        "claude api",
+        "openai",
+        "rag",
+        "embedding",
+        "agent",
+        "prompt",
+        "machine learning",
+        "ml"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the ai-engineer agent to plan the simplest way to add this AI feature, build a small working version first, and tell me what it will cost to run. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "mcp",
+      "title": "Build tools for Claude (MCP servers, skills)",
+      "icon": "wrench.and.screwdriver",
+      "summary": "Give Claude new abilities: an MCP server for your system or API, or a skill that teaches it your team's way of working.",
+      "skills": [
+        "mcp-builder"
+      ],
+      "agents": [
+        "mcp-developer",
+        "mcp-builder"
+      ],
+      "checks": [],
+      "examples": [
+        "Use the mcp-developer agent to build a small MCP server that lets Claude read from this API, with one tool to start: ",
+        "Use the mcp-builder agent to review this MCP server's tools: clear names, good descriptions and safe defaults.",
+        "Help me write a Claude Code skill that teaches Claude how our team does this: "
+      ],
+      "keywords": [
+        "mcp",
+        "model context protocol",
+        "skill",
+        "claude tool",
+        "plugin",
+        "claude code"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the mcp-developer agent to plan and build the smallest useful version, test it with Claude, and explain how to install it. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "data",
+      "title": "Analyse data and make charts",
+      "icon": "chart.bar.xaxis",
+      "summary": "Answers from your data: cleaned up, analysed with pandas or SQL, and shown as charts you can share.",
+      "skills": [
+        "pandas-pro"
+      ],
+      "agents": [
+        "data-analyst",
+        "pandas-expert",
+        "data-visualization-engineer"
+      ],
+      "checks": [
+        {
+          "id": "python",
+          "label": "Python 3",
+          "test": "python3 --version",
+          "fix": "brew install python"
+        }
+      ],
+      "examples": [
+        "Use the data-analyst agent to look at the data in this folder and tell me in plain English what's in it and what looks wrong.",
+        "Use the pandas-expert agent to clean this data: fix types, missing values and duplicates, and save a clean copy.",
+        "Use the data-visualization-engineer agent to make the three charts that best show what's going on, as PNG files."
+      ],
+      "keywords": [
+        "data",
+        "csv",
+        "excel",
+        "spreadsheet",
+        "chart",
+        "graph",
+        "analy",
+        "pandas",
+        "dashboard",
+        "report",
+        "statistic",
+        "jupyter",
+        "notebook"
+      ],
+      "markers": [
+        "*.csv",
+        "*.ipynb",
+        "*.xlsx",
+        "*.parquet"
+      ],
+      "starter": "I'm working on this: \"{what}\". Use the data-analyst agent to look at the data, tell me what's in it in plain English, then answer my question with a chart. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "docs",
+      "title": "Write docs and READMEs",
+      "icon": "doc.text",
+      "summary": "A README people actually read, API docs that stay true, and guides for the next person.",
+      "skills": [
+        "code-documenter"
+      ],
+      "agents": [
+        "technical-writer",
+        "readme-generator",
+        "api-documenter"
+      ],
+      "checks": [],
+      "examples": [
+        "Use the readme-generator agent to write a README a newcomer can follow: what it is, how to run it, how to test it.",
+        "Use the api-documenter agent to document every endpoint with an example request and response.",
+        "Use the technical-writer agent to check the docs against the code and fix anything that is no longer true."
+      ],
+      "keywords": [
+        "doc",
+        "docs",
+        "documentation",
+        "readme",
+        "guide",
+        "manual",
+        "write up",
+        "explain to",
+        "wiki",
+        "comments"
+      ],
+      "markers": [
+        "README.md",
+        "docs",
+        "mkdocs.yml"
+      ],
+      "starter": "I'm working on this: \"{what}\". Use the technical-writer agent to read the project and write or fix its documentation, starting with a README a newcomer can follow. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "office",
+      "title": "Make Word, Excel, PowerPoint or PDF files",
+      "icon": "doc.richtext",
+      "summary": "Reports, slide decks and spreadsheets made from your data or notes, ready to send.",
+      "skills": [],
+      "agents": [
+        "document-generator",
+        "pptx-deck-creation-builder",
+        "executive-summary-generator"
+      ],
+      "checks": [
+        {
+          "id": "python",
+          "label": "Python 3",
+          "test": "python3 --version",
+          "fix": "brew install python"
+        }
+      ],
+      "examples": [
+        "Use the pptx-deck-creation-builder agent to turn these notes into a 10-slide deck: outline first, then the file.",
+        "Use the document-generator agent to write this report as a Word document from the data in this folder: ",
+        "Use the executive-summary-generator agent to sum up this project for a manager in one page."
+      ],
+      "keywords": [
+        "word",
+        "docx",
+        "excel",
+        "xlsx",
+        "powerpoint",
+        "pptx",
+        "slides",
+        "deck",
+        "presentation",
+        "pdf",
+        "report",
+        "summary"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the document-generator agent to make it from what's in this folder, show me an outline first, then build the file. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "git",
+      "title": "Help me with git and GitHub",
+      "icon": "arrow.triangle.branch",
+      "summary": "Commits, branches, pull requests and merge conflicts, explained and done safely, without losing work.",
+      "skills": [],
+      "agents": [
+        "git-workflow-master",
+        "git-workflow-manager"
+      ],
+      "checks": [
+        {
+          "id": "git",
+          "label": "git",
+          "test": "git --version",
+          "fix": "xcode-select --install"
+        },
+        {
+          "id": "gh",
+          "label": "GitHub CLI, to open pull requests and read CI",
+          "test": "command -v gh",
+          "fix": "brew install gh"
+        }
+      ],
+      "examples": [
+        "Use the git-workflow-master agent to explain what state this repository is in: branch, uncommitted changes, and anything not pushed.",
+        "Use the git-workflow-master agent to help me resolve these merge conflicts one file at a time, explaining each.",
+        "Use the git-workflow-manager agent to split my uncommitted changes into small commits with clear messages."
+      ],
+      "keywords": [
+        "git",
+        "github",
+        "commit",
+        "branch",
+        "merge",
+        "conflict",
+        "rebase",
+        "pull request",
+        "push",
+        "version control",
+        "gitlab",
+        "bitbucket"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the git-workflow-master agent to explain what state this repository is in, then help me do this safely without losing any work. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "automate",
+      "title": "Automate a boring task",
+      "icon": "gearshape.2",
+      "summary": "Scripts that do the repetitive work: renaming files, moving data, reports, all safe to run twice.",
+      "skills": [],
+      "agents": [
+        "python-pro",
+        "bash-pro",
+        "workflow-optimizer"
+      ],
+      "checks": [
+        {
+          "id": "python",
+          "label": "Python 3",
+          "test": "python3 --version",
+          "fix": "brew install python"
+        }
+      ],
+      "examples": [
+        "Use the python-pro agent to write a script for this that shows what it would do first (a dry run), then does it: ",
+        "Use the bash-pro agent to review my scripts for things that could delete or overwrite the wrong files.",
+        "Use the workflow-optimizer agent to look at how I do this every week and suggest what to automate first: "
+      ],
+      "keywords": [
+        "automat",
+        "script",
+        "repetitive",
+        "boring",
+        "every day",
+        "every week",
+        "cron",
+        "schedule",
+        "batch",
+        "rename files",
+        "bash",
+        "shell"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the python-pro agent to write a script for this that shows what it would do before doing it, is safe to run twice, and explain how to run it. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "seo",
+      "title": "Improve SEO and get found on Google",
+      "icon": "magnifyingglass",
+      "summary": "Pages Google understands and people click: titles, structure, speed and content, checked page by page.",
+      "skills": [
+        "seo"
+      ],
+      "agents": [
+        "seo-specialist",
+        "seo-content-auditor",
+        "seo-meta-optimizer"
+      ],
+      "checks": [],
+      "examples": [
+        "Use the seo-specialist agent to audit this site and list the ten changes that would help most, easiest first.",
+        "Use the seo-meta-optimizer agent to write better titles and descriptions for every page.",
+        "Use the seo-content-auditor agent to check the content for thin pages, duplicates and missing headings."
+      ],
+      "keywords": [
+        "seo",
+        "google",
+        "search engine",
+        "ranking",
+        "rank",
+        "keywords",
+        "traffic",
+        "meta tag",
+        "sitemap",
+        "found online"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the seo-specialist agent to audit the site for SEO and list the ten changes that would help most, easiest first. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "idea",
+      "title": "Plan a new app or product idea",
+      "icon": "lightbulb",
+      "summary": "From idea to plan: who it's for, the smallest version worth building, and the first steps, before any code.",
+      "skills": [
+        "writing-plans"
+      ],
+      "agents": [
+        "product-manager",
+        "project-idea-validator",
+        "rapid-prototyper"
+      ],
+      "checks": [],
+      "examples": [
+        "Use the project-idea-validator agent to poke holes in this idea: who needs it, what they use today, and why they'd switch: ",
+        "Use the product-manager agent to turn this into a one-page plan: users, the smallest useful version, and what to leave out.",
+        "Use the rapid-prototyper agent to build a clickable prototype of the main screen so I can show people."
+      ],
+      "keywords": [
+        "idea",
+        "plan",
+        "startup",
+        "product",
+        "mvp",
+        "prototype",
+        "new app",
+        "from scratch",
+        "where do i start",
+        "brainstorm",
+        "requirements"
+      ],
+      "markers": [],
+      "starter": "I'm working on this: \"{what}\". Use the product-manager agent to help me turn this idea into a plan: who it's for, the smallest version worth building, and the first three steps. Ask me questions one at a time. Explain your plan in plain English first, then work in small steps and check with me before any big change."
+    },
+    {
+      "id": "cloudflare",
+      "title": "Move it to Cloudflare (Workers and R2)",
+      "icon": "cloud.bolt",
+      "summary": "Runs your app at the edge on Cloudflare Workers, with files in R2 storage instead of S3 or a server disk: planned, converted and deployed step by step.",
+      "skills": [
+        "cloudflare",
+        "workers-best-practices",
+        "frameworks-on-cloudflare"
+      ],
+      "agents": [
+        "cloud-architect",
+        "typescript-pro",
+        "node-specialist"
+      ],
+      "checks": [
+        {
+          "id": "node",
+          "label": "Node.js",
+          "test": "node --version",
+          "fix": "brew install node"
+        }
+      ],
+      "examples": [
+        "Use the cloud-architect agent to plan how this app would run on Cloudflare Workers, with uploaded files in R2: what moves where, what has to change and the monthly cost.",
+        "Use the typescript-pro agent to convert this server code into a Cloudflare Worker, one route at a time, and run it locally with wrangler dev before anything is deployed.",
+        "Use the node-specialist agent to move the file storage from S3 or the local disk to R2 and write a script that copies the existing files across.",
+        "Deploy the Worker to a preview first, show me the URL and what to check, and only deploy to production when I say so."
+      ],
+      "keywords": [
+        "cloudflare",
+        "worker",
+        "workers",
+        "r2",
+        "wrangler",
+        "edge",
+        "cloudflare pages",
+        "d1",
+        "kv store",
+        "durable object",
+        "serverless"
+      ],
+      "markers": [
+        "wrangler.toml",
+        "wrangler.jsonc",
+        "wrangler.json",
+        "cloudflare.config.ts"
+      ],
+      "starter": "I'm working on this: \"{what}\". Use the cloud-architect agent to plan how to convert this code to a Cloudflare Worker with files in R2: what moves where, what has to change, and what it will cost. Then convert it one piece at a time, testing locally before any deploy. Explain your plan in plain English first, then work in small steps and check with me before any big change."
     }
   ]
 }

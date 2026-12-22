@@ -7929,12 +7929,387 @@ index 000000000..276d13e81
 +        .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
 +    }
 +}
+diff --git a/macos/Sources/Features/Dock/DockGoalCoach.swift b/macos/Sources/Features/Dock/DockGoalCoach.swift
+new file mode 100644
+index 000000000..f569db6eb
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockGoalCoach.swift
+@@ -0,0 +1,369 @@
++import AppKit
++import SwiftUI
++
++/// Goal Coach: for one session, the person says what they're working on in
++/// their own words; it is matched to a goal (keywords, then the project's
++/// files, or Claude when asked), that goal's skills and agents are added to
++/// the session's project only, and a first prompt in their words is typed
++/// into the session for them to send. The goal shows on the sidebar row.
++final class DockGoalCoach: ObservableObject {
++    static let shared = DockGoalCoach()
++
++    /// Session id to its goal.
++    @Published private(set) var goals: [String: DockSessionGoal] = DockSessionGoal.load()
++
++    func goal(_ sid: String?) -> DockGoal? {
++        guard let sid, let g = goals[sid] else { return nil }
++        return DockGoals.shared?.goals.first { $0.id == g.goal }
++    }
++
++    func set(_ sid: String, goal: String, what: String) {
++        goals[sid] = DockSessionGoal(goal: goal, what: what, date: Date())
++        DockSessionGoal.save(goals)
++    }
++
++    func clear(_ sid: String) {
++        goals[sid] = nil
++        DockSessionGoal.save(goals)
++    }
++
++    // MARK: Window
++
++    private var window: NSWindow?
++
++    func show(_ row: DockSessions.Row) {
++        guard let sid = row.sessionId else { NSSound.beep(); return }
++        let view = DockGoalCoachView(sessionId: sid, name: row.name,
++                                     folder: row.detail.isEmpty ? "" : DockAgentConfig.projectRoot(row.detail))
++        if let window {
++            window.contentViewController = NSHostingController(rootView: view)
++        } else {
++            let w = NSWindow(contentViewController: NSHostingController(rootView: view))
++            DockEscape.closes(w)
++            w.styleMask = [.titled, .closable, .resizable]
++            w.isReleasedWhenClosed = false
++            w.setContentSize(NSSize(width: 640, height: 720))
++            w.setFrameAutosaveName("GhosttyDockGoalCoach")
++            if !w.setFrameUsingName("GhosttyDockGoalCoach") { w.center() }
++            window = w
++        }
++        window?.title = "Goal for \(row.name)"
++        NSApp.activate(ignoringOtherApps: true)
++        window?.makeKeyAndOrderFront(nil)
++    }
++
++    // MARK: Setting up a project
++
++    /// The project's .claude folder; home's when the session has none.
++    static func claudeDir(_ folder: String) -> URL {
++        (folder.isEmpty ? FileManager.default.homeDirectoryForCurrentUser : URL(fileURLWithPath: folder))
++            .appendingPathComponent(".claude")
++    }
++
++    /// Every skill and agent of `g` is in `dir`: added by us or one of
++    /// yours by that name.
++    static func isSetUp(_ g: DockGoal, in dir: URL) -> Bool {
++        let catalog = DockAgentCatalog.shared
++        let skillLedger = DockSkillInstall.ledger(), agentLedger = DockAgentInstall.ledger()
++        return g.skills.allSatisfy {
++            DockSkillInstall.state($0, in: dir.appendingPathComponent("skills"), ledger: skillLedger) != .notAdded
++        } && g.agents.allSatisfy { slug in
++            guard let a = catalog?.agents.first(where: { $0.slug == slug }) else { return true }
++            return DockAgentInstall.state(a, in: dir.appendingPathComponent("agents"), ledger: agentLedger) != .notAdded
++        }
++    }
++
++    /// Adds what `g` needs that `dir` lacks; how many were added.
++    static func setUp(_ g: DockGoal, in dir: URL) throws -> Int {
++        guard let source = DockGoals.skillsDir else { return 0 }
++        let skills = dir.appendingPathComponent("skills"), agents = dir.appendingPathComponent("agents")
++        let skillLedger = DockSkillInstall.ledger(), agentLedger = DockAgentInstall.ledger()
++        var added = 0
++        for name in g.skills where DockSkillInstall.state(name, in: skills, ledger: skillLedger) == .notAdded {
++            try DockSkillInstall.add(name, from: source, in: skills)
++            added += 1
++        }
++        for slug in g.agents {
++            guard let a = DockAgentCatalog.shared?.agents.first(where: { $0.slug == slug }),
++                  DockAgentInstall.state(a, in: agents, ledger: agentLedger) == .notAdded else { continue }
++            try DockAgentInstall.add(a, in: agents)
++            added += 1
++        }
++        return added
++    }
++
++    /// Types `text` at the session's prompt without sending it.
++    @MainActor static func typeIn(_ sid: String, _ text: String) -> Bool {
++        guard let row = DockSessions.shared.rows.first(where: { $0.sessionId == sid }),
++              let controller = row.controller,
++              let surface = (controller.focusedSurface ?? controller.surfaceTree.first)?.surfaceModel
++        else { return false }
++        surface.sendText(text.split(whereSeparator: \.isNewline).joined(separator: " "))
++        DockSessions.shared.click(row)
++        return true
++    }
++
++    /// Asks a short `claude -p` (Haiku, in the temp folder, no tools, not
++    /// saved as a session) to
++    /// pick a goal for `text` and write its first prompt.
++    static func ask(_ text: String, goals: [DockGoal], done: @escaping ((goal: DockGoal, prompt: String)?) -> Void) {
++        let prompt = DockGoals.askPrompt(text, goals: goals)
++        // The prompt on stdin: --tools takes every word after it.
++        let command = "printf %s " + DockHold.quote(prompt)
++            + " | claude -p --model haiku --no-session-persistence --tools ''"
++        let dir = FileManager.default.temporaryDirectory.path
++        DispatchQueue.global(qos: .userInitiated).async {
++            let out = DockProcess.run(DockHold.loginShell, ["-ilc", command], in: dir, timeout: 90, log: DockLog.sessions)
++            let answer = out.flatMap { $0.status == 0 ? DockGoals.parseAnswer($0.text, goals: goals) : nil }
++            DispatchQueue.main.async { done(answer) }
++        }
++    }
++}
++
++struct DockGoalCoachView: View {
++    let sessionId: String
++    let name: String
++    /// The session's project; empty when it has none.
++    let folder: String
++    @ObservedObject private var coach = DockGoalCoach.shared
++    @State private var what = ""
++    @State private var chosen: String?
++    @State private var prompt = ""
++    @State private var asking = false
++    @State private var ready = false
++    @State private var note: String?
++    @State private var error: String?
++    @State private var showAll = false
++
++    private let catalog = DockGoals.shared
++    private var all: [DockGoal] { catalog?.goals ?? [] }
++    private var files: [String] {
++        guard !folder.isEmpty else { return [] }
++        return (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
++    }
++    private var projectName: String { folder.isEmpty ? "your home folder" : (folder as NSString).lastPathComponent }
++    private var dir: URL { DockGoalCoach.claudeDir(folder) }
++    private var matches: [DockGoal] {
++        let m = DockGoals.match(what, goals: all, files: files)
++        return m.isEmpty && what.isEmpty ? DockGoals.suggested(goals: all, files: files) : m
++    }
++    private var goal: DockGoal? { all.first { $0.id == chosen } }
++
++    var body: some View {
++        ScrollView {
++            VStack(alignment: .leading, spacing: 16) {
++                describe
++                if let goal { setUpCard(goal); tryCard(goal) }
++                if let error {
++                    Text(error).font(.callout).foregroundStyle(Color(hex: 0xf0566a))
++                } else if let note {
++                    Text(note).font(.callout).foregroundStyle(DockPalette.green)
++                }
++            }
++            .padding(20)
++            .frame(maxWidth: .infinity, alignment: .leading)
++        }
++        .background(DockPalette.base)
++        .onAppear {
++            if let g = coach.goals[sessionId] {
++                what = g.what
++                chosen = g.goal
++            }
++            refresh()
++        }
++        .onChange(of: chosen) { _ in refresh() }
++    }
++
++    // MARK: 1. What are you working on?
++
++    private var describe: some View {
++        card(1, "What are you working on in \(projectName)?") {
++            TextField("e.g. check this code for security issues, build an iPhone app, speed up my SQL…",
++                      text: $what, axis: .vertical)
++                .lineLimit(2...4)
++                .textFieldStyle(.roundedBorder)
++                .onChange(of: what) { _ in
++                    if chosen == nil || !(matches.contains { $0.id == chosen }) { chosen = matches.first?.id }
++                }
++            if !matches.isEmpty {
++                Text(what.isEmpty ? "Suggested for this project:" : "Best fit:")
++                    .font(.caption).foregroundStyle(DockPalette.grey)
++                ForEach(matches.prefix(3)) { g in goalRow(g) }
++            } else if !what.isEmpty {
++                Text("No goal fits those words yet: pick one below, or ask Claude.")
++                    .font(.caption).foregroundStyle(DockPalette.grey)
++            }
++            HStack(spacing: 10) {
++                Button(asking ? "Asking Claude…" : "Not sure? Ask Claude") { ask() }
++                    .disabled(asking || what.trimmingCharacters(in: .whitespaces).isEmpty)
++                    .help("A quick question to Claude Haiku: picks the goal and writes a first prompt for you. Uses a little of your plan.")
++                if asking { ProgressView().controlSize(.small) }
++                Spacer()
++                Button(showAll ? "Hide All Goals" : "See All \(all.count) Goals") { showAll.toggle() }
++                    .buttonStyle(.link)
++            }
++            if showAll {
++                LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 6)], alignment: .leading, spacing: 4) {
++                    ForEach(all) { g in goalRow(g, compact: true) }
++                }
++            }
++        }
++    }
++
++    private func goalRow(_ g: DockGoal, compact: Bool = false) -> some View {
++        HStack(alignment: .top, spacing: 10) {
++            Image(systemName: g.icon).font(compact ? .callout : .title3).foregroundStyle(DockPalette.teal).frame(width: 24)
++            VStack(alignment: .leading, spacing: 2) {
++                Text(g.title).font(.callout.weight(.semibold)).foregroundStyle(DockPalette.text)
++                if !compact {
++                    Text(g.summary).font(.caption).foregroundStyle(DockPalette.grey)
++                        .fixedSize(horizontal: false, vertical: true)
++                }
++            }
++            Spacer(minLength: 0)
++            if chosen == g.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(DockPalette.green) }
++        }
++        .padding(compact ? 5 : 8)
++        .background(RoundedRectangle(cornerRadius: 7).fill(chosen == g.id ? DockPalette.blue.opacity(0.2) : DockPalette.base))
++        .contentShape(Rectangle())
++        .onTapGesture { chosen = g.id; prompt = ""; refresh() }
++    }
++
++    // MARK: 2. Set it up
++
++    private func setUpCard(_ g: DockGoal) -> some View {
++        card(2, ready ? "Set up in \(projectName)" : "Add its helpers to \(projectName)") {
++            let skillNames = g.skills.compactMap { catalog?.skills[$0]?.title }
++            Text((skillNames.isEmpty ? "" : "Skills: " + skillNames.joined(separator: ", ") + "\n")
++                 + "Agents: " + g.agents.joined(separator: ", "))
++                .font(.caption).foregroundStyle(DockPalette.grey)
++                .fixedSize(horizontal: false, vertical: true)
++            HStack(spacing: 10) {
++                if ready {
++                    Label("Ready", systemImage: "checkmark.circle.fill").foregroundStyle(DockPalette.green)
++                    Button("Restart Session to Load Them") { restart() }
++                        .help("Claude reads skills and agents when a session starts. Your conversation carries on.")
++                } else {
++                    Button("Set Up for \(projectName)") { setUp(g) }
++                        .buttonStyle(DockFilledButton(color: DockPalette.green))
++                }
++                Spacer()
++                Button("Details…") { DockAgentsWindow.shared.show(page: .goals) }.buttonStyle(.link)
++                    .help("What this Mac still needs for this goal, and more prompts")
++            }
++            Text("Only this project gets them: other projects are left alone. Remove them any time in Goals.")
++                .font(.caption).foregroundStyle(DockPalette.grey)
++        }
++    }
++
++    // MARK: 3. Try this
++
++    private func tryCard(_ g: DockGoal) -> some View {
++        card(3, "Try this") {
++            TextField("", text: $prompt, axis: .vertical)
++                .lineLimit(3...8)
++                .textFieldStyle(.roundedBorder)
++                .font(.system(.callout, design: .monospaced))
++            HStack(spacing: 10) {
++                Button("Type Into Session") { typeIn(prompt) }
++                    .buttonStyle(DockFilledButton(color: DockPalette.blue))
++                    .disabled(prompt.isEmpty)
++                    .help("Types it at \(name)'s prompt. Nothing is sent until you press Return.")
++                Button("Copy") { copy(prompt) }.disabled(prompt.isEmpty)
++                Spacer()
++            }
++            let more = g.examples.filter { $0 != prompt }.prefix(3)
++            if !more.isEmpty {
++                Text("Next steps:").font(.caption).foregroundStyle(DockPalette.grey).padding(.top, 4)
++                ForEach(Array(more), id: \.self) { e in
++                    HStack(alignment: .top, spacing: 8) {
++                        Text("› " + e).font(.caption).foregroundStyle(DockPalette.text)
++                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
++                        Spacer(minLength: 4)
++                        Button("Use") { prompt = e }.controlSize(.small)
++                    }
++                }
++            }
++        }
++    }
++
++    // MARK: Parts
++
++    private func card<Content: View>(_ n: Int, _ title: String, @ViewBuilder _ content: () -> Content) -> some View {
++        VStack(alignment: .leading, spacing: 10) {
++            HStack(spacing: 8) {
++                Text("\(n)").font(.caption.weight(.bold)).foregroundStyle(DockPalette.base)
++                    .frame(width: 20, height: 20).background(Circle().fill(DockPalette.blue))
++                Text(title).font(.headline).foregroundStyle(DockPalette.text)
++            }
++            content()
++        }
++        .padding(14)
++        .frame(maxWidth: .infinity, alignment: .leading)
++        .background(RoundedRectangle(cornerRadius: 8).fill(DockPalette.mantle))
++    }
++
++    // MARK: Actions
++
++    private func refresh() {
++        guard let goal else { ready = false; return }
++        ready = DockGoalCoach.isSetUp(goal, in: dir)
++        if prompt.isEmpty { prompt = DockGoals.starter(goal, what: what) }
++    }
++
++    private func ask() {
++        asking = true
++        error = nil
++        DockGoalCoach.ask(what, goals: all) { answer in
++            asking = false
++            guard let answer else {
++                error = "Claude didn't answer. Is it signed in? Pick a goal yourself for now."
++                return
++            }
++            chosen = answer.goal.id
++            prompt = answer.prompt
++            note = "Claude picked \(answer.goal.title)."
++            refresh()
++        }
++    }
++
++    private func setUp(_ g: DockGoal) {
++        do {
++            let n = try DockGoalCoach.setUp(g, in: dir)
++            coach.set(sessionId, goal: g.id, what: what)
++            error = nil
++            note = "Added \(n) to \(projectName). Restart the session so it loads them."
++        } catch {
++            self.error = "Could not set it up: \(error.localizedDescription)"
++        }
++        refresh()
++    }
++
++    private func restart() {
++        guard let goal else { return }
++        coach.set(sessionId, goal: goal.id, what: what)
++        guard let row = DockSessions.shared.rows.first(where: { $0.sessionId == sessionId }) else {
++            error = "The session has closed."
++            return
++        }
++        DockSessions.shared.whenTabsOpen { DockSessions.shared.restart(row) }
++        note = "Restarting \(name). Then Type Into Session."
++    }
++
++    private func typeIn(_ text: String) {
++        if let goal, coach.goals[sessionId]?.goal != goal.id { coach.set(sessionId, goal: goal.id, what: what) }
++        if DockGoalCoach.typeIn(sessionId, text) {
++            error = nil
++            note = "Typed into \(name). Read it, then press Return there."
++        } else {
++            error = "Couldn't find \(name)'s tab: copy it instead."
++        }
++    }
++
++    private func copy(_ text: String) {
++        NSPasteboard.general.clearContents()
++        NSPasteboard.general.setString(text, forType: .string)
++        note = "Copied."
++        error = nil
++    }
++}
 diff --git a/macos/Sources/Features/Dock/DockGoals.swift b/macos/Sources/Features/Dock/DockGoals.swift
 new file mode 100644
-index 000000000..0a6866f12
+index 000000000..9158965cd
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockGoals.swift
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,270 @@
 +import Foundation
 +
 +/// Goals: say what you want help with (build iOS apps, get code reviewed…)
@@ -7961,6 +8336,14 @@ index 000000000..0a6866f12
 +    let checks: [Check]
 +    /// Prompts to paste into a session once it's set up.
 +    let examples: [String]
++    /// Words in what someone says they're doing that point here ("iphone",
++    /// "vulnerab"): each matches the start of a word; with a space, a phrase.
++    var keywords: [String]? = nil
++    /// Files or folders in a project's top folder that point here
++    /// ("*.xcodeproj", "build.gradle").
++    var markers: [String]? = nil
++    /// The first prompt, with {what} for their own words.
++    var starter: String? = nil
 +
 +    /// The fix is a command to paste, not a thing to do.
 +    static func isCommand(_ fix: String) -> Bool {
@@ -7989,6 +8372,96 @@ index 000000000..0a6866f12
 +    static func load(_ url: URL) -> DockGoals? {
 +        guard let data = try? Data(contentsOf: url) else { return nil }
 +        return try? JSONDecoder().decode(DockGoals.self, from: data)
++    }
++
++    // MARK: Matching what someone says
++
++    /// The words of `text`, lowercased: letters, digits and the marks in
++    /// "c#", "c++" and ".net", so they can match.
++    static func words(_ text: String) -> [String] {
++        text.lowercased().split { !($0.isLetter || $0.isNumber || "#+.".contains($0)) }
++            .map { w in w.hasSuffix(".") ? String(w.dropLast()) : String(w) }
++            .filter { !$0.isEmpty }
++    }
++
++    /// Does `marker` ("*.xcodeproj", "package.json") name one of `files`?
++    static func marks(_ marker: String, _ files: [String]) -> Bool {
++        let m = marker.lowercased()
++        if m.hasPrefix("*") { return files.contains { $0.lowercased().hasSuffix(m.dropFirst()) } }
++        return files.contains { $0.lowercased() == m }
++    }
++
++    /// The goals that fit, best first: a keyword in what they said counts
++    /// (a phrase more than a word), the project's files settle ties. Empty
++    /// when nothing they said fits.
++    static func match(_ text: String, goals: [DockGoal], files: [String] = []) -> [DockGoal] {
++        let ws = words(text)
++        guard !ws.isEmpty else { return [] }
++        let joined = " " + ws.joined(separator: " ") + " "
++        var scored: [(goal: DockGoal, score: Int, order: Int)] = []
++        for (i, g) in goals.enumerated() {
++            var score = 0
++            for k in g.keywords ?? [] {
++                let k = k.lowercased()
++                if k.contains(" ") {
++                    if joined.contains(" " + k) { score += 3 }
++                } else if ws.contains(where: { $0.hasPrefix(k) }) {
++                    score += 2
++                }
++            }
++            guard score > 0 else { continue }
++            if (g.markers ?? []).contains(where: { marks($0, files) }) { score += 1 }
++            scored.append((g, score, i))
++        }
++        return scored.sorted { $0.score != $1.score ? $0.score > $1.score : $0.order < $1.order }.map(\.goal)
++    }
++
++    /// The goals a project's files point to, in the catalogue's order.
++    static func suggested(goals: [DockGoal], files: [String]) -> [DockGoal] {
++        goals.filter { ($0.markers ?? []).contains { marks($0, files) } }
++    }
++
++    /// The first prompt to try: the goal's starter with their words in it,
++    /// on one line (a newline typed into a session would send it).
++    static func starter(_ g: DockGoal, what: String) -> String {
++        let what = what.split(whereSeparator: \.isNewline).joined(separator: " ")
++            .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
++        guard let s = g.starter, !what.isEmpty else { return g.examples.first ?? "" }
++        return s.replacingOccurrences(of: "{what}", with: what)
++    }
++
++    // MARK: Asking Claude
++
++    /// What a short `claude -p` is asked, to pick a goal for a vague
++    /// description and write a first prompt for it.
++    static func askPrompt(_ text: String, goals: [DockGoal]) -> String {
++        let list = goals.map { "- \($0.id): \($0.title). Agents: \($0.agents.joined(separator: ", "))" }
++            .joined(separator: "\n")
++        return [
++            "A beginner using Claude Code described what they are working on. Pick the one goal below",
++            "that fits best, and write the first prompt they should send to Claude Code for it. The",
++            "prompt names one of that goal's agents (\"Use the X agent to ...\"), is about their work,",
++            "asks Claude to explain its plan in plain English first and to work in small steps, and is",
++            "one paragraph of at most 60 words.",
++            "",
++            "Goals:",
++            list,
++            "",
++            "What they said: " + String(text.prefix(500)),
++            "",
++            "Answer with JSON only, no other text: {\"goal\": \"<id>\", \"prompt\": \"<prompt>\"}",
++        ].joined(separator: "\n")
++    }
++
++    /// The goal and prompt in `claude -p`'s answer, if it named a goal that
++    /// exists. The JSON can come wrapped in prose or a code fence.
++    static func parseAnswer(_ text: String, goals: [DockGoal]) -> (goal: DockGoal, prompt: String)? {
++        guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end,
++              let d = try? JSONSerialization.jsonObject(with: Data(text[start...end].utf8)) as? [String: Any],
++              let id = d["goal"] as? String, let g = goals.first(where: { $0.id == id }) else { return nil }
++        let prompt = (d["prompt"] as? String ?? "").split(whereSeparator: \.isNewline).joined(separator: " ")
++            .trimmingCharacters(in: .whitespaces)
++        return (g, prompt.isEmpty ? g.examples.first ?? "" : prompt)
 +    }
 +
 +    // MARK: What this Mac has
@@ -8080,12 +8553,39 @@ index 000000000..0a6866f12
 +        saveLedger(map)
 +    }
 +}
++
++/// The goal set for each session: what they said they're working on and
++/// the goal it was matched to, kept across restarts (a resumed session
++/// keeps its id).
++struct DockSessionGoal: Codable, Equatable {
++    var goal: String
++    var what: String
++    var date: Date
++
++    static var url = FileManager.default.homeDirectoryForCurrentUser
++        .appendingPathComponent(".local/state/ghostty-dock/session-goals.json")
++
++    static func load() -> [String: DockSessionGoal] {
++        guard let data = try? Data(contentsOf: url),
++              let map = try? JSONDecoder().decode([String: DockSessionGoal].self, from: data) else { return [:] }
++        return map
++    }
++
++    /// Saves the map, keeping the newest 300.
++    static func save(_ map: [String: DockSessionGoal]) {
++        let kept = map.count > 300
++            ? Dictionary(uniqueKeysWithValues: map.sorted { $0.value.date > $1.value.date }.prefix(300).map { ($0.key, $0.value) })
++            : map
++        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
++        if let data = try? JSONEncoder().encode(kept) { try? data.write(to: url, options: .atomic) }
++    }
++}
 diff --git a/macos/Sources/Features/Dock/DockGoalsView.swift b/macos/Sources/Features/Dock/DockGoalsView.swift
 new file mode 100644
-index 000000000..e189deaa2
+index 000000000..73b521b8f
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockGoalsView.swift
-@@ -0,0 +1,436 @@
+@@ -0,0 +1,451 @@
 +import AppKit
 +import SwiftUI
 +
@@ -8104,6 +8604,8 @@ index 000000000..e189deaa2
 +    @State private var checking: Set<String> = []
 +    @State private var note: String?
 +    @State private var error: String?
++    /// What they said they're working on: picks the goal that fits.
++    @State private var describe = ""
 +
 +    private let goals = DockGoals.shared
 +    private let catalog = DockAgentCatalog.shared
@@ -8167,6 +8669,19 @@ index 000000000..e189deaa2
 +                Text("What do you want help with?")
 +                    .font(.headline).foregroundStyle(DockPalette.text)
 +                    .padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 4)
++                TextField("Describe it: “check my code for security issues”", text: $describe)
++                    .textFieldStyle(.roundedBorder)
++                    .padding(.horizontal, 8).padding(.bottom, 4)
++                    .onChange(of: describe) { text in
++                        let files = target.isEmpty ? [] : (try? FileManager.default.contentsOfDirectory(atPath: target)) ?? []
++                        if let best = DockGoals.match(text, goals: goals.goals, files: files).first { chosen = best.id }
++                    }
++                if let row = sessions.rows.first(where: \.selected), row.sessionId != nil {
++                    Button { DockGoalCoach.shared.show(row) } label: {
++                        Label("Set a goal for \(row.name)…", systemImage: "scope")
++                    }
++                    .buttonStyle(.link).padding(.horizontal, 8).padding(.bottom, 4)
++                }
 +                ForEach(goals.goals) { g in
 +                    let ready = isSetUp(g)
 +                    HStack(spacing: 10) {
@@ -18600,10 +19115,10 @@ index 000000000..c9cd5d7ce
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 000000000..1b9465b20
+index 000000000..082c7c0b4
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,2017 @@
+@@ -0,0 +1,2036 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -18664,6 +19179,7 @@ index 000000000..1b9465b20
 +    @ObservedObject var notices = DockNotices.shared
 +    @ObservedObject var login = DockLogin.shared
 +    @ObservedObject var remote = DockRemoteReconnect.shared
++    @ObservedObject var coach = DockGoalCoach.shared
 +    @State private var showNotices = false
 +    /// What the header button under the pointer does, shown under the header.
 +    @State private var headerTip: String?
@@ -18804,6 +19320,7 @@ index 000000000..1b9465b20
 +                    context: row.sessionId.flatMap { model.contexts[$0] },
 +                    remote: row.sessionId.flatMap { remote.states[$0] },
 +                    peer: row.sessionId.flatMap { model.peerMarks[$0] },
++                    goal: coach.goal(row.sessionId),
 +                    workspace: showWorkspace ? model.workspaces[row.key] : nil,
 +                    compacting: row.sessionId.map(model.compacting.contains) ?? false,
 +                    compactQueued: row.sessionId.map(model.pendingCompact.contains) ?? false,
@@ -19417,6 +19934,7 @@ index 000000000..1b9465b20
 +    var context: Int?
 +    var remote: DockRemoteReconnect.State? = nil
 +    var peer: DockCost.PeerMark? = nil
++    var goal: DockGoal? = nil
 +    var workspace: DockWorkspace?
 +    var compacting: Bool
 +    var compactQueued: Bool
@@ -19469,6 +19987,17 @@ index 000000000..1b9465b20
 +        }
 +    }
 +
++    /// The session's goal (Goal Coach): its icon; a click opens the coach.
++    @ViewBuilder private var goalIcon: some View {
++        if let goal {
++            Image(systemName: goal.icon)
++                .font(.system(size: 9, weight: .semibold))
++                .foregroundStyle(DockPalette.teal)
++                .onTapGesture { DockGoalCoach.shared.show(row) }
++                .dockTip("Goal: \(goal.title). Click for next steps")
++        }
++    }
++
 +    private func viewDiff() { DockDiffWindow.shared.show(folder: folder, name: row.name, since: row.started) }
 +
 +    var body: some View {
@@ -19503,6 +20032,7 @@ index 000000000..1b9465b20
 +                        .truncationMode(.middle)
 +                    remoteIcon
 +                    peerIcon
++                    goalIcon
 +                }
 +                TimelineView(.periodic(from: .now, by: 30)) { ctx in
 +                    Text(row.failed ? "Didn't start · see the tab" : subtitle(now: ctx.date))
@@ -19680,6 +20210,10 @@ index 000000000..1b9465b20
 +                    NSWorkspace.shared.open(URL(string: "http://localhost:\(port)")!)
 +                } label: { Self.item("Open localhost:\(port)", "globe", .systemTeal) }
 +            }
++            Button { DockGoalCoach.shared.show(row) } label: {
++                Self.item(goal == nil ? "Set a Goal…" : "Goal: \(goal!.title)…", "scope", .systemTeal)
++            }
++            .disabled(row.sessionId == nil)
 +            Button { viewDiff() } label: { Self.item("View Changes", "plusminus", .systemGreen) }.disabled(folder.isEmpty)
 +            Button { DockPromptsWindow.shared.show(sessionId: row.sessionId, name: row.name) } label: { Self.item("View Prompts", "text.bubble", .systemBlue) }
 +                .disabled(row.sessionId == nil)
