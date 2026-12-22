@@ -174,15 +174,16 @@ print(shlex.join(out))
 PY
 }
 
-# Flags with --dangerously-skip-permissions added, as every new session is
-# started (ghostty-claude-launcher), unless CLAUDE_PANEL_BYPASS_PERMISSIONS is
-# off in ~/.config/claude-panel/options or the flags already pick a mode. A
+# Flags with --dangerously-skip-permissions added when
+# CLAUDE_PANEL_BYPASS_PERMISSIONS is on in ~/.config/claude-panel/options (off
+# without a line) and the flags pick no mode of their own. A
 # session started some other way otherwise came back asking, or in auto mode.
 function with_bypass() {
     local flags="$1" opt
     opt=$(grep -E '^CLAUDE_PANEL_BYPASS_PERMISSIONS=' "$HOME/.config/claude-panel/options" 2>/dev/null | tail -1)
     opt=$(printf '%s' "${opt#*=}" | tr -d "\"' " | tr '[:upper:]' '[:lower:]')
-    case "$opt" in false|0|no|off) echo "$flags"; return ;; esac
+    # Off unless turned on (2026-12-22): no line is off.
+    case "$opt" in true|1|yes|on) ;; *) echo "$flags"; return ;; esac
     if grep -qE -- '(^| )(--dangerously-skip-permissions|--permission-mode)( |=|$)' <<<"$flags"; then
         echo "$flags"
     else

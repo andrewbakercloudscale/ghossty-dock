@@ -510,9 +510,11 @@ reports each session's status.
   state and an Allow or Open Settings button, and Grant All. An ad-hoc signed
   build loses these at each rebuild; a stable signing identity
   (`scripts/sign-id.sh`) keeps them.
-- **Permissions skipped** (Settings, App, on by default): new, restarted, moved
-  and reopened sessions start with `--dangerously-skip-permissions`, unless
-  given a `--permission-mode`. Saved as `CLAUDE_PANEL_BYPASS_PERMISSIONS` in
+- **Permissions skipped** (Settings, App, off by default): when on, new,
+  restarted, moved and reopened sessions start with
+  `--dangerously-skip-permissions`, unless given a `--permission-mode`. Off,
+  Claude Code asks as usual: on, a cloned repo's files could talk it into
+  running anything. Saved as `CLAUDE_PANEL_BYPASS_PERMISSIONS` in
   `~/.config/claude-panel/options`, which `ghostty-claude-launcher` reads too.
 - **Agents wait for a pause in your typing** (Settings, App, on by default):
   before an agent drives Chrome, a Playwright browser or the mouse, a small

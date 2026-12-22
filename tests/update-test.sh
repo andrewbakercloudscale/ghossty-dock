@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 
 # Tests which get.sh a release install's update runs (scripts/update.sh
-# --install): main's newest from GitHub, so an old install's own copy cannot
-# hold it back; this install's copy when GitHub can't be read, hands back
-# something that is not get.sh, a mirror is set, or the newest one fails.
+# --install): always this install's own copy, which the app's signature
+# covers; main's newest is never fetched, whatever GitHub serves.
 # curl, get.sh and the restart script are stand-ins in a throwaway HOME, so
 # nothing is downloaded or installed.
 
@@ -90,13 +89,10 @@ EOF
 
 function main() {
     [ $# -eq 0 ] || usage
-    check "GitHub has a newer get.sh: it runs" "$(run_update good ok '')" "newest ok"
+    check "GitHub has a newer get.sh: this install's runs, not main's" "$(run_update good ok '')" "local ok"
     check "GitHub unreachable: this install's runs" "$(run_update none ok '')" "local ok"
-    check "GitHub answers with something else: this install's runs" "$(run_update bad ok '')" "local ok"
-    check "the newest fails: this install's runs after it" "$(run_update broken ok '')" "newest local ok"
-    check "both fail: the update fails" "$(run_update broken fail '')" "newest local failed"
-    check "a mirror is set: GitHub is not asked" "$(run_update good ok 'https://example.invalid/dock')" "local ok"
-
+    check "this install's fails: the update fails" "$(run_update good fail '')" "local failed"
+    check "a mirror is set: this install's runs" "$(run_update good ok 'https://example.invalid/dock')" "local ok"
     echo
     echo "$PASSED passed, $FAILED failed"
     [ "$FAILED" -eq 0 ]

@@ -1767,7 +1767,7 @@ index 000000000..bf8c90170
 +}
 diff --git a/macos/Sources/Features/Dock/DockAgentFindView.swift b/macos/Sources/Features/Dock/DockAgentFindView.swift
 new file mode 100644
-index 000000000..0afd5794e
+index 000000000..7002d98af
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockAgentFindView.swift
 @@ -0,0 +1,442 @@
@@ -2157,7 +2157,7 @@ index 000000000..0afd5794e
 +            error = "ghostty-dock-open is not installed: run install.sh again."
 +            return
 +        }
-+        _ = DockProcess.launch("/bin/bash", [opener, "--command", DockAwake.command("claude \(DockRemote.flags(DockBypass.flags("--agent \(a.slug)"), folder: folder))"), folder],
++        _ = DockProcess.launch("/bin/bash", [opener, "--command", DockAwake.command("claude \(DockRemote.flags(DockBypass.flags("--agent " + DockHold.quote(a.slug)), folder: folder))"), folder],
 +                               log: DockLog.sessions)
 +    }
 +
@@ -3324,10 +3324,10 @@ index 000000000..3725d37a3
 +}
 diff --git a/macos/Sources/Features/Dock/DockBrowser.swift b/macos/Sources/Features/Dock/DockBrowser.swift
 new file mode 100644
-index 000000000..9cf1a39e2
+index 000000000..8911f6216
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockBrowser.swift
-@@ -0,0 +1,648 @@
+@@ -0,0 +1,656 @@
 +import AppKit
 +import SwiftUI
 +
@@ -3921,8 +3921,16 @@ index 000000000..9cf1a39e2
 +    /// $BROWSER): beside the terminal only when that is the choice, else in
 +    /// your default browser. Ask counts as the default browser here, as
 +    /// there is no click to show a menu at.
++    /// Only web and mail links: a link in a file or a page named smb:, vnc:,
++    /// file: or an app's own scheme went to NSWorkspace as it was, so a
++    /// README could start any app that claims one (2026-12-22 review).
 +    @MainActor static func openWeb(_ url: URL, in owner: AnyObject?) {
-+        if choice == .dock, DockBrowser.open(url, in: owner) { return }
++        guard ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") else {
++            DockLog.files.error("link not opened: \(url.scheme ?? "no", privacy: .public) scheme")
++            NSSound.beep()
++            return
++        }
++        if choice == .dock, url.scheme?.lowercased() != "mailto", DockBrowser.open(url, in: owner) { return }
 +        NSWorkspace.shared.open(url)
 +    }
 +
@@ -4216,15 +4224,17 @@ index 000000000..ad0b4487b
 +}
 diff --git a/macos/Sources/Features/Dock/DockBypass.swift b/macos/Sources/Features/Dock/DockBypass.swift
 new file mode 100644
-index 000000000..cf026ff9c
+index 000000000..40c13781c
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockBypass.swift
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,226 @@
 +import Foundation
 +
-+/// Every session starts with --dangerously-skip-permissions, as
-+/// ghostty-claude-launcher starts them, unless CLAUDE_PANEL_BYPASS_PERMISSIONS
-+/// is off in ~/.config/claude-panel/options or the flags already pick a mode.
++/// Sessions start with --dangerously-skip-permissions only when the user
++/// turns CLAUDE_PANEL_BYPASS_PERMISSIONS on in ~/.config/claude-panel/options
++/// (Settings, App), as ghostty-claude-launcher starts them, and the flags
++/// pick no mode of their own. Off by default since 2026-12-22: on, a cloned
++/// repo's README or CLAUDE.md could have Claude run anything unasked.
 +enum DockBypass {
 +    static func flags(_ flags: String) -> String {
 +        guard enabled else { return flags }
@@ -4241,7 +4251,17 @@ index 000000000..cf026ff9c
 +        DockOptions.set(key, on, about: "start sessions with --dangerously-skip-permissions")
 +    }
 +
-+    static var enabled: Bool { DockOptions.bool(key) }
++    /// Off unless the file says on: no line is off.
++    static var enabled: Bool {
++        guard let v = DockOptions.value(key)?.lowercased() else { return false }
++        return ["true", "1", "yes", "on"].contains(v)
++    }
++
++    /// Writes the default (off) when the file has no line for it, so the
++    /// launcher and the restart scripts, which took no line as on, agree.
++    static func writeDefault() {
++        if DockOptions.value(key) == nil { set(false) }
++    }
 +}
 +
 +/// Remote Control for new sessions, one of three ways, kept in the options
@@ -4436,10 +4456,10 @@ index 000000000..cf026ff9c
 +}
 diff --git a/macos/Sources/Features/Dock/DockCenteredTitle.swift b/macos/Sources/Features/Dock/DockCenteredTitle.swift
 new file mode 100644
-index 000000000..d48ae9a90
+index 000000000..28c2e1586
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockCenteredTitle.swift
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,69 @@
 +import AppKit
 +
 +/// The window title in the middle of the title bar. macOS 26 puts it at the
@@ -4495,10 +4515,14 @@ index 000000000..d48ae9a90
 +        label.translatesAutoresizingMaskIntoConstraints = false
 +        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 +        bar.addSubview(label)
-+        let anchor = window.standardWindowButton(.closeButton)!
++        // Level with the traffic lights; a window without a close button (or
++        // one in another view tree, which a constraint would trap on) gets
++        // the bar's middle instead of a crash.
++        let button = window.standardWindowButton(.closeButton)
++        let anchor = button.flatMap { $0.isDescendant(of: bar.window?.contentView?.superview ?? bar) ? $0 : nil }
 +        NSLayoutConstraint.activate([
 +            label.centerXAnchor.constraint(equalTo: bar.centerXAnchor),
-+            label.centerYAnchor.constraint(equalTo: anchor.centerYAnchor),
++            label.centerYAnchor.constraint(equalTo: anchor?.centerYAnchor ?? bar.centerYAnchor),
 +            label.widthAnchor.constraint(lessThanOrEqualTo: bar.widthAnchor, constant: -240),
 +        ])
 +        objc_setAssociatedObject(window, &key, label, .OBJC_ASSOCIATION_RETAIN)
@@ -9805,10 +9829,10 @@ index 000000000..b9cfd9762
 +}
 diff --git a/macos/Sources/Features/Dock/DockLog.swift b/macos/Sources/Features/Dock/DockLog.swift
 new file mode 100644
-index 000000000..19d5d6271
+index 000000000..81d113901
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockLog.swift
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,211 @@
 +import Foundation
 +import os
 +
@@ -9982,9 +10006,13 @@ index 000000000..19d5d6271
 +        DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 300) {
 +            let fm = FileManager.default
 +            let dir = fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/state/ghostty-dock")
-+            for name in ["restart-dock.log", "update.log", "move-to-dock.log", "sessions-snapshot.tsv", "hold-exits.log"] {
++            // Every log something appends to: the last five grew for good
++            // (2026-12-22 review). A crash report is many lines, so more kept.
++            for name in ["restart-dock.log", "update.log", "move-to-dock.log", "sessions-snapshot.tsv", "hold-exits.log",
++                         "stalls.log", "hold-stalls.log", "rc-reconnect.log", "rc-titles.log"] {
 +                trim(dir.appendingPathComponent(name), keep: 2000)
 +            }
++            trim(dir.appendingPathComponent("crashes.log"), keep: 20000)
 +            let weekAgo = Date().addingTimeInterval(-7 * 86400)
 +            var removed = 0
 +            for sub in ["lineage", "tabs"] {
@@ -10243,10 +10271,10 @@ index 000000000..d7daf7dbc
 +}
 diff --git a/macos/Sources/Features/Dock/DockLogsSettings.swift b/macos/Sources/Features/Dock/DockLogsSettings.swift
 new file mode 100644
-index 000000000..635fd750d
+index 000000000..5b20ca327
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockLogsSettings.swift
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,180 @@
 +import AppKit
 +import SwiftUI
 +
@@ -10338,6 +10366,11 @@ index 000000000..635fd750d
 +        panel.nameFieldStringValue = "ghostty-dock-logs-\(stamp).zip"
 +        panel.allowedContentTypes = [.zip]
 +        guard panel.runModal() == .OK, let dest = panel.url else { return }
++        // log show takes seconds: off the main thread, which it beachballed.
++        DispatchQueue.global(qos: .userInitiated).async { write(to: dest, includePrivate: includePrivate) }
++    }
++
++    private static func write(to dest: URL, includePrivate: Bool) {
 +        let fm = FileManager.default
 +        let tmp = fm.temporaryDirectory.appendingPathComponent("ghostty-dock-logs-\(UUID().uuidString)")
 +        let dir = tmp.appendingPathComponent("ghostty-dock-logs")
@@ -10371,9 +10404,16 @@ index 000000000..635fd750d
 +        let zip = Process()
 +        zip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
 +        zip.arguments = ["-c", "-k", "--keepParent", dir.path, dest.path]
-+        try? zip.run()
-+        zip.waitUntilExit()
-+        if zip.terminationStatus == 0 { NSWorkspace.shared.activateFileViewerSelecting([dest]) } else { NSSound.beep() }
++        // run() throws when the tool will not start; waitUntilExit() on a
++        // process that never started raises, and that would end the app.
++        var ok = false
++        if (try? zip.run()) != nil {
++            zip.waitUntilExit()
++            ok = zip.terminationStatus == 0
++        }
++        DispatchQueue.main.async {
++            if ok { NSWorkspace.shared.activateFileViewerSelecting([dest]) } else { NSSound.beep() }
++        }
 +    }
 +}
 +
@@ -11362,10 +11402,10 @@ index 000000000..52a1cd5e9
 +}
 diff --git a/macos/Sources/Features/Dock/DockPermissions.swift b/macos/Sources/Features/Dock/DockPermissions.swift
 new file mode 100644
-index 000000000..bcbd4f3bd
+index 000000000..531143f0b
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockPermissions.swift
-@@ -0,0 +1,430 @@
+@@ -0,0 +1,434 @@
 +import AppKit
 +import SwiftUI
 +import UserNotifications
@@ -11621,7 +11661,11 @@ index 000000000..bcbd4f3bd
 +        let p = Process()
 +        p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
 +        p.arguments = ["reset", "SystemPolicyAllFiles", id]
-+        try? p.run()
++        // waitUntilExit() on a process that never started raises.
++        guard (try? p.run()) != nil else {
++            DockLog.sessions.error("tccutil would not start")
++            return
++        }
 +        p.waitUntilExit()
 +    }
 +
@@ -13157,10 +13201,10 @@ index 000000000..36369243a
 +}
 diff --git a/macos/Sources/Features/Dock/DockScreenGate.swift b/macos/Sources/Features/Dock/DockScreenGate.swift
 new file mode 100644
-index 000000000..f321688a1
+index 000000000..92fdc2526
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockScreenGate.swift
-@@ -0,0 +1,190 @@
+@@ -0,0 +1,214 @@
 +import AppKit
 +import SwiftUI
 +
@@ -13229,7 +13273,27 @@ index 000000000..f321688a1
 +        timer = t
 +    }
 +
++    /// The folder is read here, not on the main thread: twice a second, and
++    /// a file scanner (Falcon, Forcepoint) can hold each read up (2026-12-22
++    /// review). One read at a time; a tick that finds one running is skipped.
++    private let readQueue = DispatchQueue(label: "ghostty-dock.screen-gate", qos: .utility)
++    private var reading = false
++
 +    private func poll() {
++        guard !reading else { return }
++        reading = true
++        let dir = dir
++        readQueue.async { [weak self] in
++            let live = Self.read(dir)
++            DispatchQueue.main.async {
++                guard let self else { return }
++                self.reading = false
++                self.update(live)
++            }
++        }
++    }
++
++    private static func read(_ dir: URL) -> [Wait] {
 +        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
 +        let now = Int(Date().timeIntervalSince1970)
 +        let live = files.filter { $0.pathExtension == "json" }
@@ -13241,13 +13305,17 @@ index 000000000..f321688a1
 +                // Go Now answering no one, so a click only reset the pause. No hook
 +                // waits past its 600 s timeout, so an older file is a dead one.
 +                let alive = pid_t(exactly: w.pid).map { kill($0, 0) == 0 } ?? false
-+                guard alive, now - w.started < Self.hookTimeout else {
++                guard alive, now - w.started < hookTimeout else {
 +                    try? FileManager.default.removeItem(at: url)
 +                    return nil
 +                }
 +                return w
 +            }
 +            .sorted { $0.started < $1.started }
++        return live
++    }
++
++    private func update(_ live: [Wait]) {
 +        // Forget answers whose wait has ended; a new wait has a new key.
 +        answered.formIntersection(live.map(\.key))
 +        let found = live.filter { !answered.contains($0.key) }
@@ -13353,10 +13421,10 @@ index 000000000..f321688a1
 +}
 diff --git a/macos/Sources/Features/Dock/DockScreenshots.swift b/macos/Sources/Features/Dock/DockScreenshots.swift
 new file mode 100644
-index 000000000..b067b48d3
+index 000000000..571b57191
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockScreenshots.swift
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,53 @@
 +import AppKit
 +import SwiftUI
 +
@@ -13375,9 +13443,12 @@ index 000000000..b067b48d3
 +    static func set(toClipboard on: Bool) {
 +        let args = on ? ["write", "com.apple.screencapture", "target", "-string", "clipboard"]
 +            : ["delete", "com.apple.screencapture", "target"]
-+        run("/usr/bin/defaults", args)
-+        // The screenshot service reads the setting when it starts.
-+        run("/usr/bin/killall", ["SystemUIServer"])
++        // Off the main thread: a SwiftUI onChange waited on both tools.
++        DispatchQueue.global(qos: .userInitiated).async {
++            run("/usr/bin/defaults", args)
++            // The screenshot service reads the setting when it starts.
++            run("/usr/bin/killall", ["SystemUIServer"])
++        }
 +    }
 +
 +    private static func run(_ tool: String, _ args: [String]) {
@@ -13386,7 +13457,8 @@ index 000000000..b067b48d3
 +        p.arguments = args
 +        p.standardOutput = FileHandle.nullDevice
 +        p.standardError = FileHandle.nullDevice
-+        try? p.run()
++        // waitUntilExit() on a process that never started raises.
++        guard (try? p.run()) != nil else { return }
 +        p.waitUntilExit()
 +    }
 +}
@@ -14005,10 +14077,10 @@ index 000000000..be7fe2398
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 000000000..aef8c5d94
+index 000000000..4344b7d2e
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2671 @@
+@@ -0,0 +1,2678 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -14491,6 +14563,7 @@ index 000000000..aef8c5d94
 +        refreshMovable()
 +        DockHousekeeping.run()
 +        DockRemote.writeDefault()
++        DockBypass.writeDefault()
 +        startSessionRestore()
 +        watchSessions()
 +        MainActor.assumeIsolated {
@@ -15016,12 +15089,12 @@ index 000000000..aef8c5d94
 +    /// to their transcript in the last 15 minutes, as DockAgents.Agent.live.
 +    private func refreshAgentsRunning() {
 +        let files = rows.compactMap { r in r.sessionId.flatMap { sid in transcript(sid).map { (sid, $0) } } }
++        // checkStatus has its own 1 s timer; running it here too doubled it.
 +        quietScreens = checkSpinners()
-+        checkStatus()
 +        let working = Set(rows.compactMap { row -> String? in
 +            guard let sid = row.sessionId, done.contains(sid),
 +                  let view = row.controller.flatMap({ $0.focusedSurface ?? $0.surfaceTree.first }),
-+                  Self.working(view.cachedVisibleContents.get()) else { return nil }
++                  Self.working(screen(view)) else { return nil }
 +            return sid
 +        })
 +        if working != resumed {
@@ -15075,7 +15148,7 @@ index 000000000..aef8c5d94
 +            // or the screen shows it working after all.
 +            let shown = spinnerGone[sid].map { $0.since == since && $0.count >= 3 } ?? false
 +            guard row.status == .running || shown else { continue }
-+            guard !Self.working(view.cachedVisibleContents.get()) else { continue }
++            guard !Self.working(screen(view)) else { continue }
 +            if shown {
 +                next[sid] = spinnerGone[sid]
 +                stopped.insert(sid)
@@ -15370,7 +15443,8 @@ index 000000000..aef8c5d94
 +
 +    private var screens: [String: (at: Date, text: String)] = [:]
 +
-+    /// A terminal's screen for refresh(), read at most every 3 s. Reading
++    /// A terminal's screen for refresh() and the 3 s checks, read at most
++    /// every 3 s. Reading
 +    /// one waits on that terminal's lock, and refresh runs twice a second
 +    /// on the main thread: reading every idle tab's screen each time was
 +    /// most of a 2026-12-11 freeze. A trust prompt or a background-script
@@ -16318,6 +16392,11 @@ index 000000000..aef8c5d94
 +            DockLog.sessions.error("ghostty-dock-open is not installed: cannot reopen \(c.name, privacy: .public)")
 +            return false
 +        }
++        // The id goes into a shell command: a UUID, nothing else.
++        guard c.sessionId.range(of: "^[A-Za-z0-9-]+$", options: .regularExpression) != nil else {
++            DockLog.sessions.error("reopen: not a session id: \(c.sessionId, privacy: .public)")
++            return false
++        }
 +        DockLog.sessions.notice("reopen \(c.name, privacy: .public) (\(c.sessionId, privacy: .public))")
 +        DockHistory.shared.remove(c.sessionId)
 +        return DockProcess.launch("/bin/bash", [opener, "--command",
@@ -16682,7 +16761,7 @@ index 000000000..aef8c5d94
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 000000000..7e205318f
+index 000000000..07c37fbd0
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
 @@ -0,0 +1,763 @@
@@ -17247,7 +17326,7 @@ index 000000000..7e205318f
 +                Toggle("Start every session with permissions skipped", isOn: Binding(
 +                    get: { skipPermissions }, set: { skipPermissions = $0; DockBypass.set($0) }))
 +                    .onAppear { skipPermissions = DockBypass.enabled }
-+                Text("New, restarted, moved and reopened sessions start with --dangerously-skip-permissions, unless they were given a --permission-mode. A running session changes when it is next restarted. Saved in ~/.config/claude-panel/options, which your launcher reads too.")
++                Text("Off by default. On, new, restarted, moved and reopened sessions start with --dangerously-skip-permissions, unless they were given a --permission-mode: Claude then runs commands without asking, including ones a cloned repo's files talk it into. A running session changes when it is next restarted. Saved in ~/.config/claude-panel/options, which your launcher reads too.")
 +                    .font(.callout)
 +                Picker("Remote Control for new sessions", selection: Binding(
 +                    get: { remoteMode }, set: { remoteMode = $0; DockRemote.setMode($0) })) {
@@ -20725,10 +20804,10 @@ index 000000000..2d25cf467
 +}
 diff --git a/macos/Sources/Features/Dock/DockUpdates.swift b/macos/Sources/Features/Dock/DockUpdates.swift
 new file mode 100644
-index 000000000..d293506ff
+index 000000000..ca66c7d04
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUpdates.swift
-@@ -0,0 +1,463 @@
+@@ -0,0 +1,465 @@
 +import AppKit
 +import Combine
 +
@@ -20801,11 +20880,13 @@ index 000000000..d293506ff
 +    static let releaseFolder = FileManager.default.homeDirectoryForCurrentUser
 +        .appendingPathComponent(".local/share/ghostty-dock").path
 +
-+    /// The clone this was built from, else the release it was installed from,
-+    /// else the updater inside the app (build-terminal.sh puts one there), so
-+    /// a copied app, or one whose clone has gone, still checks and updates.
++    /// The clone this was built from, else the updater inside the app
++    /// (build-terminal.sh puts one there), else the release it was installed
++    /// from. The app's own copy before ~/.local/share's: the signature covers
++    /// it, where anything running as the user could rewrite the other, and it
++    /// would run with the app's permissions (2026-12-22 review).
 +    private var script: String? {
-+        [Self.source, Self.releaseFolder, Bundle.main.resourceURL?.appendingPathComponent("updater").path]
++        [Self.source, Bundle.main.resourceURL?.appendingPathComponent("updater").path, Self.releaseFolder]
 +            .compactMap { $0 }
 +            .map { ($0 as NSString).appendingPathComponent("scripts/update.sh") }
 +            .first { FileManager.default.isExecutableFile(atPath: $0) }
@@ -24204,10 +24285,10 @@ index 000000000..45ce613b7
 +}
 diff --git a/macos/Sources/Features/Dock/DockViewer.swift b/macos/Sources/Features/Dock/DockViewer.swift
 new file mode 100644
-index 000000000..8aa0e2f86
+index 000000000..93eea616d
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockViewer.swift
-@@ -0,0 +1,368 @@
+@@ -0,0 +1,390 @@
 +import AppKit
 +import UniformTypeIdentifiers
 +import WebKit
@@ -24305,6 +24386,19 @@ index 000000000..8aa0e2f86
 +            ?? TerminalController.all.first else { return ["ok": false, "error": "no terminal window is open"] }
 +        model(for: owner).open(url, show: show)
 +        return ["ok": true, "path": url.path]
++    }
++
++    /// Whether opening the file would run something: an executable, an app
++    /// or installer, or a script macOS hands to Terminal or Script Editor.
++    static func runnable(_ file: URL) -> Bool {
++        let ext = file.pathExtension.lowercased()
++        if ["app", "command", "tool", "terminal", "sh", "zsh", "bash", "csh", "ksh", "fish",
++            "pkg", "mpkg", "scpt", "scptd", "applescript", "workflow", "action", "jar",
++            "py", "rb", "pl", "php", "js", "dylib", "kext", "prefpane", "saver", "webloc",
++            "inetloc", "fileloc", "dmg", "iso", "url", "mobileconfig"].contains(ext) { return true }
++        var dir: ObjCBool = false
++        if FileManager.default.fileExists(atPath: file.path, isDirectory: &dir), dir.boolValue { return true }
++        return FileManager.default.isExecutableFile(atPath: file.path)
 +    }
 +
 +    /// A local file, not too big, that is Markdown, an image or PDF, or text.
@@ -24563,7 +24657,16 @@ index 000000000..8aa0e2f86
 +        }
 +        decisionHandler(.cancel)
 +        if let file = DockViewerScheme.file(of: url) {
-+            if DockViewer.viewable(file) || DockViewer.isFolder(file) { open(file.standardizedFileURL) } else { NSWorkspace.shared.open(file) }
++            if DockViewer.viewable(file) || DockViewer.isFolder(file) {
++                open(file.standardizedFileURL)
++            } else if DockViewer.runnable(file) {
++                // A program, script or app linked from a file (a cloned
++                // repo's README, say) is shown in Finder, never run: a clone
++                // has no quarantine flag for Gatekeeper to stop it.
++                NSWorkspace.shared.activateFileViewerSelecting([file])
++            } else {
++                NSWorkspace.shared.open(file)
++            }
 +        } else {
 +            DockLinkMenu.openWeb(url, in: owner)
 +        }

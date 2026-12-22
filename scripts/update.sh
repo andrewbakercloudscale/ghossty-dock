@@ -228,22 +228,6 @@ function sync_vendor() {
     log "vendor/ghostty now has the new patch"
 }
 
-# The get.sh to install with: main's newest, so an old install is not held
-# back by its own copy's bugs (a certificate it does not know yet, a broken
-# step). The same trust as the one-line install: GitHub over HTTPS, where the
-# release itself comes from. Mirrors and offline Macs use the copy here.
-function newest_get_sh() {
-    local tmp="$1" local_copy="$ROOT/get.sh"
-    if [ -z "$DOCK_UPDATE_URL" ] &&
-        curl -fsSL --proto '=https' --max-time 30 -o "$tmp" \
-            "https://raw.githubusercontent.com/$REPO/$BRANCH/get.sh" 2>/dev/null &&
-        head -1 "$tmp" | grep -q '^#!.*bash' && grep -q '^SIGNERS=(' "$tmp" && bash -n "$tmp" 2>/dev/null; then
-        echo "$tmp"
-    else
-        echo "$local_copy"
-    fi
-}
-
 function install() {
     local now="$1"
     if [ -f "$LOCK" ] && kill -0 "$(cat "$LOCK")" 2>/dev/null; then
@@ -256,26 +240,11 @@ function install() {
     log "updating"
     if $RELEASE; then
         log "downloading the latest release"
-        local tmp get_sh
-        tmp=$(mktemp "${TMPDIR:-/tmp}/ghostty-dock-get.XXXXXX") || fail "could not create a temporary file"
-        get_sh=$(newest_get_sh "$tmp")
-        if [ "$get_sh" = "$tmp" ]; then
-            log "using the newest get.sh from GitHub"
-            # A bug in main's get.sh must not stop an update this install's
-            # own copy could do: try that once before giving up.
-            if ! bash "$tmp" --no-open >>"$LOG" 2>&1; then
-                log "the newest get.sh failed; trying this install's get.sh"
-                get_sh="$ROOT/get.sh"
-            else
-                get_sh=""
-            fi
-        else
-            log "using this install's get.sh"
-        fi
-        rm -f "$tmp"
-        if [ -n "$get_sh" ]; then
-            bash "$get_sh" --no-open >>"$LOG" 2>&1 || fail "the download or install failed; see $LOG"
-        fi
+        # This install's own get.sh: inside the app it is covered by the app's
+        # signature, and it pins the certificates a release must be signed
+        # with. main's newest was fetched and run before (2026-12-22 review):
+        # one bad push to main would have reached every install's next update.
+        bash "$ROOT/get.sh" --no-open >>"$LOG" 2>&1 || fail "the download or install failed; see $LOG"
         restart "$now"
         return
     fi

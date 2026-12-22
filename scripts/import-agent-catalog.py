@@ -10,7 +10,7 @@ the licences and notices beside it.
 
     scripts/import-agent-catalog.py [~/Desktop/github/claude-traffic-light] [ref]
 """
-import gzip, json, os, shutil, subprocess, sys, zlib
+import gzip, json, os, re, shutil, subprocess, sys, zlib
 
 repo = os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else "~/Desktop/github/claude-traffic-light")
 ref = sys.argv[2] if len(sys.argv) > 2 else "origin/main"
@@ -28,6 +28,10 @@ plexiform = subprocess.run(["git", "-C", repo, "rev-parse", "--short", ref], che
 agents = []
 for a in catalog["agents"]:
     if not a.get("primary"):
+        continue
+    # The slug becomes a file name and part of a shell command (--agent).
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", a["slug"]):
+        print(f"skipped {a['id']}: slug {a['slug']!r} is not lowercase letters, digits and hyphens", file=sys.stderr)
         continue
     agents.append({
         "id": a["id"], "name": a["name"], "slug": a["slug"], "description": a["description"],

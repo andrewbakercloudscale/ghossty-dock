@@ -237,9 +237,9 @@ print(shlex.join(out))
 PY
 }
 
-# Flags with --dangerously-skip-permissions added, as every new session is
-# started (ghostty-claude-launcher), unless CLAUDE_PANEL_BYPASS_PERMISSIONS is
-# off in ~/.config/claude-panel/options or the flags already pick a mode. A
+# Flags with --dangerously-skip-permissions added when
+# CLAUDE_PANEL_BYPASS_PERMISSIONS is on in ~/.config/claude-panel/options (off
+# without a line) and the flags pick no mode of their own. A
 # session started some other way otherwise came back asking, or in auto mode.
 # The option with_bypass goes by, read once: it was five processes per
 # session per save. Called before a loop, as with_bypass runs in $(...).
@@ -253,7 +253,8 @@ function load_bypass_opt() {
     opt="${opt//[\"\' ]/}"
     rc="${rc//[\"\' ]/}"
     # Lowercase without tr: bash 3.2 has no ${opt,,}.
-    case "$opt" in [Ff][Aa][Ll][Ss][Ee] | 0 | [Nn][Oo] | [Oo][Ff][Ff]) BYPASS_OPT=off ;; *) BYPASS_OPT="$opt" ;; esac
+    # Off unless turned on (2026-12-22): no line is off.
+    case "$opt" in [Tt][Rr][Uu][Ee] | 1 | [Yy][Ee][Ss] | [Oo][Nn]) BYPASS_OPT=on ;; *) BYPASS_OPT=off ;; esac
     case "$rc" in
         [Ff][Aa][Ll][Ss][Ee] | 0 | [Nn][Oo] | [Oo][Ff][Ff]) REMOTE_OPT=off ;;
         [Rr][Ee][Pp][Oo]) REMOTE_OPT=repo ;;

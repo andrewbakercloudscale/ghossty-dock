@@ -61,6 +61,7 @@ Options are saved to ${DOCK_USER_CONF:-~/.config/ghostty-dock/update.conf} for l
 
 environment:
     GHOSTTY_DOCK_ZIP_URL   one release zip to install, from anywhere (not saved)
+    GHOSTTY_DOCK_INSECURE  1: install that zip even unchecked or unsigned
 
 dependencies: ${DEPENDENCIES[@]}
 
@@ -196,6 +197,7 @@ function verify_checksum() {
     local name="$1" file="$2" want got
     if [ -n "${GHOSTTY_DOCK_ZIP_URL:-}" ]; then
         if ! curl -fsSL --proto '=https' --tlsv1.2 -o "$file.sum" "$GHOSTTY_DOCK_ZIP_URL.sha256"; then
+            [ "${GHOSTTY_DOCK_INSECURE:-}" = 1 ] || die "no checksum beside $GHOSTTY_DOCK_ZIP_URL (GHOSTTY_DOCK_INSECURE=1 installs it unchecked)"
             warn "no checksum beside $GHOSTTY_DOCK_ZIP_URL; not verified"
             return 0
         fi
@@ -211,7 +213,7 @@ function verify_checksum() {
 
 # The app must be signed by a trusted certificate: the config's signers if
 # it names any, else the maintainer's. Never waved through, except a zip
-# from GHOSTTY_DOCK_ZIP_URL with no signers configured.
+# from GHOSTTY_DOCK_ZIP_URL with no signers configured and GHOSTTY_DOCK_INSECURE=1.
 function verify_signer() {
     local app="$1" req="" sha
     local trusted=(${DOCK_UPDATE_SIGNERS[@]+"${DOCK_UPDATE_SIGNERS[@]}"})
@@ -220,8 +222,8 @@ function verify_signer() {
         req+="${req:+ or }certificate leaf = H\"$sha\""
     done
     codesign --verify --deep --strict -R "=$req" "$app" 2>/dev/null && return 0
-    if [ -n "${GHOSTTY_DOCK_ZIP_URL:-}" ] && [ ${#DOCK_UPDATE_SIGNERS[@]} -eq 0 ]; then
-        warn "$GHOSTTY_DOCK_ZIP_URL is not signed by a known Ghostty Dock certificate"
+    if [ -n "${GHOSTTY_DOCK_ZIP_URL:-}" ] && [ ${#DOCK_UPDATE_SIGNERS[@]} -eq 0 ] && [ "${GHOSTTY_DOCK_INSECURE:-}" = 1 ]; then
+        warn "$GHOSTTY_DOCK_ZIP_URL is not signed by a known Ghostty Dock certificate (GHOSTTY_DOCK_INSECURE=1)"
         return 0
     fi
     local leaf certs
@@ -333,7 +335,16 @@ function main() {
     else
         say "Installing"
     fi
-    bash "$DEST/install.sh" || die "install.sh failed (see above)"
+    # A release's installer runs from inside the app, where the signature just
+    # checked covers it: the zip's loose install.sh has only the checksum
+    # published beside it (2026-12-22 review). A build from source has no
+    # signed app, and older releases no copy inside.
+    local setup="$DEST/Ghostty Dock.app/Contents/Resources/setup/install.sh"
+    if [ -f "$setup" ]; then
+        DOCK_SOURCE_APP="$DEST/Ghostty Dock.app" bash "$setup" || die "install.sh failed (see above)"
+    else
+        bash "$DEST/install.sh" || die "install.sh failed (see above)"
+    fi
 
     if ! command -v claude >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/claude" ]; then
         echo
