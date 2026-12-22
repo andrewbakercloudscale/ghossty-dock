@@ -29,8 +29,10 @@ DEST="$HOME/.local/share/ghostty-dock"
 # file. release.sh refuses to publish an app signed by anything else. Add a
 # new certificate here (and release once) before switching to it. A mirror
 # re-signed with its own identity lists that certificate in "signers".
+# Only the Developer ID: releases from 1.0.419 on are signed with it, and the
+# release Mac's own self-signed certificate, which signed earlier ones, is no
+# longer trusted (a copy of its key could sign an app every Mac would take).
 SIGNERS=(
-    cd657e31a5b785053512ed8d8303656588a89dc4 # Ghostty Dock Local (release Mac)
     66e498d4cb375533069a5346ce6290052f92c971 # Developer ID Application: Andrew Baker (6FFVAKTKNB)
 )
 # The app in ~/Applications, or in /Applications when dragged there from the disk image.

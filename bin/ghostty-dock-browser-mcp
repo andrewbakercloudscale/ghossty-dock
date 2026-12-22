@@ -21,13 +21,24 @@ const os = require('node:os');
 const path = require('node:path');
 
 const MCP = 'chrome-devtools-mcp@1.11.0';
-const BROWSER = '127.0.0.1:9223';
+const fs = require('node:fs');
+// Ghostty Dock picks a free debugging port each time Chromium starts and
+// writes it here (this user's only); 9223 is the one older builds used.
+const PORT_FILE = path.join(os.homedir(), '.local/state/ghostty-dock/browser-port');
+function browser() {
+  let port = 9223;
+  try {
+    const n = parseInt(fs.readFileSync(PORT_FILE, 'utf8'), 10);
+    if (n > 0 && n < 65536) port = n;
+  } catch {}
+  return `127.0.0.1:${port}`;
+}
 const DOCK = path.join(os.homedir(), '.local/bin/ghostty-dock');
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 function usage() {
   console.log(`
-Claude Code MCP server for Ghostty Dock's browser: ${MCP} on ${BROWSER},
+Claude Code MCP server for Ghostty Dock's browser: ${MCP} on its debugging port,
 starting the browser beside this tab on the first tool call.
 
 usage: ghostty-dock-browser-mcp     (run by Claude Code over stdio)
@@ -51,7 +62,7 @@ function retype(text) {
 // the user closed the browser's tabs.
 function hasPage() {
   try {
-    const list = execFileSync('curl', ['-fs', '--max-time', '1', `http://${BROWSER}/json/list`]).toString();
+    const list = execFileSync('curl', ['-fs', '--max-time', '1', `http://${browser()}/json/list`]).toString();
     return JSON.parse(list).some(target => target.type === 'page');
   } catch {
     return false;
@@ -130,8 +141,9 @@ function readFrames(socket, onMessage, onClose) {
 function startRelay() {
   const server = http.createServer(async (req, res) => {
     try {
-      const upstream = await fetch(`http://${BROWSER}${req.url}`);
-      const body = (await upstream.text()).replaceAll(`ws://${BROWSER}`, `ws://127.0.0.1:${server.address().port}`);
+      const target = browser();
+      const upstream = await fetch(`http://${target}${req.url}`);
+      const body = (await upstream.text()).replaceAll(`ws://${target}`, `ws://127.0.0.1:${server.address().port}`);
       res.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') ?? 'application/json' });
       res.end(body);
     } catch (e) {
@@ -140,7 +152,7 @@ function startRelay() {
     }
   });
   server.on('upgrade', (req, socket) => {
-    const upstream = new WebSocket(`ws://${BROWSER}${req.url}`);
+    const upstream = new WebSocket(`ws://${browser()}${req.url}`);
     const early = [];
     let open = false;
     const close = () => {

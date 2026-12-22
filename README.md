@@ -666,8 +666,9 @@ quits.
 Every Claude Code session in a Ghostty Dock tab knows it is there and can
 drive it. `install.sh` adds the **dock-browser** tools for every Claude Code
 (`claude mcp add --scope user dock-browser`), which run `chrome-devtools-mcp`
-against the browser's debugging port, `127.0.0.1:9223` (not Chrome's usual
-9222, which a Chrome of your own may hold). They start the browser beside
+against the browser's debugging port. That port is a free one picked each
+time the browser starts, written to `~/.local/state/ghostty-dock/browser-port`
+(readable by you only), not a fixed one other programs could guess. They start the browser beside
 the session's tab the first time Claude uses them, so a session that never
 needs a browser does not start one. And a `SessionStart` hook
 (`ghostty-dock-context`) tells each session in a dock tab about the browser

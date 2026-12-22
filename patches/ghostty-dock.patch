@@ -3324,24 +3324,28 @@ index 000000000..3725d37a3
 +}
 diff --git a/macos/Sources/Features/Dock/DockBrowser.swift b/macos/Sources/Features/Dock/DockBrowser.swift
 new file mode 100644
-index 000000000..8911f6216
+index 000000000..5a857740c
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockBrowser.swift
-@@ -0,0 +1,656 @@
+@@ -0,0 +1,698 @@
 +import AppKit
 +import SwiftUI
 +
 +/// Ghostty Dock: a Chromium browser beside the terminal (⌘⇧B), one per tab,
 +/// for watching the app a session is building. Claude Code can drive it over
-+/// its debugging port: chrome-devtools-mcp --browserUrl http://127.0.0.1:9223.
-+/// Not Chrome's usual 9222: a Chrome already holding 127.0.0.1:9222 pushes
-+/// Chromium onto [::1] alone, and the URL above would drive that Chrome.
++/// its debugging port, through bin/ghostty-dock-browser-mcp. The port is a
++/// free one picked each time Chromium starts, not a fixed one any program
++/// could guess, and is written to ~/.local/state/ghostty-dock/browser-port,
++/// readable by this user only, for ghostty-dock and the dock-browser tools.
 +///
 +/// Chromium is DockBrowser.framework (browser/DockBrowser.mm in the repo),
 +/// loaded the first time a browser opens, so the app starts without it.
 +@MainActor
 +enum DockBrowser {
-+    static let port: Int32 = 9223
++    /// Picked by start(); 0 until Chromium starts.
++    private(set) static var port: Int32 = 0
++    nonisolated static let portFile = FileManager.default.homeDirectoryForCurrentUser
++        .appendingPathComponent(".local/state/ghostty-dock/browser-port")
 +    static let widthKey = "dock.browser.width"
 +    static let lastAddressKey = "dock.browser.lastAddress"
 +    /// $BROWSER in every terminal, so web links Claude Code opens come here,
@@ -3468,6 +3472,9 @@ index 000000000..8911f6216
 +            .appendingPathComponent(".local/state/ghostty-dock/browser")
 +        try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true,
 +                                                 attributes: [.posixPermissions: 0o700])
++        // Its cookies and logins: this user's only, also when made by an older build.
++        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cache.path)
++        port = freePort() ?? 9223
 +        let helper = frameworks + "/Ghostty Dock Helper.app/Contents/MacOS/Ghostty Dock Helper"
 +        let error = String(cString: unsafeBitCast(start, to: Start.self)(
 +            frameworks + "/Chromium Embedded Framework.framework", helper, cache.path, port))
@@ -3478,8 +3485,43 @@ index 000000000..8911f6216
 +            let url = note.userInfo?["url"] as? String ?? ""
 +            MainActor.assumeIsolated { adopt(view, url: url) }
 +        }
++        writePort()
 +        DockLog.tools.info("browser started, debugging port \(port)")
 +        return nil
++    }
++
++    /// A port nothing on 127.0.0.1 holds now: the kernel's pick.
++    nonisolated static func freePort() -> Int32? {
++        let fd = socket(AF_INET, SOCK_STREAM, 0)
++        guard fd >= 0 else { return nil }
++        defer { close(fd) }
++        var addr = sockaddr_in()
++        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
++        addr.sin_family = sa_family_t(AF_INET)
++        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
++        addr.sin_port = 0
++        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
++        let bound = withUnsafeMutablePointer(to: &addr) {
++            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
++                bind(fd, $0, len) == 0 && getsockname(fd, $0, &len) == 0
++            }
++        }
++        guard bound else { return nil }
++        let port = Int32(UInt16(bigEndian: addr.sin_port))
++        return port > 0 ? port : nil
++    }
++
++    /// The port for ghostty-dock and the dock-browser tools, readable by
++    /// this user only.
++    private static func writePort() {
++        let path = portFile.path
++        let tmp = path + ".tmp"
++        FileManager.default.createFile(atPath: tmp, contents: Data("\(port)\n".utf8),
++                                       attributes: [.posixPermissions: 0o600])
++        guard rename(tmp, path) == 0 else {
++            DockLog.tools.error("could not write \(path, privacy: .public)")
++            return
++        }
 +    }
 +
 +    /// A page Chromium opened itself (Claude's new_page) becomes the front
@@ -14077,10 +14119,10 @@ index 000000000..be7fe2398
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 000000000..4344b7d2e
+index 000000000..daf1ddaf6
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2678 @@
+@@ -0,0 +1,2693 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -14555,8 +14597,14 @@ index 000000000..4344b7d2e
 +            sessionSnapshot = readSessions(dir)
 +            if let names = readHoldNames() { holdNames = names }
 +        }
++        // Twice a second while a window of the app can be seen; every 2 s
++        // while none can (hidden, minimised, covered, the screen locked or
++        // asleep), when nothing on screen shows the rows.
 +        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-+            self?.refresh()
++            guard let self else { return }
++            self.ticks &+= 1
++            guard self.ticks % 4 == 0 || Self.anyWindowSeen() else { return }
++            self.refresh()
 +            DockWindowClose.reattachIfWindow()
 +        }
 +        moveTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refreshMovable() }
@@ -14564,6 +14612,8 @@ index 000000000..4344b7d2e
 +        DockHousekeeping.run()
 +        DockRemote.writeDefault()
 +        DockBypass.writeDefault()
++        // Chromium starts on a new port each launch: the last one's is stale.
++        try? FileManager.default.removeItem(at: DockBrowser.portFile)
 +        startSessionRestore()
 +        watchSessions()
 +        MainActor.assumeIsolated {
@@ -15457,6 +15507,13 @@ index 000000000..4344b7d2e
 +        if screens.count > 64 { screens = screens.filter { now.timeIntervalSince($0.value.at) < 30 } }
 +        screens[key] = (now, text)
 +        return text
++    }
++
++    private var ticks = 0
++
++    /// True when some window of the app is on screen and not wholly covered.
++    static func anyWindowSeen() -> Bool {
++        NSApp.windows.contains { $0.isVisible && $0.occlusionState.contains(.visible) }
 +    }
 +
 +    func refresh() {
