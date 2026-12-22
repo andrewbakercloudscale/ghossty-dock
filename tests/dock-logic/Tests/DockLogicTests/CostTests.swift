@@ -78,7 +78,10 @@ final class CostTests: XCTestCase {
     }
 
     func testFormat() {
-        XCTAssertEqual(DockCost.format(0.4), "$0.40")
+        XCTAssertEqual(DockCost.format(0), "$0")
+        XCTAssertEqual(DockCost.format(0.4), "<$1")
+        XCTAssertEqual(DockCost.format(0.6), "$1")
+        XCTAssertEqual(DockCost.format(49.23), "$49")
         XCTAssertEqual(DockCost.format(128.4), "$128")
     }
 
