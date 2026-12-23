@@ -36,6 +36,7 @@ function main() {
     check "new Mac: succeeds" "$?" 0
     check "new Mac: every event hooked" "$(query new '[.hooks[][] | select(any(.hooks[]; .command | endswith("ghostty-dock-hook")))] | length')" 8
     check "new Mac: screen gate" "$(query new '[.hooks.PreToolUse[] | select(any(.hooks[]; .command | endswith("ghostty-dock-screen-gate")))] | length')" 2
+    check "new Mac: repo guard" "$(query new '[.hooks.PreToolUse[] | select(any(.hooks[]; .command | endswith("ghostty-dock-repo-guard")))] | length')" 1
     check "new Mac: tui" "$(query new .tui)" default
 
     mkdir -p "$TMP/used/.claude"

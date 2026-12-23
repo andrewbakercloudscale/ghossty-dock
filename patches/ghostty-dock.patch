@@ -14360,6 +14360,31 @@ index 000000000..c178bdece
 +        }
 +    }
 +}
+diff --git a/macos/Sources/Features/Dock/DockRepoGuard.swift b/macos/Sources/Features/Dock/DockRepoGuard.swift
+new file mode 100644
+index 000000000..d4c7cdf6e
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockRepoGuard.swift
+@@ -0,0 +1,19 @@
++import Foundation
++
++/// The wrong-tab check (bin/ghostty-dock-repo-guard): a session started in
++/// one repo that reaches into a different one asks you first. On unless
++/// repo-guard-off exists in the state folder, which the hook reads.
++enum DockRepoGuard {
++    private static var off: URL { DockScreenGate.stateDir.appendingPathComponent("repo-guard-off") }
++
++    static var enabled: Bool {
++        get { !FileManager.default.fileExists(atPath: off.path) }
++        set {
++            if newValue { try? FileManager.default.removeItem(at: off) }
++            else {
++                try? FileManager.default.createDirectory(at: DockScreenGate.stateDir, withIntermediateDirectories: true)
++                FileManager.default.createFile(atPath: off.path, contents: Data())
++            }
++        }
++    }
++}
 diff --git a/macos/Sources/Features/Dock/DockSaveSchedule.swift b/macos/Sources/Features/Dock/DockSaveSchedule.swift
 new file mode 100644
 index 000000000..36369243a
@@ -17986,10 +18011,10 @@ index 000000000..8fa6e7d6a
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 000000000..6e2104fef
+index 000000000..d870a5612
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,772 @@
+@@ -0,0 +1,778 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -18163,6 +18188,7 @@ index 000000000..6e2104fef
 +    @State private var skipPermissions = DockBypass.enabled
 +    @State private var keepAwake = DockAwake.enabled
 +    @State private var keepScreenOn = DockAwake.screen
++    @State private var repoGuard = DockRepoGuard.enabled
 +    @State private var remoteMode = DockRemote.mode
 +    @AppStorage(DockSettings.holdSessionsKey) private var holdSessions = true
 +    @AppStorage(DockSettings.optimiseMemoryKey) private var optimiseMemory = DockSettings.smallMac
@@ -18553,6 +18579,11 @@ index 000000000..6e2104fef
 +                    get: { skipPermissions }, set: { skipPermissions = $0; DockBypass.set($0) }))
 +                    .onAppear { skipPermissions = DockBypass.enabled }
 +                Text("Off by default. On, new, restarted, moved and reopened sessions start with --dangerously-skip-permissions, unless they were given a --permission-mode: Claude then runs commands without asking, including ones a cloned repo's files talk it into. A running session changes when it is next restarted. Saved in ~/.config/claude-panel/options, which your launcher reads too.")
++                    .font(.callout)
++                Toggle("Check before a session works in another repo", isOn: Binding(
++                    get: { repoGuard }, set: { repoGuard = $0; DockRepoGuard.enabled = $0 }))
++                    .onAppear { repoGuard = DockRepoGuard.enabled }
++                Text("On by default. Catches a prompt typed into the wrong tab: when a session started in one repo goes to read, edit or run commands in a different repo, Claude first asks you whether the request was meant for that session. It asks once per repo per session, then carries on. A repo inside the session's own is fine, and a session started in a folder that is not a repo (to work across all your repos) is never checked. Sessions started after this update are checked; switching it off applies to them at once.")
 +                    .font(.callout)
 +                Picker("Remote Control for new sessions", selection: Binding(
 +                    get: { remoteMode }, set: { remoteMode = $0; DockRemote.setMode($0) })) {

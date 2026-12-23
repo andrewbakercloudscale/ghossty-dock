@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+
+# Claude Code PreToolUse hook: catches a prompt typed into the wrong tab.
+# A session started in a git repo that reaches into a different repo (one
+# not inside its own) is stopped once, and told to ask you whether the
+# request was meant for this session. Once asked, that repo goes through for
+# the rest of the session. A session started outside any repo (a root folder
+# such as ~/code, to work on everything) is never checked.
+#
+# Paths come from the tool's file_path / path / notebook_path, and for Bash
+# from the paths written in the command. Paths in no repo (/tmp, ~/.claude,
+# /usr/bin) are never checked. Never in Claude's way otherwise: any failure
+# lets the tool run.
+
+SCRIPT_NAME=$(basename "$0")
+STATE_DIR="${GHOSTTY_DOCK_STATE:-$HOME/.local/state/ghostty-dock}"
+SEEN_DIR="$STATE_DIR/repo-guard"
+MAX_PATHS=24   # a Bash command's paths checked, at most
+
+function usage() {
+    cat <<EOM
+
+Claude Code PreToolUse hook for Ghostty Dock: asks Claude to check with you
+before a session started in one repo works in another.
+
+usage: ${SCRIPT_NAME} < hook.json
+
+files in ${STATE_DIR}:
+    repo-guard-off      present: no checking (Settings, App)
+    repo-guard/<id>     the repos a session already asked about
+
+environment:
+    GHOSTTY_DOCK_STATE     state directory
+    GHOSTTY_DOCK_SURFACE   set by Ghostty Dock on its terminals; checks run only there
+    CLAUDE_PROJECT_DIR     set by Claude Code: the folder the session started in
+
+EOM
+    exit 1
+}
+
+# The repo holding path $1: the nearest folder up from it with a .git (a
+# folder, or a worktree's file). A path not there yet is looked up from the
+# nearest folder that is. Prints nothing outside a repo or in $HOME itself.
+function repo_of() {
+    local d=$1
+    while [ -n "$d" ] && [ "$d" != "/" ] && [ ! -d "$d" ]; do d=${d%/*}; done
+    while [ -n "$d" ] && [ "$d" != "/" ] && [ "$d" != "$HOME" ]; do
+        [ -e "$d/.git" ] && { echo "$d"; return; }
+        d=${d%/*}
+    done
+}
+
+# $1 made absolute against the folder $2, with ~ and ./.. resolved by text.
+function absolute() {
+    local p=$1 base=$2 out="" part
+    case "$p" in
+    "~") p=$HOME ;;
+    "~/"*) p="$HOME/${p#\~/}" ;;
+    /*) ;;
+    *) p="$base/$p" ;;
+    esac
+    local IFS=/
+    for part in $p; do
+        case "$part" in
+        "" | .) ;;
+        ..) out=${out%/*} ;;
+        *) out="$out/$part" ;;
+        esac
+    done
+    echo "${out:-/}"
+}
+
+function deny() {
+    jq -nc --arg why "$1" '{hookSpecificOutput: {hookEventName: "PreToolUse",
+        permissionDecision: "deny", permissionDecisionReason: $why}}'
+    exit 0
+}
+
+function main() {
+    case "${1:-}" in
+    -h | --help) usage ;;
+    esac
+    local input
+    input=$(cat) || exit 0
+    [ -n "${GHOSTTY_DOCK_SURFACE:-}${GHOSTTY_DOCK_HOLD:-}" ] || exit 0
+    [ -e "$STATE_DIR/repo-guard-off" ] && exit 0
+    command -v jq >/dev/null 2>&1 || exit 0
+
+    # Session id, cwd, then the paths to check, one per line.
+    local fields sid cwd
+    fields=$(jq -r '
+        [.session_id // "", .cwd // ""] + (
+          (.tool_input // {}) as $t
+          | if .tool_name == "Bash" then
+              [($t.command // "") | scan("(?:^|[\\s=\"'"'"'(:])((?:~|\\.\\.?)?/[A-Za-z0-9._@+~%,/-]+|~|\\.\\.)") | .[0]]
+            else [$t.file_path, $t.path, $t.notebook_path] | map(select(type == "string" and . != ""))
+            end) | .[]' <<<"$input" 2>/dev/null) || exit 0
+    { read -r sid; read -r cwd; } <<<"$fields"
+    [ -n "$sid" ] || exit 0
+    cwd=${cwd:-$PWD}
+
+    local home_repo
+    home_repo=$(repo_of "$(absolute "${CLAUDE_PROJECT_DIR:-$cwd}" /)")
+    [ -n "$home_repo" ] || exit 0
+
+    local seen="$SEEN_DIR/${sid//[^A-Za-z0-9_-]/}" p repo n=0
+    while read -r p; do
+        [ -n "$p" ] || continue
+        ((n++ < MAX_PATHS)) || break
+        repo=$(repo_of "$(absolute "$p" "$cwd")")
+        [ -n "$repo" ] || continue
+        [ "$repo" = "$home_repo" ] || [[ "$repo" == "$home_repo/"* ]] && continue
+        [ -f "$seen" ] && grep -qxF "$repo" "$seen" && continue
+        mkdir -p "$SEEN_DIR" 2>/dev/null
+        # Sessions long gone are forgotten after a week.
+        [ -f "$seen" ] || find "$SEEN_DIR" -type f -mtime +7 -delete 2>/dev/null
+        echo "$repo" >>"$seen"
+        deny "Ghostty Dock wrong-tab check: this session started in the ${home_repo##*/} repo ($home_repo), but this reaches into a different repo, ${repo##*/} ($repo). With many sessions open, people often type a prompt into the wrong tab. Before doing anything in ${repo##*/}, ask the user whether this request was meant for this session (use AskUserQuestion if you have it). If they say yes, go ahead: this check will not stop work in ${repo##*/} again in this session. If not, stop, and tell them to send it to the session for ${repo##*/}."
+    done < <(tail -n +3 <<<"$fields")
+    exit 0
+}
+
+main "$@"

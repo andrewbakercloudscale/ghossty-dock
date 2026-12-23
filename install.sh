@@ -127,14 +127,14 @@ function main() {
 function install_scripts() {
     mkdir -p "$BIN_DIR" || return 1
     local f
-    for f in ghostty-dock ghostty-dock-open ghostty-dock-hook ghostty-dock-context ghostty-dock-browser-mcp ghostty-dock-browse ghostty-dock-rc-titles ghostty-dock-screen-gate; do
+    for f in ghostty-dock ghostty-dock-open ghostty-dock-hook ghostty-dock-context ghostty-dock-browser-mcp ghostty-dock-browse ghostty-dock-rc-titles ghostty-dock-screen-gate ghostty-dock-repo-guard; do
         install -m 0755 "$ROOT/bin/$f" "$BIN_DIR/$f" || { print_error "could not install $f"; return 1; }
     done
     install -m 0755 "$ROOT/scripts/move-to-dock.sh" "$BIN_DIR/ghostty-dock-move" ||
         { print_error "could not install ghostty-dock-move"; return 1; }
     install -m 0755 "$ROOT/scripts/restart-dock.sh" "$BIN_DIR/ghostty-dock-restart" ||
         { print_error "could not install ghostty-dock-restart"; return 1; }
-    print_success "ghostty-dock, ghostty-dock-open, ghostty-dock-hook, ghostty-dock-context, ghostty-dock-browser-mcp, ghostty-dock-browse, ghostty-dock-rc-titles, ghostty-dock-screen-gate, ghostty-dock-move, ghostty-dock-restart"
+    print_success "ghostty-dock, ghostty-dock-open, ghostty-dock-hook, ghostty-dock-context, ghostty-dock-browser-mcp, ghostty-dock-browse, ghostty-dock-rc-titles, ghostty-dock-screen-gate, ghostty-dock-repo-guard, ghostty-dock-move, ghostty-dock-restart"
 }
 
 function install_hooks() {
@@ -151,6 +151,7 @@ function install_hooks() {
     local cmd="$BIN_DIR/ghostty-dock-hook"
     local context="$BIN_DIR/ghostty-dock-context"
     local gate="$BIN_DIR/ghostty-dock-screen-gate"
+    local guard="$BIN_DIR/ghostty-dock-repo-guard"
     local events_json
     events_json=$(printf '%s\n' "${HOOK_EVENTS[@]}" | jq -R . | jq -s .)
     local tmp="$SETTINGS.ghostty-dock.tmp"
@@ -161,10 +162,12 @@ function install_hooks() {
     # until you pause typing, so its timeout is long. It also holds a Bash
     # command that opens a page, and is the BROWSER of Claude's commands, so
     # a script's own webbrowser.open waits too instead of jumping ahead.
+    # The repo guard catches a prompt typed into the wrong tab: a session
+    # started in one repo that reaches into another asks you first.
     # tui "default" keeps Claude in its classic view, where the terminal owns
     # the selection, so typing over a selected word replaces it; without it
     # the app starts Claude fullscreen. A tui you already chose is kept.
-    jq --arg cmd "$cmd" --arg context "$context" --arg gate "$gate" --argjson events "$events_json" '
+    jq --arg cmd "$cmd" --arg context "$context" --arg gate "$gate" --arg guard "$guard" --argjson events "$events_json" '
         def has($name): any(.hooks[]?; (.command // "") | contains($name));
         reduce $events[] as $ev (.;
             .hooks[$ev] = ((.hooks[$ev] // []) as $list
@@ -183,6 +186,10 @@ function install_hooks() {
         | .hooks.PreToolUse = (.hooks.PreToolUse as $list
             | if any($list[]; .matcher == "Bash" and has("ghostty-dock-screen-gate")) then $list
               else $list + [{matcher: "Bash", hooks: [{type: "command", command: $gate, timeout: 600}]}] end)
+        | .hooks.PreToolUse = (.hooks.PreToolUse as $list
+            | if any($list[]; has("ghostty-dock-repo-guard")) then $list
+              else $list + [{matcher: "Bash|Read|Edit|MultiEdit|Write|NotebookEdit|Glob|Grep",
+                             hooks: [{type: "command", command: $guard, timeout: 5}]}] end)
         | .env.BROWSER //= ($gate + " --open %s")
         | .tui //= "default"
     ' "$SETTINGS" >"$tmp" && jq -e . "$tmp" >/dev/null && mv -f "$tmp" "$SETTINGS" || {
@@ -357,13 +364,14 @@ function uninstall_all() {
     pkill -x GhosttyDock 2>/dev/null
     rm -rf "$APP"
     rm -f "$BIN_DIR/ghostty-dock" "$BIN_DIR/ghostty-dock-open" "$BIN_DIR/ghostty-dock-hook" "$BIN_DIR/ghostty-dock-move" "$BIN_DIR/ghostty-dock-restart" \
-        "$BIN_DIR/ghostty-dock-context" "$BIN_DIR/ghostty-dock-browser-mcp" "$BIN_DIR/ghostty-dock-browse" "$BIN_DIR/ghostty-dock-rc-titles" "$BIN_DIR/ghostty-dock-screen-gate"
+        "$BIN_DIR/ghostty-dock-context" "$BIN_DIR/ghostty-dock-browser-mcp" "$BIN_DIR/ghostty-dock-browse" "$BIN_DIR/ghostty-dock-rc-titles" "$BIN_DIR/ghostty-dock-screen-gate" \
+        "$BIN_DIR/ghostty-dock-repo-guard"
     command -v claude >/dev/null 2>&1 && claude mcp remove --scope user "$MCP_NAME" >/dev/null 2>&1
     if [ -f "$SETTINGS" ] && jq -e . "$SETTINGS" >/dev/null 2>&1; then
         local tmp="$SETTINGS.ghostty-dock.tmp"
         jq '
             if .hooks then .hooks |= with_entries(
-                .value |= (map(.hooks |= map(select((.command // "") | test("ghostty-dock-(hook|context|screen-gate)") | not)))
+                .value |= (map(.hooks |= map(select((.command // "") | test("ghostty-dock-(hook|context|screen-gate|repo-guard)") | not)))
                            | map(select(.hooks | length > 0))))
             else . end
             | if (.env.BROWSER // "") | contains("ghostty-dock-screen-gate") then del(.env.BROWSER) else . end

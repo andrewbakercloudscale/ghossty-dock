@@ -544,6 +544,16 @@ reports each session's status.
   and is the `BROWSER` of Claude's commands. It is the
   `ghostty-dock-screen-gate` hook; without the app running it is a
   notification.
+- **Wrong-tab check** (Settings, App, on by default): with many sessions
+  open, it is easy to type a prompt into the wrong tab. When a session
+  started in one repo goes to read, edit or run commands in a different
+  repo, Claude is stopped once and asks you whether the request was meant
+  for that session; say yes and it carries on in that repo. A repo inside
+  the session's own (a vendored repo) is fine, paths in no repo (`/tmp`,
+  `~/.claude`) are never checked, and a session started in a folder that is
+  not a repo, to work across all of them, is never checked. It is the
+  `ghostty-dock-repo-guard` hook; the setting is
+  `~/.local/state/ghostty-dock/repo-guard-off`.
 - **Remote Control on every session** (Settings, App, Remote Control for new
   sessions): **Always on** (the default) gives every new, restarted, moved
   and reopened session `--remote-control <repo>`. **Remembered per repo**
@@ -950,6 +960,7 @@ type a password if asked.
 
     bash tests/hook-test.sh                          # the Claude Code hook
     bash tests/screen-gate-test.sh                   # agents wait for a pause in your typing
+    bash tests/repo-guard-test.sh                    # a session asks before working in another repo
     bash tests/browser-tools-test.sh                 # the browser note, dock-browser tools and $BROWSER
     bash tests/restart-test.sh                       # split tabs come back split after a restart
     bash tests/update-config-test.sh                 # update source config, mirror check (offline)
