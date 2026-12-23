@@ -22550,10 +22550,10 @@ index 000000000..ca66c7d04
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsage.swift b/macos/Sources/Features/Dock/DockUsage.swift
 new file mode 100644
-index 000000000..2b2c04a69
+index 000000000..328cfd245
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsage.swift
-@@ -0,0 +1,936 @@
+@@ -0,0 +1,958 @@
 +import Foundation
 +
 +/// Ghostty Dock: the figures behind the Usage pane (⌘⇧I), read from Claude
@@ -22591,6 +22591,16 @@ index 000000000..2b2c04a69
 +    /// Who sent it, or who it went to: a session's name when known.
 +    var peer: String
 +    var body: String
++    /// The raw address ("uds:/tmp/cc-socks/74426.sock", a subagent's id),
++    /// so the panel can name a live session it points to.
++    var address = ""
++
++    /// The pid in a local socket address, if it is one.
++    var pid: Int32? {
++        guard address.hasPrefix("uds:"), let last = address.split(separator: "/").last,
++              let n = last.split(separator: ".").first else { return nil }
++        return Int32(n)
++    }
 +
 +    /// A sender's or recipient's address, shown as a person reads it: the
 +    /// name a message from it gave, else "session 56252" for a local
@@ -22602,10 +22612,20 @@ index 000000000..2b2c04a69
 +        return address
 +    }
 +
++    /// A background agent's launch result names it, so a message to its id
++    /// ("a0c5c11cad2f25f25") reads as the agent's description.
++    static func learnAgent(_ d: [String: Any], names: inout [String: String]) {
++        guard let r = d["toolUseResult"] as? [String: Any], let id = r["agentId"] as? String, !id.isEmpty
++        else { return }
++        let what = (r["description"] as? String ?? "").trimmingCharacters(in: .whitespaces)
++        names[id] = what.isEmpty ? "agent \(id.prefix(6))" : "agent: \(what)"
++    }
++
 +    /// The messages in one transcript line, if any: a user line whose
 +    /// origin is a peer, or an assistant line's SendMessage calls. `names`
 +    /// learns each sender's name from its address.
 +    static func parse(_ d: [String: Any], names: inout [String: String]) -> [DockPeerMessage] {
++        learnAgent(d, names: &names)
 +        let date = (d["timestamp"] as? String).flatMap { DockUsage.date(iso: Substring($0)) } ?? Date()
 +        if d["type"] as? String == "user", let o = d["origin"] as? [String: Any], o["kind"] as? String == "peer" {
 +            let from = o["from"] as? String ?? ""
@@ -22615,7 +22635,7 @@ index 000000000..2b2c04a69
 +            guard !body.isEmpty else { return [] }
 +            return [DockPeerMessage(id: o["msg_id"] as? String ?? d["uuid"] as? String ?? UUID().uuidString,
 +                                    date: date, incoming: true,
-+                                    peer: name.isEmpty ? display(from, names: names) : name, body: body)]
++                                    peer: name.isEmpty ? display(from, names: names) : name, body: body, address: from)]
 +        }
 +        guard d["type"] as? String == "assistant", let msg = d["message"] as? [String: Any],
 +              let blocks = msg["content"] as? [[String: Any]] else { return [] }
@@ -22625,7 +22645,7 @@ index 000000000..2b2c04a69
 +                  let body = input["message"] as? String, !body.isEmpty,
 +                  let to = input["to"] as? String else { return nil }
 +            return DockPeerMessage(id: b["id"] as? String ?? UUID().uuidString, date: date, incoming: false,
-+                                   peer: display(to, names: names), body: body)
++                                   peer: display(to, names: names), body: body, address: to)
 +        }
 +    }
 +}
@@ -22866,6 +22886,7 @@ index 000000000..2b2c04a69
 +    static let assistantKey = Data("\"type\":\"assistant\"".utf8)
 +    static let peerKey = Data("\"kind\":\"peer\"".utf8)
 +    static let sendKey = Data("\"name\":\"SendMessage\"".utf8)
++    static let agentKey = Data("\"agentId\"".utf8)
 +    /// For the one figure that is converted: about four characters a token.
 +    static let charsPerToken = 4
 +
@@ -23041,6 +23062,7 @@ index 000000000..2b2c04a69
 +            guard line.range(of: DockUsage.userKey) != nil || line.range(of: DockUsage.assistantKey) != nil,
 +                  let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
 +                  d["isSidechain"] as? Bool != true, let msg = d["message"] as? [String: Any] else { return }
++            if line.range(of: DockUsage.agentKey) != nil { DockPeerMessage.learnAgent(d, names: &s.peerNames) }
 +            if line.range(of: DockUsage.peerKey) != nil || line.range(of: DockUsage.sendKey) != nil {
 +                for m in DockPeerMessage.parse(d, names: &s.peerNames) where s.messageIds.insert(m.id).inserted {
 +                    s.messages.append(m)
@@ -23954,10 +23976,10 @@ index 000000000..fdd07e3e4
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 000000000..fe148574d
+index 000000000..e0dceddff
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
-@@ -0,0 +1,1728 @@
+@@ -0,0 +1,1743 @@
 +import Charts
 +import SwiftUI
 +
@@ -24817,12 +24839,15 @@ index 000000000..fe148574d
 +// MARK: Messages
 +
 +/// What this session and other Claude sessions said to each other, newest
-+/// first: shown only once there is some. Click one to read all of it.
++/// first: shown only once there is some. Only the latest shows, so the
++/// card doesn't push Turns off screen; More shows older ones. Click one to
++/// read all of it.
 +private struct DockUsageMessagesCard: View {
 +    let sid: String
 +    @ObservedObject private var model = DockUsageModel.shared
++    @ObservedObject private var sessions = DockSessions.shared
 +    @State private var open: Set<String> = []
-+    @State private var limit = 5
++    @State private var limit = 1
 +
 +    var body: some View {
 +        if let list = model.messages[sid], !list.isEmpty {
@@ -24831,13 +24856,25 @@ index 000000000..fe148574d
 +            UsageCard(title: "Messages", trailing: "\(received) in · \(list.count - received) out") {
 +                VStack(alignment: .leading, spacing: 6) {
 +                    ForEach(all.prefix(limit)) { m in row(m) }
-+                    if all.count > limit {
-+                        Button("More: \(all.count - limit) older") { limit += 10 }
-+                            .buttonStyle(.bordered).controlSize(.small).font(.system(size: 11))
++                    HStack(spacing: 6) {
++                        if all.count > limit {
++                            Button("More: \(all.count - limit) older") { limit += 10 }
++                        }
++                        if limit > 1 {
++                            Button("Less") { limit = 1 }
++                        }
 +                    }
++                    .buttonStyle(.bordered).controlSize(.small).font(.system(size: 11))
 +                }
 +            }
 +        }
++    }
++
++    /// The sidebar name of the session a socket address points to, while
++    /// it runs; else the name the message gave.
++    private func name(_ m: DockPeerMessage) -> String {
++        if let pid = m.pid, let r = sessions.rows.first(where: { $0.pid == pid }) { return r.name }
++        return m.peer
 +    }
 +
 +    private func row(_ m: DockPeerMessage) -> some View {
@@ -24847,7 +24884,7 @@ index 000000000..fe148574d
 +            HStack(spacing: 5) {
 +                Image(systemName: m.incoming ? "arrow.down.left" : "arrow.up.right")
 +                    .font(.system(size: 9, weight: .bold)).foregroundStyle(color)
-+                Text(m.incoming ? "From \(m.peer)" : "To \(m.peer)")
++                Text(m.incoming ? "From \(name(m))" : "To \(name(m))")
 +                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(color)
 +                    .lineLimit(1).truncationMode(.middle)
 +                Spacer(minLength: 4)

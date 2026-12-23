@@ -57,4 +57,17 @@ final class PeerMessageTests: XCTestCase {
         XCTAssertEqual(m?.incoming, true)
         XCTAssertNil(meter.peer(transcript: url, now: at.addingTimeInterval(601)))
     }
+
+    func testAgentsAndSocketsGetNames() {
+        var names: [String: String] = [:]
+        _ = DockPeerMessage.parse(["type": "user", "toolUseResult": ["agentId": "a0c5c11cad2f25f25",
+                                   "description": "iOS slice: overview"]], names: &names)
+        let send: [String: Any] = ["type": "assistant", "message": ["content": [
+            ["type": "tool_use", "id": "t1", "name": "SendMessage", "input": ["to": "a0c5c11cad2f25f25", "message": "hi"]],
+            ["type": "tool_use", "id": "t2", "name": "SendMessage", "input": ["to": "uds:/tmp/cc-socks/74426.sock", "message": "yo"]],
+        ]]]
+        let ms = DockPeerMessage.parse(send, names: &names)
+        XCTAssertEqual(ms.map(\.peer), ["agent: iOS slice: overview", "session 74426"])
+        XCTAssertEqual(ms.map(\.pid), [nil, 74426])
+    }
 }
