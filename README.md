@@ -851,6 +851,7 @@ Compaction), **Theme** (with Appearance), **Alerts**, **Bell**, **Shortcuts**
 | Clicking a web link | Ask, with a menu | Open in Ghostty Dock's browser, in your own browser, or ask each time. |
 | Agents Using the Screen: wait for a pause | on, 10 s | How long since you last typed or moved the mouse before an agent may drive the browser or the mouse (3–60 s). |
 | Keep the Mac awake while sessions run | on | New, resumed and moved sessions start under `caffeinate -i`, so the Mac does not sleep mid-turn (the display still can). Saved as `CLAUDE_PANEL_CAFFEINATE` in `~/.config/claude-panel/options`. |
+| Keep the screen on too | off | Sessions start under `caffeinate -di` instead, so the screen does not dim or sleep while a session is open. Saved as `CLAUDE_PANEL_KEEP_SCREEN_ON`. |
 | Open Ghostty Dock at login | off | Adds it to macOS Login Items. |
 | Version / About and Updates… | | The version, and an **Update…** button when GitHub (or your mirror) has something newer. |
 | Edit Ghostty Config… | | Fonts, colours and keys live in Ghostty's own config file. |

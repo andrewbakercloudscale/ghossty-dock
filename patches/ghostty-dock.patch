@@ -4277,10 +4277,10 @@ index 000000000..ad0b4487b
 +}
 diff --git a/macos/Sources/Features/Dock/DockBypass.swift b/macos/Sources/Features/Dock/DockBypass.swift
 new file mode 100644
-index 000000000..40c13781c
+index 000000000..7e944bbca
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockBypass.swift
-@@ -0,0 +1,226 @@
+@@ -0,0 +1,241 @@
 +import Foundation
 +
 +/// Sessions start with --dangerously-skip-permissions only when the user
@@ -4432,19 +4432,34 @@ index 000000000..40c13781c
 +
 +/// Every session runs under caffeinate -i, so the Mac does not sleep while
 +/// it works, unless CLAUDE_PANEL_CAFFEINATE is off in the options file,
-+/// which the launcher and the restart scripts read too.
++/// which the launchers and the restart scripts read too. With
++/// CLAUDE_PANEL_KEEP_SCREEN_ON (off unless set) it is caffeinate -di, so
++/// the screen stays on as well.
 +enum DockAwake {
 +    private static let key = "CLAUDE_PANEL_CAFFEINATE"
++    private static let screenKey = "CLAUDE_PANEL_KEEP_SCREEN_ON"
 +
 +    static func set(_ on: Bool) {
 +        DockOptions.set(key, on, about: "keep the Mac awake (caffeinate -i) while a session runs, however it was started")
 +    }
 +
++    static func setScreen(_ on: Bool) {
++        DockOptions.set(screenKey, on, about: "keep the screen on too (caffeinate -di) while a session runs")
++    }
++
 +    static var enabled: Bool { DockOptions.bool(key) }
 +
-+    /// "caffeinate -i claude …", or "claude …" with the option off.
++    /// Off unless the line says true, 1, yes or on.
++    static var screen: Bool {
++        guard let v = DockOptions.value(screenKey)?.lowercased() else { return false }
++        return ["true", "1", "yes", "on"].contains(v)
++    }
++
++    /// "caffeinate -i claude …" ("-di" keeping the screen on), or
++    /// "claude …" with the option off.
 +    static func command(_ claude: String) -> String {
-+        enabled ? "caffeinate -i " + claude : claude
++        guard enabled else { return claude }
++        return (screen ? "caffeinate -di " : "caffeinate -i ") + claude
 +    }
 +}
 +
@@ -17971,10 +17986,10 @@ index 000000000..8fa6e7d6a
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 000000000..07c37fbd0
+index 000000000..6e2104fef
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,763 @@
+@@ -0,0 +1,772 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -18147,6 +18162,7 @@ index 000000000..07c37fbd0
 +    @AppStorage(DockRemoteReconnect.enabledKey) private var rcReconnect = true
 +    @State private var skipPermissions = DockBypass.enabled
 +    @State private var keepAwake = DockAwake.enabled
++    @State private var keepScreenOn = DockAwake.screen
 +    @State private var remoteMode = DockRemote.mode
 +    @AppStorage(DockSettings.holdSessionsKey) private var holdSessions = true
 +    @AppStorage(DockSettings.optimiseMemoryKey) private var optimiseMemory = DockSettings.smallMac
@@ -18554,6 +18570,14 @@ index 000000000..07c37fbd0
 +                    .onAppear { keepAwake = DockAwake.enabled }
 +                Text("Sessions run under caffeinate -i, so the Mac does not go to sleep while Claude works. The screen still turns off, and closing the lid still sleeps it. New, restarted, moved and reopened sessions follow this; a running session changes when it is next restarted.")
 +                    .font(.callout)
++                Toggle("Keep the screen on too", isOn: Binding(
++                    get: { keepScreenOn }, set: { keepScreenOn = $0; DockAwake.setScreen($0) }))
++                    .onAppear { keepScreenOn = DockAwake.screen }
++                    .disabled(!keepAwake)
++                    .padding(.leading, 18)
++                Text("Off by default. On, sessions run under caffeinate -di, so the screen does not dim or sleep while any session is open, even when you are away. Closing the lid still sleeps the Mac. Uses more battery and leaves the screen readable; lock it (Control-Command-Q) when you step away.")
++                    .font(.callout)
++                    .padding(.leading, 18)
 +                Toggle("Reconnect Remote Control when it drops", isOn: $rcReconnect)
 +                Text("When a session's Remote Control disconnects because the server was unreachable or kept dropping, /remote-control is typed into it once it is idle at an empty prompt and you are not typing in it. It tries again after 1, 5, 15 and 30 minutes, up to 6 times in a row. Drops that need you (another device took over, the session was ended elsewhere, or your login changed) are left alone. Logged to ~/.local/state/ghostty-dock/rc-reconnect.log.")
 +                    .font(.callout)

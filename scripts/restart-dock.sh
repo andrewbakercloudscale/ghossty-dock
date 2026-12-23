@@ -75,15 +75,20 @@ INPUT_IDLE_SECS=10
 
 # "caffeinate -i " to keep the Mac awake while a session runs, as the
 # launcher does, unless CLAUDE_PANEL_CAFFEINATE is off in
-# ~/.config/claude-panel/options (Settings → App in Ghostty Dock).
+# ~/.config/claude-panel/options (Settings → App in Ghostty Dock);
+# "caffeinate -di " when CLAUDE_PANEL_KEEP_SCREEN_ON is on, so the screen
+# stays on too.
 function awake() {
-    local opt="" line
+    local opt="" screen="" line
     [ -f "$HOME/.config/claude-panel/options" ] &&
         while IFS= read -r line || [ -n "$line" ]; do
             [[ "$line" == CLAUDE_PANEL_CAFFEINATE=* ]] && opt="${line#*=}"
+            [[ "$line" == CLAUDE_PANEL_KEEP_SCREEN_ON=* ]] && screen="${line#*=}"
         done <"$HOME/.config/claude-panel/options"
     opt="${opt//[\"\' ]/}"
-    case "$opt" in [Ff][Aa][Ll][Ss][Ee]|0|[Nn][Oo]|[Oo][Ff][Ff]) ;; *) printf 'caffeinate -i ' ;; esac
+    screen="${screen//[\"\' ]/}"
+    case "$opt" in [Ff][Aa][Ll][Ss][Ee]|0|[Nn][Oo]|[Oo][Ff][Ff]) return ;; esac
+    case "$screen" in [Tt][Rr][Uu][Ee]|1|[Yy][Ee][Ss]|[Oo][Nn]) printf 'caffeinate -di ' ;; *) printf 'caffeinate -i ' ;; esac
 }
 
 # " --debug=<bridge> --debug-file <log>" so a resumed session records why
@@ -641,7 +646,7 @@ function restore_foreign() {
 function running_anywhere() {
     local sid="$1"
     ps -axo tty=,command= | grep -vE "^ *\?\? " | grep -vE -- "$NOT_A_SESSION" \
-        | grep -qE "^ *[^ ]+ +(caffeinate -i )?claude .*--(session-id|resume) $sid( |$)"
+        | grep -qE "^ *[^ ]+ +(caffeinate -d?i )?claude .*--(session-id|resume) $sid( |$)"
 }
 
 function restore() {
