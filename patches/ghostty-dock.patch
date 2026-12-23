@@ -24000,7 +24000,7 @@ index 000000000..fdd07e3e4
 +}
 diff --git a/macos/Sources/Features/Dock/DockUsageView.swift b/macos/Sources/Features/Dock/DockUsageView.swift
 new file mode 100644
-index 000000000..e0dceddff
+index 000000000..a55019c30
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockUsageView.swift
 @@ -0,0 +1,1743 @@
@@ -24877,7 +24877,7 @@ index 000000000..e0dceddff
 +        if let list = model.messages[sid], !list.isEmpty {
 +            let all = Array(list.reversed())
 +            let received = list.filter(\.incoming).count
-+            UsageCard(title: "Messages", trailing: "\(received) in · \(list.count - received) out") {
++            UsageCard(title: "AI Session Messages", trailing: "\(received) in · \(list.count - received) out") {
 +                VStack(alignment: .leading, spacing: 6) {
 +                    ForEach(all.prefix(limit)) { m in row(m) }
 +                    HStack(spacing: 6) {
