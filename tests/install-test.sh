@@ -49,12 +49,35 @@ function main() {
     cmp -s "$TMP/first.json" "$TMP/used/.claude/settings.json"
     check "second run changes nothing" "$?" 0
 
+    mkdir -p "$TMP/cx/.codex"
+    echo '{"hooks":{"Stop":[{"matcher":"","hooks":[{"type":"command","command":"mine"}]}]}}' >"$TMP/cx/.codex/hooks.json"
+    run_codex "$TMP/cx"
+    check "codex: succeeds" "$?" 0
+    check "codex: every event hooked" "$(jq -r '[.hooks[][] | select(any(.hooks[]; .command | endswith("ghostty-dock-hook --codex")))] | length' "$TMP/cx/.codex/hooks.json")" 7
+    check "codex: own hook kept" "$(jq -r '.hooks.Stop[0].hooks[0].command' "$TMP/cx/.codex/hooks.json")" mine
+    cp "$TMP/cx/.codex/hooks.json" "$TMP/cx-first.json"
+    run_codex "$TMP/cx"
+    cmp -s "$TMP/cx-first.json" "$TMP/cx/.codex/hooks.json"
+    check "codex: second run changes nothing" "$?" 0
+    echo 'not json' >"$TMP/cx/.codex/hooks.json"
+    run_codex "$TMP/cx"
+    check "codex: bad JSON left alone" "$(cat "$TMP/cx/.codex/hooks.json")" "not json"
+    mkdir -p "$TMP/nocx"
+    PATH=/usr/bin:/bin run_codex "$TMP/nocx"
+    [ ! -e "$TMP/nocx/.codex" ]
+    check "codex: no Codex, no folder" "$?" 0
+
     echo "$PASSED passed, $FAILED failed"
     [ "$FAILED" -eq 0 ]
 }
 
 function run_hooks() {
     mkdir -p "$1" && HOME="$1" bash -c 'source "$1" && install_hooks' _ "$INSTALLER" >"$TMP/log" 2>&1 ||
+        { cat "$TMP/log" >&2; return 1; }
+}
+
+function run_codex() {
+    mkdir -p "$1" && HOME="$1" CODEX_HOME= bash -c 'source "$1" && install_codex_hooks' _ "$INSTALLER" >"$TMP/log" 2>&1 ||
         { cat "$TMP/log" >&2; return 1; }
 }
 

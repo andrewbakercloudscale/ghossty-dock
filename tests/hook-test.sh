@@ -8,6 +8,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 HOOK="$ROOT/bin/ghostty-dock-hook"
 PASSED=0
 FAILED=0
+HOOK_ARGS=()
 
 function usage() {
     cat <<EOM
@@ -135,13 +136,45 @@ function main() {
     out=$(echo 'not json' | "$HOOK"; echo "rc=$?")
     if [ "$out" = "rc=0" ]; then pass "bad input is silent and exits 0"; else fail "bad input is silent and exits 0 (got: $out)"; fi
 
+    codex_cases "$state"
+
     echo "${PASSED} passed, ${FAILED} failed"
     [ "$FAILED" -eq 0 ] || exit 1
 }
 
+# Codex CLI's hook JSON (~/.codex/hooks.json), through --codex.
+function codex_cases() {
+    local state="$1"
+    local f="$state/sessions/tty-ttys010.json"
+    local GHOSTTY_DOCK_TEST_LINEAGE="222 4999999 ttys010"
+    HOOK_ARGS=(--codex)
+    fire '{"hook_event_name":"SessionStart","session_id":"c1","cwd":"/x/cx","source":"startup","model":"gpt-5"}'
+    check "codex: start is idle" "$f" '.status' "idle"
+    check "codex: row says codex" "$f" '.agent' "codex"
+    check "codex: codex pid recorded" "$f" '.claude_pid' "222"
+    fire '{"hook_event_name":"UserPromptSubmit","session_id":"c1","cwd":"/x/cx","prompt":"hi","turn_id":"t1"}'
+    check "codex: prompt is running" "$f" '.status' "running"
+    fire '{"hook_event_name":"PermissionRequest","session_id":"c1","cwd":"/x/cx","turn_id":"t1","tool_name":"Bash","tool_input":{"command":"rm -rf build\nls"}}'
+    check "codex: approval is waiting" "$f" '.status' "waiting"
+    check "codex: approval names the command" "$f" '.prompt' "Allow Bash: rm -rf build"
+    check "codex: approval is answered in the tab" "$f" '.ask' "null"
+    fire '{"hook_event_name":"PostToolUse","session_id":"c1","cwd":"/x/cx","turn_id":"t1","tool_name":"Bash"}'
+    check "codex: after the tool, running" "$f" '.status' "running"
+    fire '{"hook_event_name":"Stop","session_id":"c1","cwd":"/x/cx","turn_id":"t1","stop_hook_active":false}'
+    check "codex: stop is done" "$f" '.status' "done"
+    fire '{"hook_event_name":"UserPromptSubmit","session_id":"c1","cwd":"/x/cx","prompt":"more"}'
+    fire '{"hook_event_name":"Interrupt","session_id":"c1","cwd":"/x/cx","turn_id":"t2"}'
+    check "codex: Esc mid-turn is idle" "$f" '.status' "idle"
+    fire '{"hook_event_name":"SessionStart","session_id":"c1","cwd":"/x/cx","source":"compact"}'
+    check "codex: compaction keeps the status" "$f" '.status' "idle"
+    fire '{"hook_event_name":"SessionEnd","session_id":"c1","cwd":"/x/cx","reason":"other"}'
+    if [ ! -e "$f" ]; then pass "codex: end removes the row's file"; else fail "codex: end removes the row's file"; fi
+    HOOK_ARGS=()
+}
+
 function fire() {
     local out
-    out=$(printf '%s' "$1" | "$HOOK")
+    out=$(printf '%s' "$1" | GHOSTTY_DOCK_TEST_LINEAGE="$GHOSTTY_DOCK_TEST_LINEAGE" "$HOOK" "${HOOK_ARGS[@]}")
     [ -z "$out" ] || fail "hook printed output: $out"
 }
 

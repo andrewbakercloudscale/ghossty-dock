@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 
 # Claude Code hook: records what each session is doing so Ghostty Dock can
-# show it. Registered for SessionStart, UserPromptSubmit, PreToolUse,
+# show it. With --codex it is the same for OpenAI's Codex CLI, registered in
+# ~/.codex/hooks.json (docs/codex.md). Registered for SessionStart, UserPromptSubmit, PreToolUse,
 # PostToolUse, Notification, Stop, StopFailure (a turn ended by an API error) and SessionEnd. It reads the hook's JSON on
 # stdin and writes one small file per terminal under $STATE_DIR/sessions.
 #
@@ -10,6 +11,8 @@
 
 DEPENDENCIES=(jq ps)
 SCRIPT_NAME=$(basename "$0")
+# The agent whose hook this is: its program's name, and what the row records.
+AGENT=claude
 STATE_DIR="${GHOSTTY_DOCK_STATE:-$HOME/.local/state/ghostty-dock}"
 
 function usage() {
@@ -18,7 +21,10 @@ function usage() {
 Claude Code hook for Ghostty Dock. Reads hook JSON on stdin and records the
 session's status (running, waiting, done, idle) in ${STATE_DIR}/sessions.
 
-usage: ${SCRIPT_NAME} < hook.json
+usage: ${SCRIPT_NAME} [--codex] < hook.json
+
+options:
+    --codex    the hook JSON is Codex CLI's, not Claude Code's
 
 environment:
     GHOSTTY_DOCK_STATE         state directory (default ~/.local/state/ghostty-dock)
@@ -36,6 +42,7 @@ EOM
 function main() {
     case "${1:-}" in
     -h | --help) usage ;;
+    --codex) AGENT=codex ;;
     esac
     for cmd in "${DEPENDENCIES[@]}"; do
         command -v "$cmd" >/dev/null 2>&1 || exit 0
@@ -77,7 +84,7 @@ function find_lineage() {
         line=$(ps -o ppid=,tty=,etime=,comm= -p "$pid" 2>/dev/null) || break
         read -r ppid ptty etime comm <<<"$line"
         comm="${comm##*/}"
-        if [ -z "$claude" ] && [ "$comm" = "claude" ]; then
+        if [ -z "$claude" ] && [ "$comm" = "$AGENT" ]; then
             claude="$pid"
             tty="$ptty"
             started=$(start_time "$etime")
@@ -131,11 +138,15 @@ function start_time() {
     echo $(($(date +%s) - ((10#$days * 24 + 10#$h) * 60 + 10#$m) * 60 - 10#$sec))
 }
 
-# True when this claude was started with -p/--print: it answers once and
-# exits, with no one at its prompt.
+# True when this claude was started with -p/--print (codex: codex exec):
+# it answers once and exits, with no one at its prompt.
 function is_headless() {
     local args
     args=" $(ps -o args= -p "$1" 2>/dev/null | head -1) "
+    if [ "$AGENT" = codex ]; then
+        [[ "$args" == *" exec "* || "$args" == *" e "* ]]
+        return
+    fi
     [[ "$args" == *" -p "* || "$args" == *" --print "* ]]
 }
 
@@ -228,13 +239,25 @@ function record_state() {
         --arg tty "$tty" \
         --arg pending "$pending" \
         --arg home "${HOME%/}" \
+        --arg agent "$AGENT" \
         -f /dev/stdin <<'JQ' 2>/dev/null
 def num($s): if $s == "-" or $s == "" then null else ($s | tonumber) end;
 def clip: tostring | split("\n")[0] | if length > 160 then .[0:157] + "..." else . end;
 ($in.hook_event_name // "") as $ev
 | ($in.notification_type // "") as $nt
 | ($in.message // "") as $msg
-| (if $ev == "UserPromptSubmit" or $ev == "PostToolUse" then "running"
+# Codex: no Notification or questions; PermissionRequest is its "needs
+# you", Interrupt an Esc mid-turn.
+| (if $agent == "codex" then
+     (if $ev == "UserPromptSubmit" or $ev == "PostToolUse" or $ev == "PreToolUse" then "running"
+      elif $ev == "PermissionRequest" then "waiting"
+      elif $ev == "Stop" then "done"
+      elif $ev == "Interrupt" then "idle"
+      elif $ev == "SessionStart" then
+        (if ($in.source // "") == "compact" then ($o.status // "running") else "idle" end)
+      elif $ev == "SessionEnd" then "ended"
+      else null end)
+   elif $ev == "UserPromptSubmit" or $ev == "PostToolUse" then "running"
    elif $ev == "PreToolUse" then
      (if ($in.tool_name // "") as $t | ["AskUserQuestion", "ExitPlanMode"] | index($t) then "waiting" else "running" end)
    elif $ev == "Notification" then
@@ -273,8 +296,14 @@ def clip: tostring | split("\n")[0] | if length > 160 then .[0:157] + "..." else
         tty: (if $tty == "-" then null else $tty end),
         event: (if $keep then $o.event else $ev end),
         tool: ($in.tool_name // null),
+        agent: (if $agent == "claude" then null else $agent end),
         prompt: (if $st != "waiting" then null
                  elif $keep then $o.prompt
+                 elif $ev == "PermissionRequest" then
+                   ("Allow " + ($in.tool_name // "a tool")
+                    + (($in.tool_input.command // $in.tool_input.description // null)
+                       | if . == null then "" elif type == "array" then ": " + join(" ") else ": " + tostring end)
+                    | clip)
                  elif $ev == "PreToolUse" and $in.tool_name == "AskUserQuestion" then
                    ($in.tool_input.questions[0].question // "A question for you" | clip)
                  elif $ev == "PreToolUse" then "Plan ready for review"
@@ -283,7 +312,8 @@ def clip: tostring | split("\n")[0] | if length > 160 then .[0:157] + "..." else
                  else ($msg | clip) end),
         # What the sidebar can answer for you without switching: a permission
         # (allow or deny), or one single-choice question and its options.
-        ask: (if $st != "waiting" then null
+        # Codex's approval keys are its own: answered in the tab.
+        ask: (if $st != "waiting" or $agent == "codex" then null
               elif $keep then $o.ask
               elif $ev == "PreToolUse" and $in.tool_name == "AskUserQuestion" then
                 (($in.tool_input.questions // []) as $q

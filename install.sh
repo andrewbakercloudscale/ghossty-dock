@@ -13,6 +13,7 @@ SCRIPT_NAME=$(basename "$0")
 ROOT=$(cd "$(dirname "$0")" && pwd)
 BIN_DIR="$HOME/.local/bin"
 SETTINGS="$HOME/.claude/settings.json"
+CODEX_HOOKS="${CODEX_HOME:-$HOME/.codex}/hooks.json"
 SERVICES="$HOME/Library/Services"
 STATE_DIR="$HOME/.local/state/ghostty-dock"
 AGENT_LABEL="consulting.cloudscale.ghosttydock"
@@ -81,6 +82,7 @@ function main() {
     install_scripts || exit 1
     print_step 2 4 "Claude Code hooks in $SETTINGS, browser tools"
     install_hooks || exit 1
+    install_codex_hooks
     install_browser_tools
     install_prompt_theme
     print_step 3 4 "Finder Quick Actions open tabs"
@@ -198,6 +200,44 @@ function install_hooks() {
         return 1
     }
     print_success "hooked ${HOOK_EVENTS[*]} (backup: $backup)"
+}
+
+# Codex's lifecycle hooks feed its row the same running/waiting/done as a
+# Claude row. Only when Codex is here; your other Codex hooks are kept. Codex
+# runs a new hook only once you trust it in /hooks, so nothing runs unasked.
+# Only a warning on failure: the dock works without it.
+function install_codex_hooks() {
+    [ -d "$(dirname "$CODEX_HOOKS")" ] || command -v codex >/dev/null 2>&1 || return 0
+    if [ ! -f "$CODEX_HOOKS" ]; then
+        mkdir -p "$(dirname "$CODEX_HOOKS")" && echo '{"hooks":{}}' >"$CODEX_HOOKS" || return 0
+    fi
+    if ! jq -e . "$CODEX_HOOKS" >/dev/null 2>&1; then
+        print_warning "$CODEX_HOOKS is not valid JSON; Codex rows show no status"
+        return 0
+    fi
+    local backup="$STATE_DIR/backup/codex-hooks.json.$(date +%Y%m%d-%H%M%S)"
+    mkdir -p "$(dirname "$backup")" && cp "$CODEX_HOOKS" "$backup" || return 0
+    local tmp="$CODEX_HOOKS.ghostty-dock.tmp"
+    local before
+    before=$(jq -S . "$CODEX_HOOKS")
+    jq --arg cmd "$BIN_DIR/ghostty-dock-hook --codex" '
+        def has($name): any(.hooks[]?; (.command // "") | contains($name));
+        reduce ("SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "Interrupt", "SessionEnd") as $ev (.;
+            .hooks[$ev] = ((.hooks[$ev] // []) as $list
+                | if any($list[]; has("ghostty-dock-hook")) then $list
+                  else $list + [{matcher: "", hooks: [{type: "command", command: $cmd,
+                      timeout: (if $ev == "Interrupt" or $ev == "SessionEnd" then 3 else 5 end)}]}] end))
+    ' "$CODEX_HOOKS" >"$tmp" && jq -e . "$tmp" >/dev/null && mv -f "$tmp" "$CODEX_HOOKS" || {
+        rm -f "$tmp"
+        print_warning "could not update $CODEX_HOOKS (backup: $backup)"
+        return 0
+    }
+    if [ "$before" = "$(jq -S . "$CODEX_HOOKS")" ]; then
+        print_success "Codex hooks already in $CODEX_HOOKS"
+    else
+        print_success "hooked Codex in $CODEX_HOOKS (backup: $backup)"
+        echo "  - In Codex, type /hooks once and trust Ghostty Dock's hook, so its rows show running and waiting."
+    fi
 }
 
 # The dock-browser MCP server, for every Claude Code of this user: the
@@ -380,6 +420,13 @@ function uninstall_all() {
             | if (.env.BROWSER // "") | contains("ghostty-dock-screen-gate") then del(.env.BROWSER) else . end
             | if (.theme // "") | startswith("custom:ghostty-dock-") then .theme |= ltrimstr("custom:ghostty-dock-") else . end
         ' "$SETTINGS" >"$tmp" && mv -f "$tmp" "$SETTINGS"
+    fi
+    if [ -f "$CODEX_HOOKS" ] && jq -e . "$CODEX_HOOKS" >/dev/null 2>&1; then
+        local ctmp="$CODEX_HOOKS.ghostty-dock.tmp"
+        jq 'if .hooks then .hooks |= with_entries(
+                .value |= (map(.hooks |= map(select((.command // "") | contains("ghostty-dock-hook") | not)))
+                           | map(select(.hooks | length > 0))))
+            else . end' "$CODEX_HOOKS" >"$ctmp" && mv -f "$ctmp" "$CODEX_HOOKS"
     fi
     rm -f "$HOME/.claude/themes/ghostty-dock-light.json" "$HOME/.claude/themes/ghostty-dock-dark.json"
     # Settings > "One Dock icon" hid Ghostty from the Dock; put it back.

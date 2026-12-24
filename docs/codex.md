@@ -45,9 +45,15 @@ carries over; the work is mapping and testing each piece, not inventing it.
    sidebar checks `codex login status` (every minute, every ten once logged
    in) and offers "Log In to Codex…" if you are signed out. Code:
    `DockCodex.swift`, `CodexTests.swift`.
-2. **Status hooks**: a `ghostty-dock-hook --codex` mode installed into
-   `~/.codex/hooks.json` (with a backup, like `settings.json`), plus a test
-   suite run against a pinned Codex version.
+2. **Status hooks** (done, live test pending): `install.sh` adds
+   `ghostty-dock-hook --codex` to `~/.codex/hooks.json` (backup in
+   `~/.local/state/ghostty-dock/backup/`, your own hooks kept; `--uninstall`
+   takes it out). A prompt or tool call is Running, a permission request is
+   Waiting (answer it in the tab), Stop is Done, Interrupt is Idle. Codex runs
+   a new hook only after you trust it: type `/hooks` in Codex once. Codex
+   rows carry no session id, so nothing tries `claude --resume` on them.
+   Tests: the codex cases in `tests/hook-test.sh` and `tests/install-test.sh`.
+   Pinned against codex-cli 0.180.0.
 3. **Resume and held tabs**: `codex resume` for restart, move and reopen.
 4. **Browser MCP and the wrong-tab check** for Codex's tool names.
 5. Usage and cost last, only if people ask: it is the biggest and the
