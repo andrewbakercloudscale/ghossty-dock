@@ -51,8 +51,9 @@ You need a Mac with Apple silicon (M1 or newer) and macOS 13 or later.
   You need a Claude Pro or Max plan, or an Anthropic API key: a free account
   can sign in but can't run sessions.
 - **Built for Claude Code.** Other agents such as OpenAI's Codex CLI run in a
-  tab as a plain terminal, without the sidebar status, hooks, usage, Remote
-  Control or held sessions. See [docs/codex.md](docs/codex.md) for what
+  tab as a plain terminal: the sidebar labels a Codex tab "Codex" and warns
+  if Codex isn't logged in, but there is no live status, hooks, usage,
+  Remote Control or held sessions yet. See [docs/codex.md](docs/codex.md) for what
   Codex support would take.
 - To update: **About → Update**, or paste the line again.
 - Not allowed to take software from GitHub? Your organisation can serve it

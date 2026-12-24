@@ -40,8 +40,11 @@ carries over; the work is mapping and testing each piece, not inventing it.
 
 ## Suggested order, if we go ahead
 
-1. **Detect it**: know a tab is running `codex`, show it in the sidebar with
-   a Codex badge, and the login banner from `codex login status`.
+1. **Detect it** (done): a tab whose foreground program is `codex` says
+   "Codex" in the sidebar instead of "Shell", and while one is open the
+   sidebar checks `codex login status` (every minute, every ten once logged
+   in) and offers "Log In to Codex…" if you are signed out. Code:
+   `DockCodex.swift`, `CodexTests.swift`.
 2. **Status hooks**: a `ghostty-dock-hook --codex` mode installed into
    `~/.codex/hooks.json` (with a backup, like `settings.json`), plus a test
    suite run against a pinned Codex version.

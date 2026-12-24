@@ -4820,6 +4820,56 @@ index 000000000..68f7fcb77
 +        try? FileManager.default.removeItem(at: manifest)
 +    }
 +}
+diff --git a/macos/Sources/Features/Dock/DockCodex.swift b/macos/Sources/Features/Dock/DockCodex.swift
+new file mode 100644
+index 000000000..bee0840ef
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockCodex.swift
+@@ -0,0 +1,44 @@
++import Foundation
++
++/// OpenAI's Codex CLI in a dock tab (docs/codex.md, step 1): known from the
++/// tab's foreground process, so its row says Codex rather than Shell, and
++/// whether its login works, from `codex login status`. It has no hooks of
++/// the dock's yet, so its row has no running or needs-you status.
++/// Foundation only, so it is tested.
++enum DockCodex {
++    /// A command line (arguments joined by spaces, as DockScripts.args
++    /// gives) that runs Codex: `codex`, a path to it, the npm package's
++    /// `node …/@openai/codex/bin/codex.js`, or `npx @openai/codex`.
++    static func isCodex(_ args: String) -> Bool {
++        let words = args.split(separator: " ", maxSplits: 2).map(String.init)
++        guard let first = words.first else { return false }
++        if names(first) { return true }
++        let runner = (first as NSString).lastPathComponent
++        guard ["node", "bun", "npx", "pnpx", "bunx", "deno"].contains(runner), words.count > 1 else { return false }
++        return names(words[1])
++    }
++
++    private static func names(_ word: String) -> Bool {
++        let base = (word as NSString).lastPathComponent
++        return base == "codex" || base == "codex.js" || word.contains("@openai/codex")
++    }
++
++    enum Login: Equatable { case ready, signedOut, missing }
++
++    static let noCodex = "GHOSTTY_DOCK_NO_CODEX"
++    static let script = """
++        PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
++        command -v codex >/dev/null 2>&1 || { echo \(noCodex); exit 0; }
++        codex login status 2>&1
++        """
++
++    /// `codex login status`'s answer ("Logged in using ChatGPT", "Logged in
++    /// using an API key - …", "Not logged in"). Nil when it says neither.
++    static func parse(_ text: String) -> Login? {
++        if text.contains(noCodex) { return .missing }
++        let lower = text.lowercased()
++        if lower.contains("not logged in") { return .signedOut }
++        if lower.contains("logged in") { return .ready }
++        return nil
++    }
++}
 diff --git a/macos/Sources/Features/Dock/DockContrast.swift b/macos/Sources/Features/Dock/DockContrast.swift
 new file mode 100644
 index 000000000..f64b60ba0
@@ -11301,10 +11351,10 @@ index 000000000..81d113901
 +}
 diff --git a/macos/Sources/Features/Dock/DockLogin.swift b/macos/Sources/Features/Dock/DockLogin.swift
 new file mode 100644
-index 000000000..ae6c4b626
+index 000000000..13b3bca53
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockLogin.swift
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,245 @@
 +import AppKit
 +import Combine
 +
@@ -11338,6 +11388,10 @@ index 000000000..ae6c4b626
 +    /// Claude Code became ready while the app watched (a new install that
 +    /// just logged in): the sidebar offers a first session until dismissed.
 +    @Published var justReady = false
++    /// Codex's login, asked only while a tab runs Codex (DockCodex).
++    @Published private(set) var codex: DockCodex.Login?
++    private var codexAt: Date?
++    private var askingCodex = false
 +    private var accessAt: Date?
 +    private var accessFor: Date?
 +    private var asking = false
@@ -11349,6 +11403,7 @@ index 000000000..ae6c4b626
 +        timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
 +            self?.check()
 +            self?.checkAccess()
++            self?.checkCodex()
 +        }
 +        DockSessions.shared.$rows
 +            .throttle(for: .seconds(2), scheduler: RunLoop.main, latest: true)
@@ -11417,6 +11472,40 @@ index 000000000..ae6c4b626
 +                }
 +            }
 +        }
++    }
++
++    /// `codex login status` in your login shell, while a tab runs Codex:
++    /// every minute until it is logged in, then every ten.
++    private func checkCodex() {
++        guard !askingCodex, DockSessions.shared.rows.contains(where: { $0.agent == "codex" }) else { return }
++        let since = Date().timeIntervalSince(codexAt ?? .distantPast)
++        guard since > (codex == .ready ? 600 : 60) else { return }
++        askingCodex = true
++        DispatchQueue.global(qos: .utility).async { [weak self] in
++            let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
++            let found = DockProcess.run(shell, ["-ilc", DockCodex.script], timeout: 20, quiet: [1]).flatMap { DockCodex.parse($0.text) }
++            DispatchQueue.main.async {
++                guard let self else { return }
++                self.askingCodex = false
++                self.codexAt = Date()
++                if let found, found != self.codex {
++                    DockLog.sessions.notice("Codex login: \(String(describing: found), privacy: .public)")
++                    self.codex = found
++                }
++            }
++        }
++    }
++
++    /// A tab that runs codex login: the browser opens to sign in.
++    func logInCodex() {
++        guard let ghostty = (NSApp.delegate as? AppDelegate)?.ghostty else { NSSound.beep(); return }
++        var config = Ghostty.SurfaceConfiguration()
++        config.workingDirectory = FileManager.default.homeDirectoryForCurrentUser.path
++        config.initialInput = "codex login\n"
++        let window = NSApp.keyWindow ?? NSApp.windows.first { $0.windowController is TerminalController }
++        _ = TerminalController.newTab(ghostty, from: window, withBaseConfig: config)
++        codexAt = nil
++        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.checkCodex() }
 +    }
 +
 +    private static func askAccess() -> Access? {
@@ -15344,10 +15433,10 @@ index 000000000..be7fe2398
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 000000000..8fa6e7d6a
+index 000000000..bc11e92a8
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2698 @@
+@@ -0,0 +1,2717 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -15411,6 +15500,8 @@ index 000000000..8fa6e7d6a
 +        var starting = false
 +        /// Parked to free memory: Claude ended, the tab kept; a key resumes it.
 +        var parked = false
++        /// Another agent running in a shell row: "codex" (DockCodex).
++        var agent: String?
 +        weak var controller: TerminalController?
 +
 +        /// Its turn is over but it is waiting on a script it started.
@@ -15424,6 +15515,7 @@ index 000000000..8fa6e7d6a
 +                && a.pinned == b.pinned && a.tag == b.tag && a.hatch == b.hatch && a.renamed == b.renamed
 +                && a.failed == b.failed && a.pid == b.pid && a.parent == b.parent && a.scripts == b.scripts
 +                && a.waitKind == b.waitKind && a.starting == b.starting && a.parked == b.parked
++                && a.agent == b.agent
 +        }
 +    }
 +
@@ -16888,6 +16980,9 @@ index 000000000..8fa6e7d6a
 +            tabKeys[id] = TabKey(key: key, folder: folder, controller: controller)
 +            let m = meta[key]
 +            var status = best?.status ?? (parked != nil ? .idle : trusting ? .waiting : .shell)
++            // A shell row whose terminal runs Codex says so (docs/codex.md).
++            let fg = status == .shell && !failed && resuming == nil ? MainActor.assumeIsolated { focused?.surfaceModel?.foregroundPID } : nil
++            let agent: String? = fg.map({ Self.runsCodex(Int32($0)) }) == true ? "codex" : nil
 +            // Claude's own count of what it is waiting on, when it shows one:
 +            // background agents are not shell children, so the process count
 +            // misses them.
@@ -16932,6 +17027,7 @@ index 000000000..8fa6e7d6a
 +                             waitKind: background?.kind ?? "script",
 +                             starting: resuming != nil,
 +                             parked: parked != nil,
++                             agent: agent,
 +                             controller: controller))
 +        }
 +        order.removeAll { id in !built.contains { $0.id == id } }
@@ -18028,6 +18124,18 @@ index 000000000..8fa6e7d6a
 +    /// Drops the leading status glyph Claude Code puts in titles.
 +    /// A folder's name for a row; the home folder's is the login name, so
 +    /// it is called Home.
++    /// Whether `pid` (a terminal's foreground process) is Codex. Its command
++    /// line is read once per pid, not every refresh.
++    private static var codexPids: [Int32: Bool] = [:]
++    static func runsCodex(_ pid: Int32) -> Bool {
++        if let known = codexPids[pid] { return known }
++        if codexPids.count > 256 { codexPids.removeAll() }
++        let args = DockScripts.args(pid)
++        let yes = DockCodex.isCodex(args)
++        if !args.isEmpty { codexPids[pid] = yes }  // unreadable: ask again
++        return yes
++    }
++
 +    static func folderName(_ path: String) -> String {
 +        let home = FileManager.default.homeDirectoryForCurrentUser.path
 +        let p = path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
@@ -19207,10 +19315,10 @@ index 000000000..c9cd5d7ce
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 000000000..1a2a1fc4d
+index 000000000..2d1096a8f
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,2090 @@
+@@ -0,0 +1,2102 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -19537,6 +19645,18 @@ index 000000000..1a2a1fc4d
 +                .help(access == .missing
 +                      ? "No claude on your PATH. This opens a tab that installs Claude Code, then logs you in."
 +                      : "claude auth status says you're not logged in. This opens a tab that runs claude auth login; your browser opens to sign in.")
++            }
++            // A tab runs Codex but Codex isn't logged in.
++            if login.codex == .signedOut, model.rows.contains(where: { $0.agent == "codex" }) {
++                VStack(alignment: .leading, spacing: 5) {
++                    Label("Codex isn't logged in", systemImage: "person.crop.circle.badge.exclamationmark")
++                        .font(.system(size: 11, weight: .bold))
++                        .foregroundStyle(DockPalette.peach)
++                    Button("Log In to Codex…") { login.logInCodex() }
++                        .buttonStyle(.bordered)
++                        .controlSize(.small)
++                }
++                .help("codex login status says you're not logged in. This opens a tab that runs codex login.")
 +            }
 +            // Just logged in for the first time: point at the next step.
 +            if login.justReady, login.access == .ready {
@@ -20480,7 +20600,7 @@ index 000000000..1a2a1fc4d
 +    private func subtitle(now: Date) -> String {
 +        let gated = row.sessionId.map { sid in DockScreenGate.shared.waits.contains { $0.session_id == sid } } ?? false
 +        let label = row.starting ? "Starting…" : gated ? "Waiting for a pause in your typing" : row.scripting ? (row.waitKind == "shell" ? "\(row.scripts) shell\(row.scripts == 1 ? "" : "s") still running" : row.scripts == 1 ? "Waiting on a\(row.waitKind == "agent" ? "n" : "") \(row.waitKind)" : "Waiting on \(row.scripts) \(row.waitKind)s")
-+            : DockPalette.label(row.status)
++            : row.agent == "codex" ? "Codex" : DockPalette.label(row.status)
 +        var parts = [DockSessions.shared.isMuted(row) ? "🔕 " + label : label]
 +        if let since = row.since { parts.append(elapsed(now.timeIntervalSince(since))) }
 +        // How full its context is: compact before it fills.
