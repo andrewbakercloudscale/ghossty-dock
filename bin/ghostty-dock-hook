@@ -312,8 +312,10 @@ def clip: tostring | split("\n")[0] | if length > 160 then .[0:157] + "..." else
                  else ($msg | clip) end),
         # What the sidebar can answer for you without switching: a permission
         # (allow or deny), or one single-choice question and its options.
-        # Codex's approval keys are its own: answered in the tab.
-        ask: (if $st != "waiting" or $agent == "codex" then null
+        # Codex's approval takes the same keys: Return for its highlighted
+        # "Yes, proceed", Esc for no.
+        ask: (if $st != "waiting" then null
+              elif $agent == "codex" then (if $ev == "PermissionRequest" then {kind: "permission"} else null end)
               elif $keep then $o.ask
               elif $ev == "PreToolUse" and $in.tool_name == "AskUserQuestion" then
                 (($in.tool_input.questions // []) as $q

@@ -42,6 +42,7 @@ function main() {
     test_foreign_saved "$tmp"
     test_ended "$tmp"
     test_helpers
+    test_codex "$tmp"
 
     echo "$PASSED passed, $FAILED failed"
     [ "$FAILED" -eq 0 ]
@@ -199,6 +200,28 @@ function test_helpers() {
     expect "only sessions are found under a tab" "$(claudes_under 100 | sort | tr '\n' ' ')" "200 300 "
     expect "nor listed as open" "$(claude_table 100 | cut -f1 | sort | tr '\n' ' ')" "200 300 "
     PROCS=""
+}
+
+# Codex sessions are found from their hook records and come back with
+# codex resume, never claude --resume.
+function test_codex() {
+    local dir="$STATE_DIR/sessions" id=0199aaaa-bbbb-4ccc-8ddd-eeeeffff0000
+    mkdir -p "$1/proj"
+    printf '{"agent":"codex","claude_pid":400,"session_id":"%s","cwd":"%s","status":"done"}\n' "$id" "$1/proj" >"$dir/srf-cx1.json"
+    printf '{"agent":"codex","claude_pid":401,"session_id":"gone","cwd":"%s"}\n' "$1/proj" >"$dir/srf-cx2.json"
+    PROCS='  100     1 ttys001  1:00 /bin/zsh
+  399   100 ttys001  1:00 node /opt/homebrew/bin/codex
+  400   399 ttys001  1:00 /opt/homebrew/lib/node_modules/@openai/codex/vendor/codex/codex
+  500     1 ttys003  1:00 /bin/zsh
+  401   500 ttys003  1:00 codex'
+    expect "codex found under its tab" "$(codex_sessions 100)" "$1/proj"$'\t'"codex:$id"$'\t'
+    expect "codex elsewhere not found" "$(codex_sessions 999)" ""
+    expect "codex resumes with codex" "$(claude_cmd "codex:$id" "--x" | sed -E "s/^caffeinate -d?i //")" "codex resume $id"
+    expect "codex surface" "$(session_surface "codex:$id")" cx1
+    record_missing "$1/proj" "codex:$id" ""
+    expect "codex never listed missing" "$(grep -c codex "$MISSING" 2>/dev/null || true)" ""
+    PROCS=""
+    rm -f "$dir/srf-cx1.json" "$dir/srf-cx2.json"
 }
 
 function expect() {

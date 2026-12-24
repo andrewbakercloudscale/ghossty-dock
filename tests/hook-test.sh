@@ -157,7 +157,7 @@ function codex_cases() {
     fire '{"hook_event_name":"PermissionRequest","session_id":"c1","cwd":"/x/cx","turn_id":"t1","tool_name":"Bash","tool_input":{"command":"rm -rf build\nls"}}'
     check "codex: approval is waiting" "$f" '.status' "waiting"
     check "codex: approval names the command" "$f" '.prompt' "Allow Bash: rm -rf build"
-    check "codex: approval is answered in the tab" "$f" '.ask' "null"
+    check "codex: approval gets Allow and Deny" "$f" '.ask.kind' "permission"
     fire '{"hook_event_name":"PostToolUse","session_id":"c1","cwd":"/x/cx","turn_id":"t1","tool_name":"Bash"}'
     check "codex: after the tool, running" "$f" '.status' "running"
     fire '{"hook_event_name":"Stop","session_id":"c1","cwd":"/x/cx","turn_id":"t1","stop_hook_active":false}'

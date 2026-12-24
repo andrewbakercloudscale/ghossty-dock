@@ -1,12 +1,13 @@
 # Codex CLI support: what it would take
 
-Status (December 2026): **not supported**. Ghostty Dock is built on Claude
-Code. OpenAI's `codex` runs fine in a dock tab, but as a plain terminal:
-none of the features below see it, and nothing in `tests/` covers it.
+Status (December 2026): **partly supported**, steps 1–4 below. Ghostty
+Dock is built on Claude Code; a Codex tab now gets live status, Allow and
+Deny in the sidebar, the browser beside the tab, the wrong-tab check and
+the screen gate, and comes back after a restart. Usage, Remote Control,
+notifications and Messages are still Claude-only.
 
 This note says, feature by feature, what Ghostty Dock relies on in Claude
-Code, what Codex offers instead, and how hard each one is. It is the input
-to a decision, not a plan anyone has agreed to.
+Code, what Codex offers instead, and how far each one has got.
 
 ## Why it is feasible now
 
@@ -49,17 +50,35 @@ carries over; the work is mapping and testing each piece, not inventing it.
    `ghostty-dock-hook --codex` to `~/.codex/hooks.json` (backup in
    `~/.local/state/ghostty-dock/backup/`, your own hooks kept; `--uninstall`
    takes it out). A prompt or tool call is Running, a permission request is
-   Waiting (answer it in the tab), Stop is Done, Interrupt is Idle. Codex runs
+   Waiting with Allow and Deny in the sidebar (they press Return or Esc in
+   the tab; live check pending), Stop is Done, Interrupt is Idle. Codex runs
    a new hook only after you trust it: type `/hooks` in Codex once. Codex
    rows carry no session id, so nothing tries `claude --resume` on them.
    Tests: the codex cases in `tests/hook-test.sh` and `tests/install-test.sh`.
-   Pinned against codex-cli 0.180.0.
-3. **Resume and held tabs**: `codex resume` for restart, move and reopen.
-4. **Browser MCP and the wrong-tab check** for Codex's tool names.
+   Pinned against codex-cli 0.180.0. If a Codex tab has no status a minute
+   after it starts, the sidebar says to type `/hooks` (dismissible, once).
+3. **Resume and held tabs** (done): held tabs already keep Codex running
+   through a restart or crash of the app. For the rest (a reboot, a tab not
+   held) `scripts/restart-dock.sh` lists each Codex as `codex:<id>` in
+   `open-sessions.tsv`, from its hook record, and reopens it with
+   `codex resume <id>` in the folder and split it was in. A restart waits
+   while a Codex turn is running. Not yet: the sidebar's "Didn't reopen" and
+   closed-tab history (they would run `claude --resume`), carrying Codex's own
+   flags over (they may hold the first prompt), and move-to-dock.
+   Tests: the codex cases in `tests/restart-test.sh`.
+4. **Browser MCP and the wrong-tab check** (done): `install.sh` adds
+   `ghostty-dock-repo-guard` (matcher `Bash|apply_patch`: the paths in a
+   patch are checked), `ghostty-dock-screen-gate` and the `SessionStart`
+   note (`ghostty-dock-context`) to `hooks.json`, and `[mcp_servers.dock-browser]`
+   to `config.toml` with `env_vars` for the tab's ids: Codex starts MCP servers
+   with almost no environment, so without them the browser could not tell
+   which tab it belongs to. An entry you made yourself gets just the
+   `env_vars` line. Deny works as in Claude (`permissionDecision: "deny"`).
+   Tests: `tests/install-test.sh`, `tests/repo-guard-test.sh`.
 5. Usage and cost last, only if people ask: it is the biggest and the
    most likely to be wrong.
 
-Steps 1–3 make Codex a first-class tab for most people. Remote Control,
+Steps 1–4 make Codex a first-class tab for most people. Remote Control,
 Messages and the Claude-specific agents stay Claude-only.
 
 ## Testing
@@ -73,5 +92,7 @@ pin the version it is tested against in this file.
 ## Sources
 
 - [Codex hooks](https://developers.openai.com/codex/hooks)
+- [Codex MCP](https://learn.chatgpt.com/docs/extend/mcp)
+- [Codex CLI commands](https://learn.chatgpt.com/docs/developer-commands)
 - [Codex advanced configuration](https://developers.openai.com/codex/config-advanced)
 - [Codex session files and resume](https://codex.danielvaughan.com/2026/04/13/codex-cli-session-management-resume-fork-transcripts) (third party)

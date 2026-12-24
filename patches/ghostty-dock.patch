@@ -11351,10 +11351,10 @@ index 000000000..81d113901
 +}
 diff --git a/macos/Sources/Features/Dock/DockLogin.swift b/macos/Sources/Features/Dock/DockLogin.swift
 new file mode 100644
-index 000000000..13b3bca53
+index 000000000..c2d5cd39e
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockLogin.swift
-@@ -0,0 +1,245 @@
+@@ -0,0 +1,287 @@
 +import AppKit
 +import Combine
 +
@@ -11391,6 +11391,12 @@ index 000000000..13b3bca53
 +    /// Codex's login, asked only while a tab runs Codex (DockCodex).
 +    @Published private(set) var codex: DockCodex.Login?
 +    private var codexAt: Date?
++    /// A Codex tab has gone a minute with no hook record while the hook is
++    /// installed: Codex is skipping it until you trust it in /hooks.
++    @Published private(set) var codexUntrusted = false
++    private var codexBareSince: Date?
++    private static let codexHookedKey = "dock.codexHooksSeen"
++    private static let codexNudgeOffKey = "dock.codexTrustDismissed"
 +    private var askingCodex = false
 +    private var accessAt: Date?
 +    private var accessFor: Date?
@@ -11404,6 +11410,7 @@ index 000000000..13b3bca53
 +            self?.check()
 +            self?.checkAccess()
 +            self?.checkCodex()
++            self?.checkCodexHooks()
 +        }
 +        DockSessions.shared.$rows
 +            .throttle(for: .seconds(2), scheduler: RunLoop.main, latest: true)
@@ -11494,6 +11501,41 @@ index 000000000..13b3bca53
 +                }
 +            }
 +        }
++    }
++
++    /// Once any Codex row has a hook record, trust is done for good and this
++    /// never asks again; until then a Codex row still a bare shell after a
++    /// minute asks you to trust the hook (only if install.sh added it).
++    private func checkCodexHooks() {
++        let d = UserDefaults.standard
++        guard !d.bool(forKey: Self.codexHookedKey), !d.bool(forKey: Self.codexNudgeOffKey) else {
++            if codexUntrusted { codexUntrusted = false }
++            return
++        }
++        let codex = DockSessions.shared.rows.filter { $0.agent == "codex" }
++        if codex.contains(where: { $0.status != .shell }) {
++            d.set(true, forKey: Self.codexHookedKey)
++            codexBareSince = nil
++            codexUntrusted = false
++            return
++        }
++        guard !codex.isEmpty else { codexBareSince = nil; codexUntrusted = false; return }
++        let since = codexBareSince ?? Date()
++        codexBareSince = since
++        let due = Date().timeIntervalSince(since) >= 60 && Self.codexHookInstalled
++        if due != codexUntrusted { codexUntrusted = due }
++    }
++
++    private static var codexHookInstalled: Bool {
++        let home = ProcessInfo.processInfo.environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : $0 }
++            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex").path
++        let text = (try? String(contentsOfFile: home + "/hooks.json", encoding: .utf8)) ?? ""
++        return text.contains("ghostty-dock-hook --codex")
++    }
++
++    func dismissCodexTrust() {
++        UserDefaults.standard.set(true, forKey: Self.codexNudgeOffKey)
++        codexUntrusted = false
 +    }
 +
 +    /// A tab that runs codex login: the browser opens to sign in.
@@ -15433,10 +15475,10 @@ index 000000000..be7fe2398
 +}
 diff --git a/macos/Sources/Features/Dock/DockSessions.swift b/macos/Sources/Features/Dock/DockSessions.swift
 new file mode 100644
-index 000000000..5c5979c80
+index 000000000..d80ee4b20
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSessions.swift
-@@ -0,0 +1,2721 @@
+@@ -0,0 +1,2722 @@
 +import AppKit
 +import Combine
 +import UserNotifications
@@ -15863,7 +15905,8 @@ index 000000000..5c5979c80
 +            .compactMap { try? String(contentsOf: self.stateDir.appendingPathComponent($0), encoding: .utf8) }.first
 +        expected = Set((record ?? "").split(separator: "\n").compactMap { line -> Substring? in
 +            let f = line.split(separator: "\t", omittingEmptySubsequences: false)
-+            return f.count >= 2 && f[0].hasPrefix("/") && !f[1].isEmpty ? f[1] : nil
++            // Codex sessions ("codex:<id>") have no cost to load.
++            return f.count >= 2 && f[0].hasPrefix("/") && !f[1].isEmpty && !f[1].hasPrefix("codex:") ? f[1] : nil
 +        }).count
 +    }
 +
@@ -19319,10 +19362,10 @@ index 000000000..c9cd5d7ce
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 000000000..20acde05d
+index 000000000..55530a0cf
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,2103 @@
+@@ -0,0 +1,2119 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -19661,6 +19704,22 @@ index 000000000..20acde05d
 +                        .controlSize(.small)
 +                }
 +                .help("codex login status says you're not logged in. This opens a tab that runs codex login.")
++            }
++            // Codex is skipping the dock's hook until it is trusted.
++            if login.codexUntrusted {
++                VStack(alignment: .leading, spacing: 5) {
++                    Label("Codex can't show its status yet", systemImage: "lock.shield")
++                        .font(.system(size: 11, weight: .bold))
++                        .foregroundStyle(DockPalette.peach)
++                    Text("In Codex, type /hooks and trust Ghostty Dock's hook. Then its rows show Running, Waiting and Done.")
++                        .font(.system(size: 10))
++                        .foregroundStyle(.secondary)
++                        .fixedSize(horizontal: false, vertical: true)
++                    Button("Dismiss") { login.dismissCodexTrust() }
++                        .buttonStyle(.bordered)
++                        .controlSize(.small)
++                }
++                .help("Codex runs a new hook only after you trust it. Ghostty Dock never skips that check for you.")
 +            }
 +            // Just logged in for the first time: point at the next step.
 +            if login.justReady, login.access == .ready {

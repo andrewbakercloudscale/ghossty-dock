@@ -72,6 +72,8 @@ function main() {
     check "tool repo outside home" "$(run s14 "$code/app" Bash "{\"command\":\"$TMP/opt/brew/bin/x && ls $TMP/opt/brew\"}")" allow
     check "hidden folder repo" "$(run s15 "$code/app" Bash '{"command":"cat ~/.oh-my-zsh/x.zsh"}')" allow
     check "Library repo" "$(run s16 "$code/app" Read '{"file_path":"~/Library/Thing/a"}')" allow
+    check "codex patch own repo" "$(run s17 "$code/app" apply_patch '{"command":"*** Begin Patch\n*** Add File: src/n.swift\n+x\n*** End Patch"}')" allow
+    check "codex patch other repo" "$(run s18 "$code/app" apply_patch "{\"command\":\"*** Begin Patch\\n*** Update File: $code/other/src/b.js\\n+x\\n*** End Patch\"}")" deny
     check "worktree .git file" "$(run s8 "$code/app" Read "{\"file_path\":\"$code/wt/f\"}")" deny
     check "nested session, outer repo" "$(run s9 "$code/app/vendor/lib" Read "{\"file_path\":\"$code/app/src/a.swift\"}")" deny
     check "root session never checked" "$(run s10 "$code" Edit "{\"file_path\":\"$code/other/src/b.js\"}")" allow

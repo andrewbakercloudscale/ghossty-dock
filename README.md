@@ -50,11 +50,12 @@ You need a Mac with Apple silicon (M1 or newer) and macOS 13 or later.
   `curl -fsSL https://claude.ai/install.sh | bash && claude auth login`.
   You need a Claude Pro or Max plan, or an Anthropic API key: a free account
   can sign in but can't run sessions.
-- **Built for Claude Code.** OpenAI's Codex CLI works too, partly: a Codex
-  tab says "Codex" with live Running, Waiting and Done (type `/hooks` in
-  Codex once to trust Ghostty Dock's hook) and warns if Codex isn't logged
-  in. No usage, Remote Control or held sessions for Codex yet. See
-  [docs/codex.md](docs/codex.md).
+- **Built for Claude Code.** OpenAI's Codex CLI works too, mostly: a Codex
+  tab says "Codex" with live Running, Waiting and Done and Allow/Deny in the
+  sidebar (type `/hooks` in Codex once to trust Ghostty Dock's hooks), gets
+  the browser beside it and the wrong-tab check, comes back after a restart
+  (`codex resume`), and warns if Codex isn't logged in. No usage, Remote
+  Control or notifications for Codex yet. See [docs/codex.md](docs/codex.md).
 - To update: **About → Update**, or paste the line again.
 - Not allowed to take software from GitHub? Your organisation can serve it
   from its own S3 bucket, build it on each Mac and sign it with its own

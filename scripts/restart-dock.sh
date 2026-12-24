@@ -381,7 +381,11 @@ function wait_until_quiet() {
             m="${mtimes%%" ${files[i]}"$'\n'*}"
             if [ "$m" = "$mtimes" ]; then m=""; else m="${m##*$'\n'}"; fi
             q=$([ -n "$m" ] && echo $((now - m)) || echo 999999)
-            if [[ "$running" == *"\"session_id\":\"${sids[i]}\""* ]]; then
+            if [[ "${sids[i]}" == codex:* ]]; then
+                # No transcript to read: the hook's word alone.
+                q=999999
+                [[ "$running" == *"\"session_id\":\"${sids[i]#codex:}\""* ]] && q=0
+            elif [[ "$running" == *"\"session_id\":\"${sids[i]}\""* ]]; then
                 # Only read again when the transcript has changed.
                 if [ "${ended_at[i]}" != "$m" ]; then
                     ended_at[i]="$m"
@@ -444,7 +448,37 @@ function open_sessions() {
     load_bypass_opt
     while IFS=$'\t' read -r cpid hsid args; do
         describe "$cpid" "$hsid" "$args"
-    done < <(claude_table "$@") | awk -F'\t' '$2 == "" || !seen[$2]++'
+    done < <(claude_table "$@"; codex_sessions "$@") | awk -F'\t' '$2 == "" || !seen[$2]++'
+}
+
+# "<cwd>\tcodex:<session id>\t" for every Codex under the given pids, from
+# its hook record (docs/codex.md): `codex resume <id>` brings it back. No
+# flags: Codex's may hold the first prompt, which would be sent again.
+function codex_sessions() {
+    local roots="$*" files
+    [ -z "$roots" ] && return 0
+    files=$(grep -l '"agent":"codex"' "$STATE_DIR"/sessions/*.json 2>/dev/null)
+    [ -n "$files" ] || return 0
+    local IFS=$'\n'
+    # shellcheck disable=SC2086
+    procs | awk -v roots="$roots" -v skip="$NOT_A_SESSION" '
+        BEGIN { n = split(roots, r, " "); for (i = 1; i <= n; i++) root[r[i]] = 1 }
+        FILENAME != "-" {
+            split($0, f, "\t")
+            if (f[2] ~ /^[0-9a-fA-F-]+$/ && f[3] ~ /^\// && !(f[1] in sid)) { sid[f[1]] = f[2]; cwd[f[1]] = f[3] }
+            next
+        }
+        { parent[$1] = $2; line = $0; sub(/^ *[0-9]+ +[0-9]+ +[^ ]+ +[^ ]+ +/, "", line); cmd[$1] = line }
+        END {
+            for (p in sid) {
+                if (!(p in cmd) || cmd[p] !~ /^([^ ]*\/)?codex( |$)/) continue
+                q = p
+                while (q > 1) { q = parent[q]; if (q in root) { print cwd[p] "\tcodex:" sid[p] "\t"; break } }
+            }
+        }' <(jq -r 'select(.agent == "codex" and (.claude_pid | type) == "number") | [.claude_pid, .session_id, .cwd] | @tsv' \
+            $(ls -t $files) 2>/dev/null) - | while IFS=$'\t' read -r cwd sid rest; do
+        [ -d "$cwd" ] && printf '%s\t%s\t\n' "$cwd" "$sid"
+    done
 }
 
 # "<pid>\t<hook session id or ->\t<command>" for every claude under the
@@ -645,8 +679,23 @@ function restore_foreign() {
 # exits, and taking that for the session being back left its tab unopened.
 function running_anywhere() {
     local sid="$1"
+    if [[ "$sid" == codex:* ]]; then
+        codex_running "${sid#codex:}"
+        return
+    fi
     ps -axo tty=,command= | grep -vE "^ *\?\? " | grep -vE -- "$NOT_A_SESSION" \
         | grep -qE "^ *[^ ]+ +(caffeinate -d?i )?claude .*--(session-id|resume) $sid( |$)"
+}
+
+# True while Codex session $1 is open in a terminal: `codex resume <id>`,
+# or a codex whose hook record has that id.
+function codex_running() {
+    local id="$1" pid
+    ps -axo tty=,command= | grep -vE "^ *\?\? " | grep -qE "^ *[^ ]+ +(caffeinate -d?i )?([^ ]*/)?codex resume $id( |$)" && return 0
+    for pid in $(grep -l "\"session_id\":\"$id\"" "$STATE_DIR"/sessions/*.json 2>/dev/null | xargs jq -r 'select(.agent == "codex") | .claude_pid // empty' 2>/dev/null); do
+        ps -o command= -p "$pid" 2>/dev/null | grep -qE '^([^ ]*/)?codex( |$)' && return 0
+    done
+    return 1
 }
 
 function restore() {
@@ -696,7 +745,7 @@ function held_items() {
 # The terminal a session was last in, from the hook's state.
 function session_surface() {
     local files file
-    files=$(grep -l "\"session_id\":\"$1\"" "$STATE_DIR"/sessions/srf-*.json 2>/dev/null)
+    files=$(grep -l "\"session_id\":\"${1#codex:}\"" "$STATE_DIR"/sessions/srf-*.json 2>/dev/null)
     # Not through xargs: GNU xargs runs ls with no files, listing the folder.
     [ -n "$files" ] || return 0
     file=$(ls -t $files | head -1)
@@ -718,7 +767,9 @@ function claude_cmd() {
     local sid="$1"
     local flags="$2"
     local file prompt
-    if file=$(handover "$sid"); then
+    if [[ "$sid" == codex:* ]]; then
+        printf '%scodex resume %s' "$(awake)" "${sid#codex:}"
+    elif file=$(handover "$sid"); then
         prompt="Ghostty Dock restarted cleanly. Read your handover at $file and carry on from it. The conversation before it was $sid (claude --resume $sid brings it back)."
         # The prompt before the flags: a flag whose value is optional
         # (--remote-control) would otherwise take it for its value.
@@ -934,6 +985,11 @@ function record_missing() {
     local cwd="$1"
     local sid="$2"
     local flags="$3"
+    # The sidebar would offer it back as `claude --resume`.
+    if [[ "$sid" == codex:* ]]; then
+        log "$(basename "$cwd"): Codex session ${sid#codex:} is not back; codex resume ${sid#codex:} reopens it"
+        return 0
+    fi
     touch "$MISSING"
     grep -v $'\t'"$sid"$'\t' "$MISSING" >"$MISSING.tmp"
     printf '%s\t%s\t%s\n' "$cwd" "$sid" "$flags" >>"$MISSING.tmp"
@@ -996,7 +1052,8 @@ function restart() {
         sessions=$(printf '%s\n%s\n' "$sessions" "$held" | grep . | awk -F'\t' '$2 == "" || !seen[$2]++')
         local name hpid attached hcwd rest
         while IFS=$'\t' read -r name hpid attached hcwd rest; do
-            [ -n "$hpid" ] && [ -z "$(claudes_under "$hpid")" ] && shells+="$hcwd"$'\n'
+            [ -n "$hpid" ] && [ -z "$(claudes_under "$hpid")" ] && [ -z "$(codex_sessions "$hpid")" ] &&
+                shells+="$hcwd"$'\n'
         done < <(holders)
         held=""
     fi
@@ -1023,7 +1080,8 @@ function restart() {
     # What scripts/undo.sh reopens if this goes wrong.
     local c s f
     while IFS=$'\t' read -r c s f; do
-        [ -n "$s" ] && printf '%s\t%s\t%s\n' "$s" "$c" "$f" >>"$STATE_DIR/sessions-snapshot.tsv"
+        # undo.sh reopens with claude --resume.
+        [ -n "$s" ] && [[ "$s" != codex:* ]] && printf '%s\t%s\t%s\n' "$s" "$c" "$f" >>"$STATE_DIR/sessions-snapshot.tsv"
     done <<<"$sessions"$'\n'"$held"
     printf '%s\n' "$sessions" "$held" | grep . >"$RESTARTING"
     # A --save the app started just before it quit would otherwise write

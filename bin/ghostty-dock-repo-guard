@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Claude Code PreToolUse hook: catches a prompt typed into the wrong tab.
+# Claude Code (and Codex) PreToolUse hook: catches a prompt typed into the wrong tab.
 # A session started in a git repo that reaches into a different repo (one
 # not inside its own) is stopped once, and told to ask you whether the
 # request was meant for this session. Once asked, that repo goes through for
@@ -94,6 +94,10 @@ function main() {
           (.tool_input // {}) as $t
           | if .tool_name == "Bash" then
               [($t.command // "") | scan("(?:^|[\\s=\"'"'"'(:])((?:~|\\.\\.?)?/[A-Za-z0-9._@+~%,/-]+|~|\\.\\.)") | .[0]]
+            # Codex edits files with apply_patch: the paths are in the patch.
+            elif .tool_name == "apply_patch" then
+              [($t.command // $t.input // "") | tostring
+               | scan("(?m)^\\*\\*\\* (?:Add File|Update File|Delete File|Move to): *(.+?) *$") | .[0]]
             else [$t.file_path, $t.path, $t.notebook_path] | map(select(type == "string" and . != ""))
             end) | .[]' <<<"$input" 2>/dev/null) || exit 0
     { read -r sid; read -r cwd; } <<<"$fields"

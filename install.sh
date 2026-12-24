@@ -220,23 +220,62 @@ function install_codex_hooks() {
     local tmp="$CODEX_HOOKS.ghostty-dock.tmp"
     local before
     before=$(jq -S . "$CODEX_HOOKS")
-    jq --arg cmd "$BIN_DIR/ghostty-dock-hook --codex" '
+    # As for Claude: the wrong-tab check on its shell commands and file
+    # edits (apply_patch), the screen gate before it drives a browser or
+    # the mouse, and the note about the browser beside the tab.
+    jq --arg cmd "$BIN_DIR/ghostty-dock-hook --codex" --arg context "$BIN_DIR/ghostty-dock-context" \
+        --arg gate "$BIN_DIR/ghostty-dock-screen-gate" --arg guard "$BIN_DIR/ghostty-dock-repo-guard" '
         def has($name): any(.hooks[]?; (.command // "") | contains($name));
-        reduce ("SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "Interrupt", "SessionEnd") as $ev (.;
-            .hooks[$ev] = ((.hooks[$ev] // []) as $list
-                | if any($list[]; has("ghostty-dock-hook")) then $list
-                  else $list + [{matcher: "", hooks: [{type: "command", command: $cmd,
-                      timeout: (if $ev == "Interrupt" or $ev == "SessionEnd" then 3 else 5 end)}]}] end))
+        def add($ev; $name; $entry): .hooks[$ev] = ((.hooks[$ev] // []) as $list
+            | if any($list[]; has($name)) then $list else $list + [$entry] end);
+        .hooks //= {}
+        | reduce ("SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "Interrupt", "SessionEnd") as $ev (.;
+            add($ev; "ghostty-dock-hook"; {matcher: "", hooks: [{type: "command", command: $cmd,
+                timeout: (if $ev == "Interrupt" or $ev == "SessionEnd" then 3 else 5 end)}]}))
+        | add("SessionStart"; "ghostty-dock-context"; {matcher: "", hooks: [{type: "command", command: $context, timeout: 5}]})
+        | add("PreToolUse"; "ghostty-dock-repo-guard"; {matcher: "Bash|apply_patch",
+            hooks: [{type: "command", command: $guard, timeout: 5}]})
+        | add("PreToolUse"; "ghostty-dock-screen-gate"; {matcher: "Bash|mcp__claude-in-chrome__.*|mcp__playwright__.*|mcp__computer-use__.*",
+            hooks: [{type: "command", command: $gate, timeout: 600}]})
     ' "$CODEX_HOOKS" >"$tmp" && jq -e . "$tmp" >/dev/null && mv -f "$tmp" "$CODEX_HOOKS" || {
         rm -f "$tmp"
         print_warning "could not update $CODEX_HOOKS (backup: $backup)"
         return 0
     }
+    install_codex_browser
     if [ "$before" = "$(jq -S . "$CODEX_HOOKS")" ]; then
         print_success "Codex hooks already in $CODEX_HOOKS"
     else
         print_success "hooked Codex in $CODEX_HOOKS (backup: $backup)"
         echo "  - In Codex, type /hooks once and trust Ghostty Dock's hook, so its rows show running and waiting."
+    fi
+}
+
+# The dock-browser tools for Codex, in its config.toml. Codex starts an MCP
+# server with only a few environment variables, so env_vars passes on the
+# ones that say which tab it is in: without them the browser opened beside
+# whichever tab was in front. An entry you added yourself gets env_vars too.
+function install_codex_browser() {
+    local config="${CODEX_HOOKS%/*}/config.toml"
+    local vars='env_vars = ["GHOSTTY_DOCK_SURFACE", "GHOSTTY_DOCK_HOLD", "DOCK_TAB_ID"]'
+    touch "$config" 2>/dev/null || return 0
+    local state
+    state=$(awk '
+        /^[[:space:]]*\[/ { inside = ($0 ~ /^[[:space:]]*\[mcp_servers\.("dock-browser"|dock-browser)\][[:space:]]*$/); if (inside) found = 1; next }
+        inside && /^[[:space:]]*env_vars[[:space:]]*=/ { vars = 1 }
+        END { print (found ? (vars ? "done" : "novars") : "none") }' "$config")
+    [ "$state" = done ] && return 0
+    cp "$config" "$STATE_DIR/backup/codex-config.toml.$(date +%Y%m%d-%H%M%S)" 2>/dev/null || return 0
+    if [ "$state" = none ]; then
+        printf '\n[mcp_servers.%s]\ncommand = "%s"\n%s\nstartup_timeout_sec = 60\n' \
+            "$MCP_NAME" "$BIN_DIR/ghostty-dock-browser-mcp" "$vars" >>"$config" || return 0
+        print_success "browser tools: $MCP_NAME added for Codex"
+    else
+        awk -v vars="$vars" '
+            { print }
+            /^[[:space:]]*\[mcp_servers\.("dock-browser"|dock-browser)\][[:space:]]*$/ { print vars }' \
+            "$config" >"$config.ghostty-dock.tmp" && mv -f "$config.ghostty-dock.tmp" "$config" || return 0
+        print_success "browser tools: Codex's $MCP_NAME now knows its tab"
     fi
 }
 
@@ -424,9 +463,15 @@ function uninstall_all() {
     if [ -f "$CODEX_HOOKS" ] && jq -e . "$CODEX_HOOKS" >/dev/null 2>&1; then
         local ctmp="$CODEX_HOOKS.ghostty-dock.tmp"
         jq 'if .hooks then .hooks |= with_entries(
-                .value |= (map(.hooks |= map(select((.command // "") | contains("ghostty-dock-hook") | not)))
+                .value |= (map(.hooks |= map(select((.command // "") | test("ghostty-dock-(hook|context|screen-gate|repo-guard)") | not)))
                            | map(select(.hooks | length > 0))))
             else . end' "$CODEX_HOOKS" >"$ctmp" && mv -f "$ctmp" "$CODEX_HOOKS"
+    fi
+    local cconfig="${CODEX_HOOKS%/*}/config.toml"
+    if grep -q 'ghostty-dock-browser-mcp' "$cconfig" 2>/dev/null; then
+        awk '
+            /^[[:space:]]*\[/ { skip = ($0 ~ /^[[:space:]]*\[mcp_servers\.("dock-browser"|dock-browser)(\.|\])/) }
+            !skip' "$cconfig" >"$cconfig.ghostty-dock.tmp" && mv -f "$cconfig.ghostty-dock.tmp" "$cconfig"
     fi
     rm -f "$HOME/.claude/themes/ghostty-dock-light.json" "$HOME/.claude/themes/ghostty-dock-dark.json"
     # Settings > "One Dock icon" hid Ghostty from the Dock; put it back.

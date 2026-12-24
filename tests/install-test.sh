@@ -55,10 +55,19 @@ function main() {
     check "codex: succeeds" "$?" 0
     check "codex: every event hooked" "$(jq -r '[.hooks[][] | select(any(.hooks[]; .command | endswith("ghostty-dock-hook --codex")))] | length' "$TMP/cx/.codex/hooks.json")" 7
     check "codex: own hook kept" "$(jq -r '.hooks.Stop[0].hooks[0].command' "$TMP/cx/.codex/hooks.json")" mine
+    check "codex: wrong-tab check on edits" "$(jq -r '[.hooks.PreToolUse[] | select(.hooks[0].command | endswith("ghostty-dock-repo-guard")) | .matcher] | join(",")' "$TMP/cx/.codex/hooks.json")" "Bash|apply_patch"
+    check "codex: screen gate and context" "$(jq -r '[.hooks[][].hooks[].command | select(test("ghostty-dock-(screen-gate|context)$"))] | length' "$TMP/cx/.codex/hooks.json")" 2
+    check "codex: browser knows its tab" "$(grep -A3 '^\[mcp_servers.dock-browser\]' "$TMP/cx/.codex/config.toml" | grep -c 'GHOSTTY_DOCK_SURFACE')" 1
+    cp "$TMP/cx/.codex/config.toml" "$TMP/cx-config.toml"
     cp "$TMP/cx/.codex/hooks.json" "$TMP/cx-first.json"
     run_codex "$TMP/cx"
     cmp -s "$TMP/cx-first.json" "$TMP/cx/.codex/hooks.json"
     check "codex: second run changes nothing" "$?" 0
+    cmp -s "$TMP/cx-config.toml" "$TMP/cx/.codex/config.toml"
+    check "codex: config.toml untouched second time" "$?" 0
+    printf '[mcp_servers.dock-browser]\ncommand = "x"\n\n[other]\nk = 1\n' >"$TMP/cx/.codex/config.toml"
+    run_codex "$TMP/cx"
+    check "codex: own browser entry gets env_vars" "$(sed -n 2p "$TMP/cx/.codex/config.toml" | cut -c1-8)" env_vars
     echo 'not json' >"$TMP/cx/.codex/hooks.json"
     run_codex "$TMP/cx"
     check "codex: bad JSON left alone" "$(cat "$TMP/cx/.codex/hooks.json")" "not json"
