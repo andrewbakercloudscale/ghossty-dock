@@ -406,10 +406,10 @@ index 000000000..d6dd4fa5b
 +}
 diff --git a/macos/Sources/Features/Dock/DockAbout.swift b/macos/Sources/Features/Dock/DockAbout.swift
 new file mode 100644
-index 000000000..3af66b658
+index 000000000..e2ee40eed
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockAbout.swift
-@@ -0,0 +1,509 @@
+@@ -0,0 +1,515 @@
 +import AppKit
 +import SwiftUI
 +
@@ -523,6 +523,12 @@ index 000000000..3af66b658
 +            HStack(spacing: 8) {
 +                pill("All releases", "shippingbox", URL(string: "https://github.com/\(DockUpdates.repo)/releases")!)
 +                pill("All changes", "list.bullet", URL(string: "https://github.com/\(DockUpdates.repo)/commits/main")!)
++                Button {
++                    DockStarAsk.finish()
++                    NSWorkspace.shared.open(DockUpdates.repoPage)
++                } label: { Label("Star on GitHub", systemImage: "star") }
++                    .buttonStyle(DockPillButton(color: DockPalette.blue))
++                    .help("Like Ghostty Dock? A star on GitHub helps other people find it.")
 +                if updates.available {
 +                    Button { updates.check() } label: { Label("Check again", systemImage: "arrow.clockwise") }
 +                        .buttonStyle(DockPillButton(color: DockPalette.blue))
@@ -19201,10 +19207,10 @@ index 000000000..c9cd5d7ce
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 000000000..5611b0bf2
+index 000000000..1a2a1fc4d
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,2064 @@
+@@ -0,0 +1,2090 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -19264,6 +19270,7 @@ index 000000000..5611b0bf2
 +    @ObservedObject var updates = DockUpdates.shared
 +    @ObservedObject var notices = DockNotices.shared
 +    @ObservedObject var login = DockLogin.shared
++    @State private var starDue = DockStarAsk.check()
 +    @ObservedObject var remote = DockRemoteReconnect.shared
 +    @ObservedObject var coach = DockGoalCoach.shared
 +    @State private var showNotices = false
@@ -19549,6 +19556,31 @@ index 000000000..5611b0bf2
 +                        .buttonStyle(.bordered)
 +                        .controlSize(.small)
 +                        Button("Not Now") { login.justReady = false }
++                            .buttonStyle(.plain)
++                            .font(.system(size: 10))
++                            .foregroundStyle(.secondary)
++                    }
++                }
++            }
++            // After a week of use, once: ask for a star. Never again after
++            // either button.
++            if starDue {
++                VStack(alignment: .leading, spacing: 5) {
++                    Label("Enjoying Ghostty Dock?", systemImage: "star")
++                        .font(.system(size: 11, weight: .bold))
++                        .foregroundStyle(DockPalette.peach)
++                    Text("A star on GitHub helps other people find it. We'll only ask once.")
++                        .font(.system(size: 10))
++                        .foregroundStyle(.secondary)
++                        .fixedSize(horizontal: false, vertical: true)
++                    HStack {
++                        Button("Star on GitHub") {
++                            DockStarAsk.finish(); starDue = false
++                            NSWorkspace.shared.open(DockUpdates.repoPage)
++                        }
++                        .buttonStyle(.bordered)
++                        .controlSize(.small)
++                        Button("No Thanks") { DockStarAsk.finish(); starDue = false }
 +                            .buttonStyle(.plain)
 +                            .font(.system(size: 10))
 +                            .foregroundStyle(.secondary)
@@ -21448,6 +21480,35 @@ index 000000000..b617c0b50
 +        }
 +        DockLog.sessions.notice("stall: \(text, privacy: .public)")
 +    }
++}
+diff --git a/macos/Sources/Features/Dock/DockStarAsk.swift b/macos/Sources/Features/Dock/DockStarAsk.swift
+new file mode 100644
+index 000000000..940e7cb28
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockStarAsk.swift
+@@ -0,0 +1,23 @@
++import Foundation
++
++/// The one ask to star the repo: a sidebar note shown once Ghostty Dock has
++/// been in use for a week, until you star it or say no. Never again after.
++/// Foundation only, so it is tested.
++enum DockStarAsk {
++    static let firstSeenKey = "dock.star.firstSeen"
++    static let doneKey = "dock.star.done"
++    static let after: TimeInterval = 7 * 24 * 3600
++
++    static func due(firstSeen: Date?, done: Bool, now: Date = Date()) -> Bool {
++        guard !done, let firstSeen else { return false }
++        return now.timeIntervalSince(firstSeen) >= after
++    }
++
++    /// Notes the first launch, then says whether the note is due.
++    static func check(_ d: UserDefaults = .standard, now: Date = Date()) -> Bool {
++        if d.object(forKey: firstSeenKey) == nil { d.set(now, forKey: firstSeenKey) }
++        return due(firstSeen: d.object(forKey: firstSeenKey) as? Date, done: d.bool(forKey: doneKey), now: now)
++    }
++
++    static func finish(_ d: UserDefaults = .standard) { d.set(true, forKey: doneKey) }
 +}
 diff --git a/macos/Sources/Features/Dock/DockSurfaceError.swift b/macos/Sources/Features/Dock/DockSurfaceError.swift
 new file mode 100644
