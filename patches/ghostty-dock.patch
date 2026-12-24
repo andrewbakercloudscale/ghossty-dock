@@ -19362,10 +19362,10 @@ index 000000000..c9cd5d7ce
 +}
 diff --git a/macos/Sources/Features/Dock/DockSidebarView.swift b/macos/Sources/Features/Dock/DockSidebarView.swift
 new file mode 100644
-index 000000000..55530a0cf
+index 000000000..d460aa4ac
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSidebarView.swift
-@@ -0,0 +1,2119 @@
+@@ -0,0 +1,2126 @@
 +import AppKit
 +import SwiftUI
 +import UniformTypeIdentifiers
@@ -19579,6 +19579,10 @@ index 000000000..55530a0cf
 +                    onRestart: { model.whenTabsOpen { model.restart(row) } })
 +            // A tab just opened glows where it lands, so the eye finds it.
 +            .overlay { if model.fresh.contains(row.id) { DockFreshGlow() } }
++            // The selected row is drawn 20% taller (DockRow pads it), but
++            // takes its old height in the list, so no row below moves as
++            // you click from row to row: it stands over its neighbours.
++            .padding(.vertical, row.selected ? -DockRowView.selectedGrowth : 0)
 +            // A child terminal is indented under its session. A working or
 +            // waiting row takes a small nudge, well short of a child's.
 +            .padding(.leading, indent(row))
@@ -19604,14 +19608,13 @@ index 000000000..55530a0cf
 +
 +    /// A child terminal sits 14pt in under its session. A row that is
 +    /// working or waiting on a script steps in 20pt so it stands out down
-+    /// the list; selected, it goes 28pt, since the selected
-+    /// row's raise (a little larger) otherwise eats the nudge. The
-+    /// selected row steps in 14pt when idle too: raised with no nudge, it
-+    /// grew out past the others' left edge, against the sidebar's. A child
-+    /// moves with its session.
++    /// the list. The selected row always steps in furthest, 28pt, busy or
++    /// not: at 14pt when idle, a busy row beside it (a restart waiting)
++    /// stood further in and read as the tab you were in. A child moves
++    /// with its session.
 +    static func indent(_ row: DockSessions.Row) -> CGFloat {
 +        let busy = row.status == .running || row.scripting
-+        let nudge: CGFloat = busy ? (row.selected ? 28 : 20) : (row.selected ? 14 : 0)
++        let nudge: CGFloat = row.selected ? 28 : busy ? 20 : 0
 +        return (row.parent != nil ? 14 : 0) + nudge
 +    }
 +
@@ -20256,6 +20259,10 @@ index 000000000..55530a0cf
 +}
 +
 +struct DockRowView: View {
++    /// Added above and below the selected row: a 44pt row becomes 53pt,
++    /// 20% fatter, so the tab you are in pops out.
++    static let selectedGrowth: CGFloat = 4.5
++
 +    var row: DockSessions.Row
 +    var cost: Double?
 +    var undocking: Bool
@@ -20461,7 +20468,7 @@ index 000000000..55530a0cf
 +                .dockTip("Drag to reorder")
 +        }
 +        .padding(.horizontal, 8)
-+        .padding(.vertical, 6)
++        .padding(.vertical, 6 + (row.selected ? Self.selectedGrowth : 0))
 +        .background {
 +            ZStack {
 +                // The selected row sits raised on a solid card with a drop shadow.
