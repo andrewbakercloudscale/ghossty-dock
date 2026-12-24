@@ -224,7 +224,9 @@ function install_browser_tools() {
 # now (the app also asks, with a Log In button in the sidebar).
 function check_claude_login() {
     if ! command -v claude >/dev/null 2>&1; then
-        print_warning "Claude Code is not installed: curl -fsSL https://claude.ai/install.sh | bash"
+        print_warning "Claude Code is not installed: curl -fsSL https://claude.ai/install.sh | bash && claude auth login"
+        echo "  - Or open Ghostty Dock and click Install and Log In… in the sidebar"
+        echo "  - Needs a Claude Pro or Max plan, or an Anthropic API key"
         return 0
     fi
     local status
@@ -234,6 +236,7 @@ function check_claude_login() {
         return 0
     fi
     print_warning "Claude Code is not logged in, so sessions won't start"
+    echo "  - Needs a Claude Pro or Max plan, or an Anthropic API key"
     if [ -t 0 ]; then
         local answer
         read -r -p "  Log in now? [Y/n] " answer

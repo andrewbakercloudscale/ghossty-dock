@@ -39,7 +39,7 @@ function run() {
     local out
     out=$(jq -cn --arg sid "$1" --arg cwd "$2" --arg tool "$3" --argjson input "$4" \
         '{session_id: $sid, cwd: $cwd, tool_name: $tool, tool_input: $input}' |
-        GHOSTTY_DOCK_STATE="$TMP/state" GHOSTTY_DOCK_SURFACE=${SURFACE-1} GHOSTTY_DOCK_HOLD= CLAUDE_PROJECT_DIR="$2" HOME="$TMP" "$GUARD")
+        GHOSTTY_DOCK_STATE="$TMP/state" GHOSTTY_DOCK_SURFACE=${SURFACE-1} GHOSTTY_DOCK_HOLD= CLAUDE_PROJECT_DIR="$2" HOME="$TMP/home" "$GUARD")
     if [ "$(jq -r '.hookSpecificOutput.permissionDecision // empty' <<<"$out" 2>/dev/null)" = deny ]; then
         echo deny
     else
@@ -51,8 +51,8 @@ function main() {
     [ $# -eq 0 ] || usage
     TMP=$(mktemp -d)
     trap 'rm -rf "$TMP"' EXIT
-    local code="$TMP/code"
-    mkdir -p "$code/app/.git" "$code/app/src" "$code/app/vendor/lib/.git" "$code/other/.git" "$code/other/src" "$TMP/state" "$TMP/scratch"
+    local code="$TMP/home/code"
+    mkdir -p "$code/app/.git" "$code/app/src" "$code/app/vendor/lib/.git" "$code/other/.git" "$code/other/src" "$TMP/state" "$TMP/scratch" "$TMP/opt/brew/.git" "$TMP/home/.oh-my-zsh/.git" "$TMP/home/Library/Thing/.git"
     echo "gitdir: /x" >"$code/worktree-file"; mkdir -p "$code/wt" && mv "$code/worktree-file" "$code/wt/.git"
 
     check "own repo file" "$(run s1 "$code/app" Edit "{\"file_path\":\"$code/app/src/a.swift\"}")" allow
@@ -69,6 +69,9 @@ function main() {
     check "bash quoted path" "$(run s6 "$code/app" Bash "{\"command\":\"sed -n 1p \\\"$code/other/src/b.js\\\"\"}")" deny
     check "bash own and system paths" "$(run s7 "$code/app" Bash "{\"command\":\"/usr/bin/grep -r x $code/app/src > /tmp/o.txt\"}")" allow
     check "bash url is not a path" "$(run s7 "$code/app" Bash '{"command":"curl -s https://example.com/other/x"}')" allow
+    check "tool repo outside home" "$(run s14 "$code/app" Bash "{\"command\":\"$TMP/opt/brew/bin/x && ls $TMP/opt/brew\"}")" allow
+    check "hidden folder repo" "$(run s15 "$code/app" Bash '{"command":"cat ~/.oh-my-zsh/x.zsh"}')" allow
+    check "Library repo" "$(run s16 "$code/app" Read '{"file_path":"~/Library/Thing/a"}')" allow
     check "worktree .git file" "$(run s8 "$code/app" Read "{\"file_path\":\"$code/wt/f\"}")" deny
     check "nested session, outer repo" "$(run s9 "$code/app/vendor/lib" Read "{\"file_path\":\"$code/app/src/a.swift\"}")" deny
     check "root session never checked" "$(run s10 "$code" Edit "{\"file_path\":\"$code/other/src/b.js\"}")" allow
@@ -79,7 +82,7 @@ function main() {
     check "bad json lets it run" "$(echo nope | GHOSTTY_DOCK_STATE="$TMP/state" GHOSTTY_DOCK_SURFACE=1 "$GUARD"; echo "rc=$?")" "rc=0"
     local why
     why=$(jq -cn --arg c "$code/app" --arg f "$code/other/x" '{session_id:"s13",cwd:$c,tool_name:"Read",tool_input:{file_path:$f}}' |
-        GHOSTTY_DOCK_STATE="$TMP/state" GHOSTTY_DOCK_SURFACE=1 CLAUDE_PROJECT_DIR="$code/app" HOME="$TMP" "$GUARD" |
+        GHOSTTY_DOCK_STATE="$TMP/state" GHOSTTY_DOCK_SURFACE=1 CLAUDE_PROJECT_DIR="$code/app" HOME="$TMP/home" "$GUARD" |
         jq -r .hookSpecificOutput.permissionDecisionReason)
     check "reason names both repos" "$([[ "$why" == *"in the app repo"*"different repo, other"* ]] && echo yes)" yes
 

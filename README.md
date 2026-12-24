@@ -42,7 +42,16 @@ You need a Mac with Apple silicon (M1 or newer) and macOS 13 or later.
   before opening it.
 - macOS 15 and later include everything it needs. On macOS 13 or 14, run
   `brew install jq` first.
-- No Claude Code yet? `curl -fsSL https://claude.ai/install.sh | bash`
+- No Claude Code yet? The sidebar shows **Install and Log In…**, which
+  installs it and opens your browser to sign in; then **Open Your First
+  Session…** picks a project folder. Or by hand:
+  `curl -fsSL https://claude.ai/install.sh | bash && claude auth login`.
+  You need a Claude Pro or Max plan, or an Anthropic API key: a free account
+  can sign in but can't run sessions.
+- **Built for Claude Code.** Other agents such as OpenAI's Codex CLI run in a
+  tab as a plain terminal, without the sidebar status, hooks, usage, Remote
+  Control or held sessions. See [docs/codex.md](docs/codex.md) for what
+  Codex support would take.
 - To update: **About → Update**, or paste the line again.
 - Not allowed to take software from GitHub? Your organisation can serve it
   from its own S3 bucket, build it on each Mac and sign it with its own

@@ -8,8 +8,9 @@
 # such as ~/code, to work on everything) is never checked.
 #
 # Paths come from the tool's file_path / path / notebook_path, and for Bash
-# from the paths written in the command. Paths in no repo (/tmp, ~/.claude,
-# /usr/bin) are never checked. Never in Claude's way otherwise: any failure
+# from the paths written in the command. Only repos in your home folder count:
+# paths in no repo (/tmp, /usr/bin) and tools' own repos (/opt/homebrew,
+# ~/.oh-my-zsh, anything in a hidden folder or ~/Library) are never checked. Never in Claude's way otherwise: any failure
 # lets the tool run.
 
 SCRIPT_NAME=$(basename "$0")
@@ -109,6 +110,10 @@ function main() {
         ((n++ < MAX_PATHS)) || break
         repo=$(repo_of "$(absolute "$p" "$cwd")")
         [ -n "$repo" ] || continue
+        # Only your own projects: not tools' repos such as /opt/homebrew,
+        # ~/.oh-my-zsh or ~/Library/…, which commands touch all the time.
+        [[ "$repo" == "$HOME/"* ]] || continue
+        case "${repo#"$HOME"/}" in .* | Library/*) continue ;; esac
         [ "$repo" = "$home_repo" ] || [[ "$repo" == "$home_repo/"* ]] && continue
         [ -f "$seen" ] && grep -qxF "$repo" "$seen" && continue
         mkdir -p "$SEEN_DIR" 2>/dev/null
