@@ -395,7 +395,10 @@ reports each session's status.
   [ios-simulator-skill](https://github.com/conorluddy/ios-simulator-skill) and
   [android-emulator-skill](https://github.com/fluxxion82/android-emulator-skill):
   Claude builds the app, runs it in the Simulator or an emulator, taps through
-  it and reads the logs. Both ship in the app at a pinned commit
+  it and reads the logs. The iOS goal also adds MIT-licensed SwiftUI and
+  Apple design skills: UXKIN's swiftui-screens and swiftui-review, Peilin Wu's
+  apple-design (a Human Interface Guidelines review), and Ravi Shankar's
+  design-system and SwiftUI skills. All ship in the app at a pinned commit
   (`scripts/import-goal-skills.sh`); nothing is downloaded. Remove puts what
   a goal added in the Trash.
   A **Spend** line shows how fast money is going across every open session,

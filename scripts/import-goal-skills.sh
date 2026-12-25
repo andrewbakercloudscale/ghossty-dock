@@ -15,6 +15,9 @@ AN=https://github.com/anthropics/skills@c82f95bc9d46711013adb11f692bcd915f559ce0
 AO=https://github.com/addyosmani/web-quality-skills@afa8da942115f2961fdbfa80807ea0b232ff6c00
 JA=https://github.com/Jeffallan/claude-skills@2a775921812cc1621a104c29adc2a72d0d243b9d
 CF=https://github.com/cloudflare/skills@632f781b4a1f889050af7dbf70e83375135ba1ad
+# SwiftUI App Design was taken out of uxkin's repo after this commit; the pin keeps it.
+UX=https://github.com/uxkin/agent@0d9eef2dba685fe3c898145506fd0e81ac5a6e9a
+RS=https://github.com/rshankras/claude-code-apple-skills@b0ae414a3765452a7f16760f740e30b862ff7f30
 PINS=(
     "ios-simulator-skill https://github.com/conorluddy/ios-simulator-skill@86fb9ba90a438bd2ee7ab640165bd77da396d941 ios-simulator-skill/skills/ios-simulator-skill LICENSE.md"
     "android-emulator-skill https://github.com/fluxxion82/android-emulator-skill@7c52454b28e10d26173b096156ca3a481ddd7952 android-emulator-skill/skills/android-emulator-skill LICENSE.md"
@@ -38,6 +41,12 @@ PINS=(
     "cloudflare $CF skills/cloudflare LICENSE"
     "workers-best-practices $CF skills/workers-best-practices LICENSE"
     "frameworks-on-cloudflare $CF skills/frameworks-on-cloudflare LICENSE"
+    "swiftui-screens $UX plugins/swiftui-app-design/skills/swiftui-screens plugins/swiftui-app-design/skills/swiftui-screens/LICENSE"
+    "swiftui-review $UX plugins/swiftui-app-design/skills/swiftui-review plugins/swiftui-app-design/skills/swiftui-review/LICENSE"
+    # The plugin copy of apple-design only: the full skill carries Apple's own guideline text.
+    "apple-design https://github.com/dickwu/apple-design-skill@1a49b2289d23e34be196334786c8d176827586a5 plugin/skills/apple-design LICENSE"
+    "apple-design-skills $RS skills/design LICENSE"
+    "apple-swiftui $RS skills/swiftui LICENSE"
 )
 
 tmp=$(mktemp -d)

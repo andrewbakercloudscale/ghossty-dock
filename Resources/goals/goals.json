@@ -153,6 +153,41 @@
       "author": "Cloudflare",
       "url": "https://github.com/cloudflare/skills",
       "license": "Apache-2.0"
+    },
+    "swiftui-screens": {
+      "title": "SwiftUI Screens",
+      "what": "Builds screens that feel like a real iPhone app: system navigation, lists, forms and sheets, Dynamic Type, dark mode, accessibility and every state, checked on small and large iPhones.",
+      "author": "UXKIN",
+      "url": "https://github.com/uxkin/agent",
+      "license": "MIT"
+    },
+    "swiftui-review": {
+      "title": "SwiftUI Review",
+      "what": "Reviews SwiftUI screens and lists what to fix, most important first: non-native navigation, fixed font sizes, dark mode, accessibility, touch targets and missing states.",
+      "author": "UXKIN",
+      "url": "https://github.com/uxkin/agent",
+      "license": "MIT"
+    },
+    "apple-design": {
+      "title": "Apple Design Review",
+      "what": "Reviews and improves a design against Apple's Human Interface Guidelines, page by page, and pushes it away from looking like every other app.",
+      "author": "Peilin Wu",
+      "url": "https://github.com/dickwu/apple-design-skill",
+      "license": "MIT"
+    },
+    "apple-design-skills": {
+      "title": "Apple Design Systems",
+      "what": "Design tokens and shared components so the look changes in one place, plus Liquid Glass, animation, haptics, SF Symbols, type and interface copy.",
+      "author": "Ravi Shankar",
+      "url": "https://github.com/rshankras/claude-code-apple-skills",
+      "license": "MIT"
+    },
+    "apple-swiftui": {
+      "title": "SwiftUI In Depth",
+      "what": "SwiftUI data flow and Observation, custom layouts and scroll performance, rich text, toolbars, charts and web views.",
+      "author": "Ravi Shankar",
+      "url": "https://github.com/rshankras/claude-code-apple-skills",
+      "license": "MIT"
     }
   },
   "goals": [
@@ -202,7 +237,12 @@
       "icon": "iphone",
       "summary": "Claude builds your app, runs it in the Simulator, taps through it and looks at the screen, so it sees what it broke before you do. Expert agents review the Swift and get it ready for the App Store.",
       "skills": [
-        "ios-simulator-skill"
+        "ios-simulator-skill",
+        "swiftui-screens",
+        "swiftui-review",
+        "apple-design",
+        "apple-design-skills",
+        "apple-swiftui"
       ],
       "agents": [
         "ios-developer",
@@ -232,6 +272,9 @@
       "examples": [
         "Use the ios-simulator-skill: build my app, launch it in the Simulator, tap through the main screens and show me screenshots of anything that looks broken.",
         "After every change: build, launch it in the Simulator, look at the screen, tap through what you changed and check the logs. Don't tell me it's done until you've seen it working.",
+        "Use the swiftui-review skill: look at every main screen in the Simulator, light and dark and the largest text size, and list what to fix, most important first. Don't change anything yet.",
+        "Use the design skill to pull colours, spacing, type and buttons into shared tokens and components, so every screen uses them and I never restyle a screen on its own.",
+        "Use the apple-design skill to review the main screens against Apple's Human Interface Guidelines and make them look less generic.",
         "Use the ios-developer agent to review this app for bugs, crashes and App Store rejection risks, worst first.",
         "Use the mobile-release-engineer agent to get this app ready for TestFlight: signing, version and build numbers, icons and privacy labels."
       ],
@@ -558,7 +601,8 @@
       "icon": "paintbrush.pointed",
       "summary": "Screens people understand at a glance: layout, colour, wording and flow, reviewed like a designer would and then built.",
       "skills": [
-        "frontend-design"
+        "frontend-design",
+        "apple-design"
       ],
       "agents": [
         "ui-ux-designer",
