@@ -98,7 +98,11 @@ function find_lineage() {
                 echo "${cached#* }"
                 return
             fi
-            if is_headless "$claude"; then
+            # A claude run by the tab's own claude (a Bash tool's
+            # `claude plugin install`) inherits the tab's ids too: its
+            # record took over the row, then went with it when it
+            # exited, so the row flashed Shell until the next turn.
+            if is_headless "$claude" || nested_agent "$ppid"; then
                 mkdir -p "$STATE_DIR/lineage" 2>/dev/null &&
                     echo "$started headless - -" >"$STATE_DIR/lineage/$claude" 2>/dev/null
                 echo "headless - -"
@@ -148,6 +152,21 @@ function is_headless() {
         return
     fi
     [[ "$args" == *" -p "* || "$args" == *" --print "* ]]
+}
+
+# True when another claude (codex: codex) is <pid> or above it: the one
+# walked up to is a child of the tab's own session, not the session.
+function nested_agent() {
+    local pid="$1" hops line ppid comm
+    for ((hops = 0; pid > 1 && hops < 40; hops++)); do
+        line=$(ps -o ppid=,comm= -p "$pid" 2>/dev/null) || return 1
+        read -r ppid comm <<<"$line"
+        comm="${comm##*/}"
+        [ "$comm" = "$AGENT" ] && return 0
+        [ "$comm" = "ghostty" ] || [ "$comm" = "Ghostty Dock" ] && return 1
+        pid="$ppid"
+    done
+    return 1
 }
 
 # One file per terminal: the surface id Ghostty Dock gives every terminal,

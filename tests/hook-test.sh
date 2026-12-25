@@ -132,6 +132,8 @@ function main() {
         pass "a headless claude -p leaves the tab's row alone"
     fi
 
+    nested_cases
+
     local out
     out=$(echo 'not json' | "$HOOK"; echo "rc=$?")
     if [ "$out" = "rc=0" ]; then pass "bad input is silent and exits 0"; else fail "bad input is silent and exits 0 (got: $out)"; fi
@@ -170,6 +172,33 @@ function codex_cases() {
     fire '{"hook_event_name":"SessionEnd","session_id":"c1","cwd":"/x/cx","reason":"other"}'
     if [ ! -e "$f" ]; then pass "codex: end removes the row's file"; else fail "codex: end removes the row's file"; fi
     HOOK_ARGS=()
+}
+
+# A claude a tab's claude runs (a Bash tool's `claude plugin install`) is
+# not the tab's session. A fake ps gives the process tree:
+# 30 bash -> 20 claude -> 10 Ghostty Dock, and 31 bash -> 21 zsh -> 10.
+function nested_cases() {
+    local bin
+    bin=$(mktemp -d)
+    cat >"$bin/ps" <<'EOF'
+#!/bin/bash
+for a in "$@"; do p="$a"; done
+case "$p" in
+30) echo "20 bash" ;; 20) echo "10 /Users/x/.local/bin/claude" ;;
+31) echo "21 bash" ;; 21) echo "10 -zsh" ;;
+10) echo "1 /Applications/Ghostty Dock.app/Contents/MacOS/Ghostty Dock" ;;
+*) exit 1 ;;
+esac
+EOF
+    chmod +x "$bin/ps"
+    local got
+    got=$(PATH="$bin:$PATH" bash -c 'source "$1"; AGENT=claude; nested_agent 30 && echo nested || echo top; nested_agent 31 && echo nested || echo top' _ "$HOOK")
+    if [ "$got" = $'nested\ntop' ]; then
+        pass "a claude run by the tab's claude is not the tab's session"
+    else
+        fail "a claude run by the tab's claude is not the tab's session (got: $got)"
+    fi
+    rm -rf "$bin"
 }
 
 function fire() {
