@@ -177,10 +177,6 @@ index d559e547a..5ee8f5871 100644
          self.menuCheckForUpdates?.setImageIfDesired(systemSymbolName: "square.and.arrow.down")
          self.menuOpenConfig?.setImageIfDesired(systemSymbolName: "gear")
          self.menuReloadConfig?.setImageIfDesired(systemSymbolName: "arrow.trianglehead.2.clockwise.rotate.90")
-diff --git a/macos/Sources/App/default.profraw b/macos/Sources/App/default.profraw
-new file mode 100644
-index 000000000..e6d43f03e
-Binary files /dev/null and b/macos/Sources/App/default.profraw differ
 diff --git a/macos/Sources/App/main.swift b/macos/Sources/App/main.swift
 index ade9bf3f0..0556a3869 100644
 --- a/macos/Sources/App/main.swift

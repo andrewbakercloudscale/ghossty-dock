@@ -82,12 +82,13 @@ function fetch_sources() {
 
 function save_patch() {
     mkdir -p "$(dirname "$PATCH")" || exit 1
-    # Tool state (.omc) that other tools leave in the tree is not part of the fork.
+    # Tool state (.omc) and coverage output (*.profraw) that other tools leave
+    # in the tree are not part of the fork.
     # src/Surface.zig: ⌘-click opens links while a program has the mouse.
     # src/config/Config.zig: no progress bar by default (Claude Code's distracted).
     # src/App.zig, src/termio/mailbox.zig, src/renderer/generic.zig: the app
     # thread never waits forever on a full queue (the restore deadlock).
-    local only=(macos/Sources src/App.zig src/Surface.zig src/config/Config.zig src/renderer/generic.zig src/termio/mailbox.zig ':(exclude,glob)**/.omc/**')
+    local only=(macos/Sources src/App.zig src/Surface.zig src/config/Config.zig src/renderer/generic.zig src/termio/mailbox.zig ':(exclude,glob)**/.omc/**' ':(exclude,glob)**/*.profraw')
     git -C "$SRC" add -N -- "${only[@]}" || exit 1
     # Against the release tag, not HEAD: the fork's own commits are part of the patch.
     git -C "$SRC" diff "$GHOSTTY_TAG" -- "${only[@]}" >"$PATCH" || exit 1
