@@ -1,11 +1,13 @@
 diff --git a/macos/Sources/App/AppDelegate.swift b/macos/Sources/App/AppDelegate.swift
-index d559e547a..5df0c8268 100644
+index d559e547a..5ee8f5871 100644
 --- a/macos/Sources/App/AppDelegate.swift
 +++ b/macos/Sources/App/AppDelegate.swift
-@@ -221,6 +221,24 @@ class AppDelegate: NSObject,
+@@ -221,6 +221,27 @@ class AppDelegate: NSObject,
          // Store our start time
          applicationLaunchTime = ProcessInfo.processInfo.systemUptime
  
++        // Ghostty Dock: before anything writes a setting, whether this is a new install.
++        DockSetup.noteInstall()
 +        // Ghostty Dock: crashes are written down, and the last ones shown.
 +        DockCrashReport.start()
 +        // Ghostty Dock: session statuses, badge and hotkey run with or without the sidebar.
@@ -23,11 +25,12 @@ index d559e547a..5df0c8268 100644
 +        DockDeviceLogin.shared.start()
 +        DockRemoteReconnect.shared.start()
 +        DockUpdates.shared.start()
++        DockSetup.showIfPending()
 +
          // Check if secure input was enabled when we last quit.
          if UserDefaults.ghostty.bool(forKey: "SecureInput") != SecureInput.shared.enabled {
              toggleSecureInput(self)
-@@ -324,6 +342,9 @@ class AppDelegate: NSObject,
+@@ -324,6 +345,9 @@ class AppDelegate: NSObject,
              }
  
              ghostty_app_set_color_scheme(app, scheme)
@@ -37,7 +40,7 @@ index d559e547a..5df0c8268 100644
          }
  
          // Setup our menu
-@@ -373,7 +394,8 @@ class AppDelegate: NSObject,
+@@ -373,7 +397,8 @@ class AppDelegate: NSObject,
              // is possible to have other windows in a few scenarios:
              //   - if we're opening a URL since `application(_:openFile:)` is called before this.
              //   - if we're restoring from persisted state
@@ -47,7 +50,7 @@ index d559e547a..5df0c8268 100644
                  undoManager.disableUndoRegistration()
                  _ = TerminalController.newWindow(ghostty)
                  undoManager.enableUndoRegistration()
-@@ -413,6 +435,12 @@ class AppDelegate: NSObject,
+@@ -413,6 +438,12 @@ class AppDelegate: NSObject,
              }
          }
  
@@ -60,7 +63,7 @@ index d559e547a..5df0c8268 100644
          // If our app says we don't need to confirm, we can exit now.
          if !ghostty.needsConfirmQuit { return .terminateNow }
  
-@@ -420,6 +448,9 @@ class AppDelegate: NSObject,
+@@ -420,6 +451,9 @@ class AppDelegate: NSObject,
      }
  
      func applicationWillTerminate(_ notification: Notification) {
@@ -70,7 +73,7 @@ index d559e547a..5df0c8268 100644
          // We have no notifications we want to persist after death,
          // so remove them all now. In the future we may want to be
          // more selective and only remove surface-targeted notifications.
-@@ -621,6 +652,9 @@ class AppDelegate: NSObject,
+@@ -621,6 +655,9 @@ class AppDelegate: NSObject,
      }
  
      private func localEventKeyDown(_ event: NSEvent) -> NSEvent? {
@@ -80,7 +83,7 @@ index d559e547a..5df0c8268 100644
          // If the tab overview is visible and escape is pressed, close it.
          // This can't POSSIBLY be right and is probably a FirstResponder problem
          // that we should handle elsewhere in our program. But this works and it
-@@ -859,13 +893,9 @@ class AppDelegate: NSObject,
+@@ -859,13 +896,9 @@ class AppDelegate: NSObject,
          DispatchQueue.main.async { self.syncAppearance(config: config) }
  
          // Decide whether to hide/unhide app from dock and app switcher
@@ -97,7 +100,7 @@ index d559e547a..5df0c8268 100644
  
          // If we have configuration errors, we need to show them.
          let c = ConfigurationErrorsController.sharedInstance
-@@ -950,6 +980,20 @@ class AppDelegate: NSObject,
+@@ -950,6 +983,20 @@ class AppDelegate: NSObject,
          didReceive: UNNotificationResponse,
          withCompletionHandler: () -> Void
      ) {
@@ -118,7 +121,7 @@ index d559e547a..5df0c8268 100644
          ghostty.handleUserNotification(response: didReceive)
          withCompletionHandler()
      }
-@@ -959,7 +1003,8 @@ class AppDelegate: NSObject,
+@@ -959,7 +1006,8 @@ class AppDelegate: NSObject,
          willPresent: UNNotification,
          withCompletionHandler: (UNNotificationPresentationOptions) -> Void
      ) {
@@ -128,7 +131,7 @@ index d559e547a..5df0c8268 100644
          let options: UNNotificationPresentationOptions = shouldPresent ? [.banner, .sound] : []
          withCompletionHandler(options)
      }
-@@ -997,7 +1042,7 @@ class AppDelegate: NSObject,
+@@ -997,7 +1045,7 @@ class AppDelegate: NSObject,
      // MARK: - IB Actions
  
      @IBAction func openConfig(_ sender: Any?) {
@@ -137,7 +140,7 @@ index d559e547a..5df0c8268 100644
      }
  
      @IBAction func reloadConfig(_ sender: Any?) {
-@@ -1005,7 +1050,10 @@ class AppDelegate: NSObject,
+@@ -1005,7 +1053,10 @@ class AppDelegate: NSObject,
      }
  
      @IBAction func checkForUpdates(_ sender: Any?) {
@@ -149,7 +152,7 @@ index d559e547a..5df0c8268 100644
          // UpdateSimulator.happyPath.simulate(with: updateViewModel)
      }
  
-@@ -1026,12 +1074,12 @@ class AppDelegate: NSObject,
+@@ -1026,12 +1077,12 @@ class AppDelegate: NSObject,
      }
  
      @IBAction func showAbout(_ sender: Any?) {
@@ -165,7 +168,7 @@ index d559e547a..5df0c8268 100644
      }
  
      @IBAction func toggleSecureInput(_ sender: Any) {
-@@ -1160,6 +1208,8 @@ extension AppDelegate {
+@@ -1160,6 +1211,8 @@ extension AppDelegate {
          // Note: This COULD Be done all in the xib file, but I find it easier to
          // modify this stuff as code.
          self.menuAbout?.setImageIfDesired(systemSymbolName: "info.circle")
@@ -11863,10 +11866,10 @@ index 000000000..2a3f4d345
 +}
 diff --git a/macos/Sources/Features/Dock/DockNewSession.swift b/macos/Sources/Features/Dock/DockNewSession.swift
 new file mode 100644
-index 000000000..d6250f4b7
+index 000000000..5ea006529
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockNewSession.swift
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,218 @@
 +import AppKit
 +import SwiftUI
 +
@@ -11884,11 +11887,25 @@ index 000000000..d6250f4b7
 +            .trimmingCharacters(in: .whitespaces)
 +    }
 +
-+    /// Opens a tab in `folder` running claude.
++    /// The AI a new session starts: the setup's choice, or with both, the
++    /// one the "+" popover last started.
++    static var agent: DockAgentChoice {
++        let choice = DockAgentChoice.current
++        guard choice == .both else { return choice }
++        return UserDefaults.standard.string(forKey: DockAgentChoice.lastKey) == DockAgentChoice.codex.rawValue ? .codex : .claude
++    }
++
++    /// The command a new session in `folder` runs. Codex takes none of
++    /// Claude's flags; it keeps its own approval settings.
++    static func command(for folder: String) -> String {
++        agent == .codex ? DockAwake.command("codex") : claude(for: folder)
++    }
++
++    /// Opens a tab in `folder` running claude (or codex, see `agent`).
 +    static func start(in folder: String) {
 +        guard FileManager.default.isExecutableFile(atPath: opener) else { NSSound.beep(); return }
-+        DockLog.sessions.notice("new session in \(folder, privacy: .public)")
-+        DockProcess.launch("/bin/bash", [opener, "--command", claude(for: folder), folder], log: DockLog.sessions)
++        DockLog.sessions.notice("new \(agent.rawValue, privacy: .public) session in \(folder, privacy: .public)")
++        DockProcess.launch("/bin/bash", [opener, "--command", command(for: folder), folder], log: DockLog.sessions)
 +    }
 +
 +    /// Asks for a folder, then starts a session there.
@@ -11898,7 +11915,7 @@ index 000000000..d6250f4b7
 +        panel.canChooseDirectories = true
 +        panel.canCreateDirectories = true
 +        panel.prompt = "Start Session"
-+        panel.message = "Choose the folder Claude starts in"
++        panel.message = "Choose the folder \(agent == .codex ? "Codex" : "Claude") starts in"
 +        guard panel.runModal() == .OK, let url = panel.url else { return }
 +        start(in: url.path)
 +    }
@@ -11910,7 +11927,7 @@ index 000000000..d6250f4b7
 +    static func clone() {
 +        let alert = NSAlert()
 +        alert.messageText = "Clone a Repo and Start a Session"
-+        alert.informativeText = "It is cloned into a new folder of its own, named after the repo, then Claude starts there."
++        alert.informativeText = "It is cloned into a new folder of its own, named after the repo, then \(agent == .codex ? "Codex" : "Claude") starts there."
 +        let parent = UserDefaults.standard.string(forKey: cloneParentKey)
 +            ?? defaultParent()
 +        let url = NSTextField(frame: NSRect(x: 0, y: 30, width: 340, height: 24))
@@ -11960,8 +11977,8 @@ index 000000000..d6250f4b7
 +        let folder = DockRecentRepos.freeFolder(name, in: where_) { FileManager.default.fileExists(atPath: $0) }
 +        guard FileManager.default.isExecutableFile(atPath: opener) else { NSSound.beep(); return }
 +        DockLog.sessions.notice("clone \(remote, privacy: .public) into \(folder, privacy: .public)")
-+        let command = DockRecentRepos.cloneCommand(remote, folder: folder, claude: claude(for: folder))
-+        DockProcess.launch("/bin/bash", [opener, "--command", command, where_], log: DockLog.sessions)
++        let script = DockRecentRepos.cloneCommand(remote, folder: folder, claude: command(for: folder))
++        DockProcess.launch("/bin/bash", [opener, "--command", script, where_], log: DockLog.sessions)
 +    }
 +
 +    /// Where clones go first: the folder most of your recent repos are in.
@@ -11984,6 +12001,7 @@ index 000000000..d6250f4b7
 +    @State private var filter = ""
 +    @State private var hovered: String?
 +    @FocusState private var typing: Bool
++    @AppStorage(DockAgentChoice.lastKey) private var lastAgent = DockAgentChoice.claude.rawValue
 +
 +    private var shown: [DockRecentRepos.Repo] {
 +        let f = filter.trimmingCharacters(in: .whitespaces).lowercased()
@@ -11992,7 +12010,21 @@ index 000000000..d6250f4b7
 +
 +    var body: some View {
 +        VStack(alignment: .leading, spacing: 6) {
-+            Text("New Claude Session").font(.system(size: 13, weight: .bold))
++            if DockAgentChoice.current == .both {
++                HStack {
++                    Text("New Session").font(.system(size: 13, weight: .bold))
++                    Spacer()
++                    Picker("", selection: $lastAgent) {
++                        Text("Claude").tag(DockAgentChoice.claude.rawValue)
++                        Text("Codex").tag(DockAgentChoice.codex.rawValue)
++                    }
++                    .pickerStyle(.segmented).labelsHidden().fixedSize()
++                    .controlSize(.small)
++                }
++            } else {
++                Text(DockAgentChoice.current == .codex ? "New Codex Session" : "New Claude Session")
++                    .font(.system(size: 13, weight: .bold))
++            }
 +            TextField("Filter recent folders", text: $filter)
 +                .textFieldStyle(.roundedBorder)
 +                .focused($typing)
@@ -12035,7 +12067,7 @@ index 000000000..d6250f4b7
 +                Button { go(DockNewSession.chooseFolder) } label: { Label("Choose Folder…", systemImage: "folder.badge.plus") }
 +                Spacer()
 +                Button { go(DockNewSession.clone) } label: { Label("Clone Repo…", systemImage: "arrow.down.doc") }
-+                    .help("Clone a git repo into a new folder of its own, then start Claude in it")
++                    .help("Clone a git repo into a new folder of its own, then start a session in it")
 +            }
 +            .controlSize(.small)
 +        }
@@ -18203,10 +18235,10 @@ index 000000000..d80ee4b20
 +}
 diff --git a/macos/Sources/Features/Dock/DockSettings.swift b/macos/Sources/Features/Dock/DockSettings.swift
 new file mode 100644
-index 000000000..d870a5612
+index 000000000..f643a82d0
 --- /dev/null
 +++ b/macos/Sources/Features/Dock/DockSettings.swift
-@@ -0,0 +1,778 @@
+@@ -0,0 +1,787 @@
 +import AppKit
 +import ServiceManagement
 +import SwiftUI
@@ -18414,6 +18446,7 @@ index 000000000..d870a5612
 +    @AppStorage(DockSettings.selectedRunningRingKey) private var selectedRunningRing = DockRing.gold
 +    @ObservedObject private var updates = DockUpdates.shared
 +    @State private var startAtLogin = SMAppService.mainApp.status == .enabled
++    @AppStorage(DockAgentChoice.key) private var agentChoice = DockAgentChoice.claude.rawValue
 +    @State private var loginError: String?
 +    @AppStorage(DockSettingsWindow.tabKey) private var tab = "sidebar"
 +
@@ -18754,6 +18787,11 @@ index 000000000..d870a5612
 +                    .font(.callout)
 +            }
 +            Section {
++                Picker("The + starts", selection: $agentChoice) {
++                    ForEach(DockAgentChoice.allCases) { Text($0.label).tag($0.rawValue) }
++                }
++                Text("The AI a new session from the sidebar's + runs. Both lets you pick Claude or Codex in the + popover each time.")
++                    .font(.callout)
 +                Toggle("Ask before closing a tab", isOn: $confirmCloseTab)
 +                Text("Only when something is running in it. Off, ✕ and ⌘W close the tab and end what runs in it at once. Closing a window of several tabs still asks.")
 +                    .font(.callout)
@@ -18826,6 +18864,9 @@ index 000000000..d870a5612
 +                }
 +                LabeledContent("Fonts, colours, keys") {
 +                    Button("Edit Ghostty Config…") { (NSApp.delegate as? AppDelegate)?.ghostty.openConfig() }
++                }
++                LabeledContent("First-run questions") {
++                    Button("Run Setup Again…") { DockSetupWindow.shared.show() }
 +                }
 +            }
 +            DockPermissionsSection()
@@ -18983,6 +19024,328 @@ index 000000000..d870a5612
 +            w.performClose(nil)
 +            return nil
 +        }
++    }
++}
+diff --git a/macos/Sources/Features/Dock/DockSetup.swift b/macos/Sources/Features/Dock/DockSetup.swift
+new file mode 100644
+index 000000000..ce1ce5e46
+--- /dev/null
++++ b/macos/Sources/Features/Dock/DockSetup.swift
+@@ -0,0 +1,316 @@
++import AppKit
++import ServiceManagement
++import SwiftUI
++
++/// Which AI the sidebar's "+" starts: Claude Code, OpenAI's Codex, or a
++/// choice of the two in the "+" popover.
++enum DockAgentChoice: String, CaseIterable, Identifiable {
++    case claude, codex, both
++    var id: String { rawValue }
++    var label: String {
++        switch self {
++        case .claude: return "Claude Code"
++        case .codex: return "Codex"
++        case .both: return "Both"
++        }
++    }
++
++    static let key = "dock.agent"
++    static var current: DockAgentChoice {
++        DockAgentChoice(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .claude
++    }
++
++    /// The AI the "+" popover last started, when both are offered.
++    static let lastKey = "dock.newSession.agent"
++}
++
++/// The first-run setup: on a new install, a few screens ask for the choices
++/// that otherwise sat as silent defaults in Settings › App (which AI, Remote
++/// Control, keeping the Mac awake, skipping permissions, notifications,
++/// spend warnings, keeping tabs running, opening at login). Existing users
++/// never see it unasked; Settings › App › Run Setup Again… opens it.
++enum DockSetup {
++    /// "pending" until the setup is finished or skipped, then "done".
++    static let stateKey = "dock.firstRunSetup"
++
++    /// First thing at launch, before anything writes a setting: a Mac with
++    /// none of the Dock's settings and no session it has seen is a new
++    /// install. Decided once, so the copy opened from the disk image (which
++    /// writes settings, then opens the installed copy) still counts as new.
++    static func noteInstall() {
++        let d = UserDefaults.standard
++        guard d.string(forKey: stateKey) == nil else { return }
++        let domain = Bundle.main.bundleIdentifier.flatMap { d.persistentDomain(forName: $0) } ?? [:]
++        let sessions = FileManager.default.homeDirectoryForCurrentUser
++            .appendingPathComponent(".local/state/ghostty-dock/sessions").path
++        let existing = domain.keys.contains { $0.hasPrefix("dock.") }
++            || FileManager.default.fileExists(atPath: sessions)
++        d.set(existing ? "done" : "pending", forKey: stateKey)
++        DockLog.sessions.notice("first-run setup: \(existing ? "existing install, not shown" : "new install", privacy: .public)")
++    }
++
++    /// Once launch is done (after the Full Disk Access question).
++    static func showIfPending() {
++        guard UserDefaults.standard.string(forKey: stateKey) == "pending" else { return }
++        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { DockSetupWindow.shared.show() }
++    }
++
++    static func finish() {
++        UserDefaults.standard.set("done", forKey: stateKey)
++        DockSetupWindow.shared.close()
++    }
++
++    /// Where a command is, from the places installers put it (the app's
++    /// PATH lacks the user's shell setup).
++    static func installed(_ tool: String) -> Bool {
++        let home = NSHomeDirectory()
++        return ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(home)/.npm-global/bin",
++                "\(home)/.volta/bin", "\(home)/.bun/bin"]
++            .contains { FileManager.default.isExecutableFile(atPath: "\($0)/\(tool)") }
++    }
++}
++
++final class DockSetupWindow: NSObject, NSWindowDelegate {
++    static let shared = DockSetupWindow()
++    private var window: NSWindow?
++
++    func show() {
++        if window == nil {
++            let w = NSWindow(contentViewController: NSHostingController(rootView: DockSetupView()))
++            w.title = "Set Up Ghostty Dock"
++            w.styleMask = [.titled, .closable]
++            w.isReleasedWhenClosed = false
++            w.delegate = self
++            w.center()
++            window = w
++        }
++        NSApp.activate(ignoringOtherApps: true)
++        window?.makeKeyAndOrderFront(nil)
++    }
++
++    func close() { window?.close() }
++
++    /// Closing it is skipping it: the defaults stay, and it is not asked again.
++    func windowWillClose(_ notification: Notification) {
++        UserDefaults.standard.set("done", forKey: DockSetup.stateKey)
++        window = nil
++    }
++}
++
++struct DockSetupView: View {
++    private enum Step: Int, CaseIterable {
++        case agent, sessions, permissions, notifications, budget, memory
++        var title: String {
++            switch self {
++            case .agent: return "Which AI do you use?"
++            case .sessions: return "While sessions run"
++            case .permissions: return "Permissions"
++            case .notifications: return "When a session needs you"
++            case .budget: return "Spend warnings"
++            case .memory: return "Tabs, memory and login"
++            }
++        }
++        var icon: String {
++            switch self {
++            case .agent: return "sparkles"
++            case .sessions: return "bolt.horizontal"
++            case .permissions: return "lock.shield"
++            case .notifications: return "bell.badge"
++            case .budget: return "dollarsign.circle"
++            case .memory: return "memorychip"
++            }
++        }
++    }
++
++    @State private var step = Step.agent
++    @State private var agent = DockAgentChoice.current
++    @State private var remote = DockRemote.mode
++    @State private var awake = DockAwake.enabled
++    @State private var screenOn = DockAwake.screen
++    @State private var skip = DockBypass.enabled
++    @State private var guardRepos = DockRepoGuard.enabled
++    @AppStorage(DockSettings.notifyWaitingKey) private var notifyWaiting = true
++    @AppStorage(DockSettings.notifyFinishedKey) private var notifyFinished = true
++    @AppStorage(DockSettings.raiseWaitingKey) private var raiseWaiting = true
++    @AppStorage(DockSettings.raiseFinishedKey) private var raiseFinished = true
++    @AppStorage(DockSettings.sessionWarnKey) private var sessionWarn = 25.0
++    @AppStorage(DockSettings.dayWarnKey) private var dayWarn = 100.0
++    @AppStorage(DockSettings.holdSessionsKey) private var hold = true
++    @AppStorage(DockSettings.optimiseMemoryKey) private var optimise = false
++    @State private var login = SMAppService.mainApp.status == .enabled
++
++    private let claudeFound = DockSetup.installed("claude")
++    private let codexFound = DockSetup.installed("codex")
++
++    var body: some View {
++        VStack(alignment: .leading, spacing: 0) {
++            HStack(spacing: 6) {
++                ForEach(Step.allCases, id: \.rawValue) { s in
++                    Capsule()
++                        .fill(s.rawValue <= step.rawValue ? Color.accentColor : Color.secondary.opacity(0.25))
++                        .frame(height: 4)
++                }
++            }
++            .padding(.bottom, 18)
++            Label(step.title, systemImage: step.icon)
++                .font(.system(size: 20, weight: .bold))
++                .padding(.bottom, 4)
++            Text("Step \(step.rawValue + 1) of \(Step.allCases.count). Everything here can be changed later in Settings › App.")
++                .font(.callout).foregroundStyle(.secondary)
++                .padding(.bottom, 16)
++            Group {
++                switch step {
++                case .agent: agentStep
++                case .sessions: sessionsStep
++                case .permissions: permissionsStep
++                case .notifications: notificationsStep
++                case .budget: budgetStep
++                case .memory: memoryStep
++                }
++            }
++            .frame(maxWidth: .infinity, alignment: .topLeading)
++            Spacer(minLength: 16)
++            HStack {
++                Button("Skip Setup") { DockSetup.finish() }
++                    .buttonStyle(.plain).foregroundStyle(.secondary)
++                    .help("Keep the defaults. Settings › App › Run Setup Again… brings this back.")
++                Spacer()
++                if step != .agent {
++                    Button("Back") { step = Step(rawValue: step.rawValue - 1) ?? .agent }
++                }
++                if let next = Step(rawValue: step.rawValue + 1) {
++                    Button("Continue") { step = next }
++                        .keyboardShortcut(.defaultAction)
++                } else {
++                    Button("Finish") { apply(); DockSetup.finish() }
++                        .keyboardShortcut(.defaultAction)
++                }
++            }
++        }
++        .padding(24)
++        .frame(width: 520, height: 470)
++    }
++
++    // MARK: Steps
++
++    private var agentStep: some View {
++        VStack(alignment: .leading, spacing: 10) {
++            Text("The sidebar's + starts a session with it. Every tab can still run anything you type.")
++                .fixedSize(horizontal: false, vertical: true)
++            Picker("", selection: $agent) {
++                ForEach(DockAgentChoice.allCases) { Text($0.label).tag($0) }
++            }
++            .pickerStyle(.segmented)
++            .labelsHidden()
++            if agent != .codex { found("Claude Code", claudeFound, install: "curl -fsSL https://claude.ai/install.sh | bash") }
++            if agent != .claude { found("Codex", codexFound, install: "npm install -g @openai/codex") }
++            if agent == .both {
++                Text("The + popover then lets you pick Claude or Codex each time, remembering the last.")
++                    .font(.callout).foregroundStyle(.secondary)
++            }
++        }
++    }
++
++    private func found(_ name: String, _ ok: Bool, install: String) -> some View {
++        HStack(alignment: .firstTextBaseline, spacing: 6) {
++            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle")
++                .foregroundStyle(ok ? .green : .orange)
++            if ok {
++                Text("\(name) is installed.")
++            } else {
++                VStack(alignment: .leading, spacing: 2) {
++                    Text("\(name) wasn't found. Install it in a tab with:")
++                    Text(install).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
++                }
++            }
++        }
++        .font(.callout)
++    }
++
++    private var sessionsStep: some View {
++        VStack(alignment: .leading, spacing: 12) {
++            Toggle("Keep the Mac awake while sessions run", isOn: $awake)
++            note("Sessions run under caffeinate, so the Mac doesn't sleep mid-task. Closing the lid still sleeps it.")
++            Toggle("Keep the screen on too", isOn: $screenOn)
++                .disabled(!awake).padding(.leading, 18)
++            if agent != .codex {
++                Picker("Claude Remote Control", selection: $remote) {
++                    ForEach(DockRemote.Mode.allCases) { Text($0.label).tag($0) }
++                }
++                note("Follow and answer sessions from the Claude app on your phone. \"Remembered per repo\" turns it on only where you've used it.")
++            }
++        }
++    }
++
++    private var permissionsStep: some View {
++        VStack(alignment: .leading, spacing: 12) {
++            Toggle("Start every Claude session with permissions skipped", isOn: $skip)
++            if skip {
++                Label("Claude will run commands and edit files without asking, including ones a cloned repo's README or CLAUDE.md talks it into. Only turn this on if you work in repos you trust.",
++                      systemImage: "exclamationmark.triangle.fill")
++                    .font(.callout).foregroundStyle(.red)
++                    .fixedSize(horizontal: false, vertical: true)
++            } else {
++                note("Recommended off: Claude asks before running commands or editing files.")
++            }
++            Toggle("Check before a session works in another repo", isOn: $guardRepos)
++            note("Catches a prompt typed into the wrong tab: the session asks first before touching a different repo.")
++        }
++    }
++
++    private var notificationsStep: some View {
++        VStack(alignment: .leading, spacing: 10) {
++            Toggle("Notify me when a session needs me", isOn: $notifyWaiting)
++            Toggle("Notify me when a session finishes", isOn: $notifyFinished)
++            Toggle("Bring the window forward when a session needs me", isOn: $raiseWaiting)
++            Toggle("Bring the window forward when a session finishes", isOn: $raiseFinished)
++            note("macOS asks once to allow Ghostty Dock's notifications.")
++        }
++    }
++
++    private var budgetStep: some View {
++        VStack(alignment: .leading, spacing: 12) {
++            Picker("Warn when one session has cost", selection: $sessionWarn) {
++                ForEach([0.0, 10, 25, 50, 100], id: \.self) { Text($0 == 0 ? "Never" : "$\(Int($0))").tag($0) }
++            }
++            Picker("Warn when today has cost", selection: $dayWarn) {
++                ForEach([0.0, 50, 100, 200, 500], id: \.self) { Text($0 == 0 ? "Never" : "$\(Int($0))").tag($0) }
++            }
++            note("Costs are Claude's API prices for what each session used. On a Pro or Max plan they show how much you're getting from it, not a bill.")
++        }
++    }
++
++    private var memoryStep: some View {
++        VStack(alignment: .leading, spacing: 10) {
++            Toggle("Keep tabs running when Ghostty Dock quits", isOn: $hold)
++            note("A quit, crash or update restart doesn't stop your sessions, shells or dev servers.")
++            Toggle("Park idle sessions to save memory", isOn: $optimise)
++                .disabled(!hold)
++            note("A Claude session idle for \(DockSessions.parkMinutes) minutes ends to free about 400 MB; press a key in its tab to resume it.")
++            Toggle("Open Ghostty Dock at login", isOn: $login)
++        }
++    }
++
++    private func note(_ text: String) -> some View {
++        Text(text).font(.callout).foregroundStyle(.secondary)
++            .fixedSize(horizontal: false, vertical: true)
++    }
++
++    /// The choices on the options-file side; the @AppStorage ones are saved as they change.
++    private func apply() {
++        UserDefaults.standard.set(agent.rawValue, forKey: DockAgentChoice.key)
++        if DockRemote.mode != remote { DockRemote.setMode(remote) }
++        if DockAwake.enabled != awake { DockAwake.set(awake) }
++        if DockAwake.screen != screenOn { DockAwake.setScreen(screenOn) }
++        if DockBypass.enabled != skip { DockBypass.set(skip) }
++        if DockRepoGuard.enabled != guardRepos { DockRepoGuard.enabled = guardRepos }
++        if (SMAppService.mainApp.status == .enabled) != login {
++            do {
++                if login { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
++            } catch {
++                DockLog.sessions.error("first-run setup: login item: \(error.localizedDescription, privacy: .public)")
++            }
++        }
++        DockLog.sessions.notice("first-run setup done: agent \(agent.rawValue, privacy: .public), skip permissions \(skip, privacy: .public)")
 +    }
 +}
 diff --git a/macos/Sources/Features/Dock/DockShellBadge.swift b/macos/Sources/Features/Dock/DockShellBadge.swift
