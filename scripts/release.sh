@@ -171,6 +171,10 @@ function main() {
             "$OUT/Ghostty-Dock-src.tar.gz" "$OUT/Ghostty-Dock-src.tar.gz.sha256" "$OUT/latest.json" \
             --target "$(git -C "$ROOT" rev-parse HEAD)" \
             --title "Ghostty Dock $version" --notes "$(release_notes "$commit" "$signed" "$changes")" || exit 1
+        # brew install --cask andrewbakercloudscale/tap/ghostty-dock. The
+        # release is out either way, so a tap failure only warns.
+        "$ROOT/scripts/update-tap.sh" "$version" ||
+            echo "Warning: Homebrew tap not updated; run scripts/update-tap.sh $version" >&2
     fi
 }
 

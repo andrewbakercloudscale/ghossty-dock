@@ -39,6 +39,11 @@ You need a Mac with Apple silicon (M1 or newer) and macOS 13 or later.
 
 3. Ghostty Dock opens by itself. It is in `~/Applications` from then on.
 
+Or with Homebrew (installs to `/Applications`; the app sets itself up the first time it opens):
+
+       brew trust --cask andrewbakercloudscale/tap/ghostty-dock
+       brew install --cask andrewbakercloudscale/tap/ghostty-dock
+
 - It downloads the latest [release](https://github.com/andrewbakercloudscale/ghossty-dock/releases/latest),
   installs it and opens the app. Nothing is built, and macOS does not ask
   before opening it.
