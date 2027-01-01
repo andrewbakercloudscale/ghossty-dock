@@ -1,0 +1,34 @@
+[Desktop Entry]
+# Ghostty Dock's launcher. install.sh copies it to
+# ~/.local/share/applications/consulting.cloudscale.ghosttydock.desktop with
+# @APP@ replaced by the installed app tree (~/.local/share/ghostty-dock) and
+# @BIN@ by the scripts folder (~/.local/bin). The file name is the app id,
+# so GNOME matches the running window to it (and D-Bus activates it).
+Version=1.0
+Type=Application
+Name=Ghostty Dock
+GenericName=Terminal
+Comment=Ghostty with a sidebar of your Claude Code sessions
+Keywords=terminal;tty;pty;claude;sessions;
+Icon=consulting.cloudscale.ghosttydock
+TryExec=@APP@/bin/ghostty
+Exec="@APP@/bin/ghostty" --gtk-single-instance=true
+Categories=System;TerminalEmulator;Development;
+StartupNotify=true
+StartupWMClass=consulting.cloudscale.ghosttydock
+Terminal=false
+DBusActivatable=true
+X-GNOME-UsesNotifications=true
+X-TerminalArgExec=-e
+X-TerminalArgTitle=--title=
+X-TerminalArgDir=--working-directory=
+X-TerminalArgHold=--wait-after-command
+Actions=new-window;next-waiting;
+
+[Desktop Action new-window]
+Name=New Window
+Exec="@APP@/bin/ghostty" --gtk-single-instance=true
+
+[Desktop Action next-waiting]
+Name=Go to the Next Waiting Session
+Exec="@BIN@/ghostty-dock" focus --next

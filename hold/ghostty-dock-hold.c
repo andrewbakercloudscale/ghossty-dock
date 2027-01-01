@@ -13,10 +13,17 @@
 // the kept output is replayed, so scrollback and search still work, and a
 // full-screen program is asked to redraw.
 
+#ifdef __linux__
+// Linux: /proc in place of libproc and sysctl, pty.h in place of util.h,
+// and a systemd scope of its own in place of the launchd job (own_scope).
+#define _GNU_SOURCE
+#endif
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#ifdef __APPLE__
 #include <libproc.h>
+#endif
 #include <limits.h>
 #include <poll.h>
 #include <pwd.h>
@@ -29,18 +36,98 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#ifdef __APPLE__
 #include <sys/proc.h>
+#endif
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#ifdef __APPLE__
 #include <sys/sysctl.h>
+#endif
 #include <sys/time.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __APPLE__
 #include <util.h>
+#else
+#include <pty.h>
+
+// libproc's names, from /proc.
+#define PROC_PIDPATHINFO_MAXSIZE 4096
+
+// The process's name (its comm, as ps shows it); "" when it is gone.
+static void proc_name(pid_t pid, char *out, size_t n) {
+    char path[64];
+    out[0] = 0;
+    snprintf(path, sizeof path, "/proc/%d/comm", (int)pid);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    if (!fgets(out, (int)n, f)) out[0] = 0;
+    fclose(f);
+    out[strcspn(out, "\n")] = 0;
+}
+
+// /proc/<pid>/stat past the name: state, ppid, pgrp, ... (the name can
+// hold spaces and parentheses, so it is skipped from the last ')').
+static int proc_stat(pid_t pid, char *state, pid_t *ppid, pid_t *pgrp, unsigned long *flags) {
+    char path[64], buf[1024];
+    snprintf(path, sizeof path, "/proc/%d/stat", (int)pid);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    ssize_t n = read(fd, buf, sizeof buf - 1);
+    close(fd);
+    if (n <= 0) return -1;
+    buf[n] = 0;
+    char *p = strrchr(buf, ')');
+    if (!p) return -1;
+    char st = 0;
+    int pp = 0, pg = 0, sess = 0, tty = 0, tpgid = 0;
+    unsigned long fl = 0;
+    if (sscanf(p + 1, " %c %d %d %d %d %d %lu", &st, &pp, &pg, &sess, &tty, &tpgid, &fl) < 7) return -1;
+    if (state) *state = st;
+    if (ppid) *ppid = pp;
+    if (pgrp) *pgrp = pg;
+    if (flags) *flags = fl;
+    return 0;
+}
+
+extern char **environ;
+
+// Moves the holder into a systemd scope of its own, as the Mac makes it a
+// launchd job of its own: a holder left in the app's cgroup is killed with
+// it when the app runs as a systemd service (D-Bus activation) and that
+// stops. Programs started after the move are in the scope too. Without a
+// systemd user manager (headless tests) the call fails and nothing changes.
+static void own_scope(const char *name) {
+    if (getenv("GHOSTTY_DOCK_HOLD_NO_SCOPE")) return;
+    char unit[96], pid[24];
+    snprintf(unit, sizeof unit, "ghostty-dock-hold-%s.scope", name);
+    snprintf(pid, sizeof pid, "%d", (int)getpid());
+    char *args[] = {"busctl", "--user", "--quiet", "--timeout=1", "call", "org.freedesktop.systemd1",
+                    "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "StartTransientUnit",
+                    "ssa(sv)a(sa(sv))", unit, "fail", "2", "PIDs", "au", "1", pid,
+                    "CollectMode", "s", "inactive-or-failed", "0", NULL};
+    pid_t c;
+    if (posix_spawnp(&c, "busctl", NULL, NULL, args, environ) != 0) return;
+    int st = 0;
+    while (waitpid(c, &st, 0) < 0) if (errno != EINTR) return;
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) return;
+    // The move happens as the job runs, just after the answer.
+    for (int i = 0; i < 50; i++) {
+        char buf[1024] = "";
+        int fd = open("/proc/self/cgroup", O_RDONLY | O_CLOEXEC);
+        if (fd < 0) return;
+        ssize_t n = read(fd, buf, sizeof buf - 1);
+        close(fd);
+        if (n > 0) { buf[n] = 0; if (strstr(buf, unit)) return; }
+        usleep(10000);
+    }
+}
+#endif
 
 // The output kept for a reattach: 4 MB, or 1 MB on a Mac with 8 GB or
 // less, where 20 tabs' worth was 80 MB (see ring_size_for_mac).
@@ -158,12 +245,21 @@ static int connect_to(const char *name) {
 // app is still there for a moment, closing its terminals.
 static int alive(pid_t pid) {
     if (pid <= 0) return 0;
+#ifdef __linux__
+    // PF_EXITING (0x4): set as it starts exiting, before its files (the
+    // terminals' ptys) are closed.
+    char st = 0;
+    unsigned long flags = 0;
+    if (proc_stat(pid, &st, NULL, NULL, &flags) < 0) return 0;
+    return st != 'Z' && st != 'X' && st != 'x' && !(flags & 0x4);
+#else
     struct kinfo_proc kp;
     size_t len = sizeof kp;
     int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
     if (sysctl(mib, 4, &kp, &len, NULL, 0) < 0 || len == 0) return 0;
     if (kp.kp_proc.p_stat == SZOMB || (kp.kp_proc.p_flag & P_WEXIT)) return 0;
     return 1;
+#endif
 }
 
 // The Ghostty process this runs in, from the parent chain.
@@ -176,11 +272,17 @@ static pid_t find_app(void) {
         proc_name(pid, name, sizeof name);
         // "Ghostty Dock" from 1.0.321; "ghostty" before.
         if (strcmp(name, "ghostty") == 0 || strcmp(name, "Ghostty Dock") == 0) return pid;
+#ifdef __linux__
+        pid_t pp = 0;
+        if (proc_stat(pid, NULL, &pp, NULL, NULL) < 0) break;
+        pid = pp;
+#else
         struct kinfo_proc kp;
         size_t len = sizeof kp;
         int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
         if (sysctl(mib, 4, &kp, &len, NULL, 0) < 0 || len == 0) break;
         pid = kp.kp_eproc.e_ppid;
+#endif
     }
     return 0;
 }
@@ -354,11 +456,27 @@ static int is_shell(pid_t pid) {
 // Whether the foreground group is just a shell at its prompt. A script that
 // launches a program (a wrapper around claude) keeps it in its own group.
 static int shell_only(pid_t pgrp) {
+#ifdef __linux__
+    DIR *d = opendir("/proc");
+    if (!d) return is_shell(pgrp);
+    struct dirent *e;
+    int any = 0, only = 1;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
+        pid_t pid = (pid_t)atoi(e->d_name), pg = 0;
+        if (proc_stat(pid, NULL, NULL, &pg, NULL) < 0 || pg != pgrp) continue;
+        any = 1;
+        if (!is_shell(pid)) { only = 0; break; }
+    }
+    closedir(d);
+    return any ? only : is_shell(pgrp);
+#else
     pid_t pids[256];
     int n = proc_listpids(PROC_PGRP_ONLY, (uint32_t)pgrp, pids, sizeof pids) / (int)sizeof *pids;
     if (n <= 0) return is_shell(pgrp);
     for (int i = 0; i < n; i++) if (pids[i] > 0 && !is_shell(pids[i])) return 0;
     return 1;
+#endif
 }
 
 // What is on its way to the tab. The tab's socket never blocks the holder:
@@ -454,10 +572,18 @@ static int replay(int pty, struct winsize ws) {
 }
 
 static void cwd_of(pid_t pid, char *out, size_t n) {
+#ifdef __linux__
+    char path[64];
+    out[0] = 0;
+    snprintf(path, sizeof path, "/proc/%d/cwd", (int)pid);
+    ssize_t r = readlink(path, out, n - 1);
+    out[r > 0 ? r : 0] = 0;
+#else
     struct proc_vnodepathinfo vpi;
     out[0] = 0;
     if (proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &vpi, sizeof vpi) == sizeof vpi)
         snprintf(out, n, "%s", vpi.pvi_cdir.vip_path);
+#endif
 }
 
 static volatile sig_atomic_t child_exited;
@@ -466,10 +592,18 @@ static void on_chld(int sig) { (void)sig; child_exited = 1; }
 struct hello { uint16_t rows, cols; int32_t app; };
 
 static size_t ring_size_for_mac(void) {
+#ifdef __linux__
+    // The same rule on Linux: 1 MB with 8 GB or less.
+    long pages = sysconf(_SC_PHYS_PAGES), page = sysconf(_SC_PAGESIZE);
+    uint64_t mem = pages > 0 && page > 0 ? (uint64_t)pages * (uint64_t)page : 0;
+    if (mem && mem <= (8ULL << 30)) return 1024 * 1024;
+    return 4 * 1024 * 1024;
+#else
     uint64_t mem = 0;
     size_t len = sizeof mem;
     if (sysctlbyname("hw.memsize", &mem, &len, NULL, 0) == 0 && mem && mem <= (8ULL << 30)) return 1024 * 1024;
     return 4 * 1024 * 1024;
+#endif
 }
 
 // Starts argv in a new pseudo-terminal: its pid, and the pty in *pty.
@@ -477,6 +611,14 @@ static pid_t spawn(int *pty, struct winsize *ws, int login, char **argv, char *h
     pid_t child = forkpty(pty, NULL, NULL, ws);
     if (child < 0) return -1;
     if (child == 0) {
+#ifndef __APPLE__
+        // Ignored signals stay ignored across exec: the program gets the
+        // defaults, or a parked tab's resumed shell would ignore its hangup
+        // and `yes | head` would never end.
+        signal(SIGHUP, SIG_DFL);
+        signal(SIGPIPE, SIG_DFL);
+        signal(SIGCHLD, SIG_DFL);
+#endif
         putenv(hold_env);
         // Ghostty sets up its shell integration only for a shell it starts
         // itself; this one is started here, so do the same for zsh.
@@ -487,7 +629,15 @@ static pid_t spawn(int *pty, struct winsize *ws, int login, char **argv, char *h
             char integ[1024];
             snprintf(integ, sizeof integ, "%s/shell-integration/zsh", res);
             struct stat st;
+#ifdef __APPLE__
             if (stat(integ, &st) == 0) {
+#else
+            // Linux: Ghostty already set it up for the shell it runs (the
+            // holder wraps Ghostty's own argv); doing it again would lose
+            // the user's own ZDOTDIR.
+            const char *cur = getenv("ZDOTDIR");
+            if (stat(integ, &st) == 0 && !(cur && strcmp(cur, integ) == 0)) {
+#endif
                 const char *old = getenv("ZDOTDIR");
                 if (old) setenv("GHOSTTY_ZSH_ZDOTDIR", old, 1);
                 setenv("ZDOTDIR", integ, 1);
@@ -547,10 +697,22 @@ static void iq_add(int pty, const char *p, size_t n) {
 // the first key resumes it with the command the Dock gave.
 static char park_cmd[4096];
 static char park_shell[512];
+#ifndef __APPLE__
+// Linux: `new --shell <path>` names the tab's shell without making it a
+// login shell (terminals there run plain interactive shells).
+static char shell_opt[512];
+#endif
 
 // The command that resumes a parked tab: under the login shell it had, so
 // quitting claude afterwards leaves that shell, as before; else as is.
 static void park_argv(char **out, char *buf, size_t n) {
+#ifndef __APPLE__
+    if (park_shell[0] && shell_opt[0]) {
+        snprintf(buf, n, "%s; exec %s", park_cmd, park_shell);
+        out[0] = park_shell; out[1] = "-c"; out[2] = buf; out[3] = NULL;
+        return;
+    }
+#endif
     if (park_shell[0]) {
         snprintf(buf, n, "%s; exec %s -l", park_cmd, park_shell);
         out[0] = park_shell; out[1] = "-l"; out[2] = "-c"; out[3] = buf; out[4] = NULL;
@@ -569,6 +731,10 @@ static void master(const char *name, int listen_fd, int ready_fd, struct winsize
     static char hold_env[64];
     snprintf(hold_env, sizeof hold_env, "GHOSTTY_DOCK_HOLD=%s", name);
     if (login) snprintf(park_shell, sizeof park_shell, "%s", argv[0]);
+#ifndef __APPLE__
+    if (!login && shell_opt[0]) snprintf(park_shell, sizeof park_shell, "%s", shell_opt);
+    own_scope(name);
+#endif
     pid_t child = spawn(&pty, &ws, login, argv, hold_env);
     if (child < 0) exit(1);
     signal(SIGCHLD, on_chld);
@@ -739,8 +905,10 @@ static void master(const char *name, int listen_fd, int ready_fd, struct winsize
             struct timeval tv = {2, 0};
             setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
             setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+#ifdef SO_NOSIGPIPE
             int on = 1;
             setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
+#endif
             char hdr[5];
             if (read_all(fd, hdr, 5) < 0) { close(fd); continue; }
             uint32_t len = (uint8_t)hdr[1] | (uint8_t)hdr[2] << 8 | (uint8_t)hdr[3] << 16 | (uint32_t)(uint8_t)hdr[4] << 24;
@@ -868,8 +1036,10 @@ static int query(const char *name, char type, char *out, size_t n);
 static int attach_to(const char *name, pid_t app) {
     int fd = connect_to(name);
     if (fd < 0) return -1;
+#ifdef SO_NOSIGPIPE
     int on = 1;
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
+#endif
     // Keys that cannot be handed over within this long mean the holder is
     // not responding: the tab then asks what to do, never closes by itself.
     struct timeval tv = {5, 0};
@@ -1076,6 +1246,7 @@ static void new_name(char *out, size_t n) {
     snprintf(out, n, "%02x%02x%02x%02x%02x%02x", b[0], b[1], b[2], b[3], b[4], b[5]);
 }
 
+#ifdef __APPLE__
 // ---- Its own launchd job --------------------------------------------------
 //
 // macOS groups processes into coalitions, and force-quitting an app ends
@@ -1228,6 +1399,7 @@ static int can_connect(const char *path) {
     close(fd);
     return ok;
 }
+#endif
 
 static int cmd_new(int login, char **argv) {
     char name[32], path[600];
@@ -1236,6 +1408,7 @@ static int cmd_new(int login, char **argv) {
     struct winsize ws;
     winsize_of(&ws);
 
+#ifdef __APPLE__
     if (!getenv("GHOSTTY_DOCK_HOLD_NO_LAUNCHD") && launch_server(name, ws, login, argv) == 0) {
         for (int i = 0; i < 100; i++) {
             if (can_connect(path)) return client(name) == 0 ? 0 : 1;
@@ -1249,6 +1422,7 @@ static int cmd_new(int login, char **argv) {
         unlink(pl);
         unlink(path);
     }
+#endif
 
     int lfd = socket(AF_UNIX, SOCK_STREAM, 0);
     struct sockaddr_un a = {.sun_family = AF_UNIX};
@@ -1286,6 +1460,9 @@ static int cmd_new(int login, char **argv) {
 
 direct:
     // Never leave the tab without its program: run it here instead.
+#ifndef SO_NOSIGPIPE
+    signal(SIGPIPE, SIG_DFL);
+#endif
     if (login) {
         const char *base = strrchr(argv[0], '/');
         base = base ? base + 1 : argv[0];
@@ -1365,6 +1542,7 @@ static int cmd_list(int detached_only, int kill_them) {
     return 0;
 }
 
+#ifdef __APPLE__
 // macOS asks the app that started a process before letting it into the
 // Desktop, Documents and the like. A tab's holder outlives the app that
 // started it, so it answers for itself instead: it is signed as the app,
@@ -1384,9 +1562,14 @@ static void disclaim(char **argv) {
     // Only returns if it could not: run on as the app's.
     posix_spawnattr_destroy(&attr);
 }
+#endif
 
 static void usage(void) {
+#ifdef __APPLE__
     fputs("usage: ghostty-dock-hold new [--login] -- <command> [args...]\n"
+#else
+    fputs("usage: ghostty-dock-hold new [--login | --shell <path>] -- <command> [args...]\n"
+#endif
           "       ghostty-dock-hold attach <name>\n"
           "       ghostty-dock-hold list [--detached]\n"
           "       ghostty-dock-hold kill <name>\n"
@@ -1398,18 +1581,29 @@ static void usage(void) {
 
 int main(int argc, char **argv) {
     if (argc < 2) usage();
+#ifndef SO_NOSIGPIPE
+    // A holder that goes mid-write must not kill the tab's client.
+    signal(SIGPIPE, SIG_IGN);
+#endif
     set_dirs();
     const char *cmd = argv[1];
     if (strcmp(cmd, "new") == 0) {
         int login = 0, i = 2;
         for (; i < argc && strcmp(argv[i], "--") != 0; i++)
             if (strcmp(argv[i], "--login") == 0) login = 1;
+#ifndef __APPLE__
+            else if (strcmp(argv[i], "--shell") == 0 && i + 1 < argc) snprintf(shell_opt, sizeof shell_opt, "%s", argv[++i]);
+#endif
         if (i + 1 >= argc) usage();
+#ifdef __APPLE__
         disclaim(argv);
+#endif
         unsetenv("GHOSTTY_DOCK_HOLD");
         return cmd_new(login, argv + i + 1);
     }
+#ifdef __APPLE__
     if (strcmp(cmd, "serve") == 0) return cmd_serve(argc, argv);
+#endif
     if (strcmp(cmd, "attach") == 0 && argc == 3) {
         if (client(argv[2]) == 0) return 0;
         fprintf(stderr, "ghostty-dock-hold: %s has ended\n", argv[2]);
