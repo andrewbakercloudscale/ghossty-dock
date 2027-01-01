@@ -34,6 +34,13 @@ done
 
 DOCK_BYPASS=1 # the resumes below keep --dangerously-skip-permissions
 dock_sandbox
+# move-to-dock.sh knows the app by its path (…/ghostty-dock/…, as
+# installed); a checkout elsewhere (CI's is …/ghossty-dock/…) runs a copy.
+if [[ "$(readlink -f "$DOCK_BIN")" != */ghostty-dock/* ]]; then
+    mkdir -p "$DOCK_TMP/ghostty-dock" &&
+        cp -a "$(dirname "$(dirname "$(readlink -f "$DOCK_BIN")")")/." "$DOCK_TMP/ghostty-dock/" &&
+        DOCK_BIN="$DOCK_TMP/ghostty-dock/bin/ghostty" || { echo "could not copy the app" >&2; exit 1; }
+fi
 export GHOSTTY_DOCK_DEBUG_SURFACES="$DOCK_TMP/surfaces.tsv"
 export GHOSTTY_DOCK_DEBUG_DUMP="$DOCK_TMP/dump.json"
 export GHOSTTY_DOCK_DEBUG_ROWS="$DOCK_TMP/rows.tsv"
