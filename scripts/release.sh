@@ -249,7 +249,9 @@ function linux_release() {
     # machine's own back in place of @APP@.
     local f
     while IFS= read -r f; do
-        sed -i "s|$app/|@APP@/|g" "$f" || exit 1
+        # Ghostty 1.4 writes a bare "ghostty" (found on PATH, so maybe a
+        # stock Ghostty): this app's own, by its full path.
+        sed -i -E -e "s|$app/|@APP@/|g" -e 's#^(Exec|ExecStart)=ghostty( |$)#\1=@APP@/bin/ghostty\2#' "$f" || exit 1
     done < <(grep -rlF "$app/" "$dir/app/share" 2>/dev/null)
     cp -R "$ROOT/bin" "$ROOT/scripts" "$ROOT/linux" "$ROOT/hold" "$dir/" &&
         mkdir -p "$dir/Resources" "$dir/docs" && cp "$ROOT/Resources/AppIcon.icns" "$dir/Resources/" &&

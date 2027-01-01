@@ -1,8 +1,13 @@
 # Ghostty Dock on Linux: architecture
 
-The GTK port is Ghostty v1.3.1 + the Mac patch + the GTK code in
+The GTK port is Ghostty v1.4.0 (Zig 0.17) + the Mac patch + the GTK code in
 `vendor/ghostty/src/apprt/gtk/` (branch `main`, feature work from branch
 `core`). This page is the map for feature packages.
+
+Zig 0.17 moved files, clocks, processes and the environment behind
+`std.Io`; the dock reaches them through `dock/sys.zig`, whose `io()` is
+Ghostty's global `Io` in the app (set in `App.init`) and `std.testing.io`
+in tests.
 
 ## Module map
 

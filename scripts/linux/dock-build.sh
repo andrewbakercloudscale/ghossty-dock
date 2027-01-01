@@ -59,6 +59,10 @@ function main() {
     # Ubuntu 24.04 has no gtk4-layer-shell (only GTK 3's): build Ghostty's own.
     local sys_args=()
     pkg-config --exists gtk4-layer-shell-0 2>/dev/null || sys_args+=(-fno-sys=gtk4-layer-shell)
+    # The system's fontconfig, not Ghostty's static copy: that one brings its
+    # own libxml2, whose symbols librsvg (GTK's SVG icons) then calls into
+    # and crashes on ("free(): invalid pointer" at the first window).
+    pkg-config --exists fontconfig 2>/dev/null && sys_args+=(-fsys=fontconfig)
     # Ghostty reads its version from git, which a worktree's branch confuses.
     local version
     version="$(sed -nE 's/^GHOSTTY_TAG="v(.*)"/\1/p' "$ROOT/scripts/build-terminal.sh")-dock+$(git -C "$tree" rev-parse --short HEAD 2>/dev/null || echo 0)"
@@ -66,12 +70,14 @@ function main() {
     local start=$SECONDS rc
     (
         cd "$tree" &&
-            PATH="$VENDOR/bin:$VENDOR/zig:$PATH" "$VENDOR/zig/zig" build "${args[@]}" \
+            # Zig 0.17's "zig build" takes the caches from the environment.
+            PATH="$VENDOR/bin:$VENDOR/zig:$PATH" \
+                ZIG_LOCAL_CACHE_DIR="$VENDOR/.zig-cache" \
+                ZIG_GLOBAL_CACHE_DIR="$VENDOR/.zig-global-cache" \
+                "$VENDOR/zig/zig" build "${args[@]}" \
                 -Doptimize="$optimize" \
                 -Dversion-string="$version" \
                 "${sys_args[@]}" \
-                --cache-dir "$VENDOR/.zig-cache" \
-                --global-cache-dir "$VENDOR/.zig-global-cache" \
                 -p "$tree/zig-out"
     )
     rc=$?

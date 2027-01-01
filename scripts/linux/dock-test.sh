@@ -18,5 +18,5 @@ exec 9>"$VENDOR/.build.lock" || exit 1
 flock -w "${DOCK_LOCK_WAIT:-3600}" 9 || { echo "gave up waiting for the build lock" >&2; exit 1; }
 # The agent catalogue the catalog.zig test loads.
 export GHOSTTY_DOCK_CATALOG=${GHOSTTY_DOCK_CATALOG:-$ROOT/Resources/agent-catalog/catalog.json.deflate}
-cd "$tree" && "$VENDOR/zig/zig" test "$root" \
+cd "$tree" && "$VENDOR/zig/zig" test -lc "$root" \
     --cache-dir "$VENDOR/.zig-cache" --global-cache-dir "$VENDOR/.zig-global-cache" "$@"

@@ -174,12 +174,22 @@ xdotool key Return
 S0=$(surface_of 0)
 S1=$(surface_of 1)
 [ -n "$S0" ] && [ -n "$S1" ] && ok "two tabs ($S0, $S1)" || fail "two tabs"
-check_dbg "Loading… is still up with no session back" 1 '.loading.active'
+# Loading… also ends once nothing has changed for 6 s (age > 5), as on the
+# Mac (assorted.zig's loading.done, unit-tested): the crash window above
+# takes ~4 s, so on a slow machine that has happened by now.
+if wait_dbg 1 '.loading.active'; then
+    ok "Loading… is still up with no session back"
+    LOADING_UP=1
+else
+    check_dbg "Loading… ended by itself: nothing back for 6 s" 1 '.loading.active == false and .loading.ready == 0'
+    LOADING_UP=
+fi
 
 # The sessions come back: Loading… ends.
 dock_fake_session "$S0" idle compactme
 dock_fake_session "$S1" idle rcproj
-check_dbg "Loading… ends once both sessions are back" 10 '.loading.active == false and .loading.ready == 2'
+[ -z "$LOADING_UP" ] ||
+    check_dbg "Loading… ends once both sessions are back" 10 '.loading.active == false and .loading.ready == 2'
 sleep 1
 dock_shot assorted-rows
 
@@ -229,8 +239,12 @@ function journal_has() {
     { journalctl --user -t ghostty-dock --since "@$START" --no-pager -o cat 2>/dev/null
       journalctl -t ghostty-dock --since "@$START" --no-pager -o cat 2>/dev/null; } | grep -q "$1"
 }
-check "the journal has the crash (SYSLOG_IDENTIFIER=ghostty-dock)" 5 journal_has "crash found: /home/ross/.local/share/ghostty-dock/bin/ghostty pid 4242"
-check "and the reconnect" 2 journal_has "rc-reconnect rcproj: ran /remote-control"
+if [ -S /run/systemd/journal/socket ]; then
+    check "the journal has the crash (SYSLOG_IDENTIFIER=ghostty-dock)" 5 journal_has "crash found: /home/ross/.local/share/ghostty-dock/bin/ghostty pid 4242"
+    check "and the reconnect" 2 journal_has "rc-reconnect rcproj: ran /remote-control"
+else
+    echo "skip  the journal: no journald here (a container)"
+fi
 
 # Closing a window of sessions asks first ---------------------------------------------------
 focus_main

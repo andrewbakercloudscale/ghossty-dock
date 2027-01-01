@@ -34,14 +34,17 @@ d = yaml.safe_load(open(".github/workflows/ci.yml"))
 jobs = d["jobs"]
 def runs(job): return [s.get("run", "").strip() for s in jobs[job]["steps"] if "run" in s]
 def say(ok, what): print(("ok " if ok else "FAIL ") + what)
-say(runs("hook") == ["bash tests/hook-test.sh", "bash tests/browser-tools-test.sh", "bash tests/restart-test.sh"]
+say(runs("hook") == ["bash tests/hook-test.sh", "bash tests/browser-tools-test.sh", "bash tests/restart-test.sh",
+                     "bash tests/install-test.sh"]
     and jobs["hook"]["runs-on"] == "ubuntu-latest", "the hook job is unchanged")
 say(runs("patch") == ["bash tests/patch-test.sh --latest"] and jobs["patch"]["runs-on"] == "ubuntu-latest",
     "the patch job is unchanged")
 say(jobs["swift"]["runs-on"] == "macos-15" and "swift test" in runs("swift")
     and "swift test --package-path tests/dock-logic" in runs("swift"), "the swift job is unchanged")
 lx = jobs["linux"]
-say(lx["runs-on"] == "ubuntu-24.04", "the linux job runs on ubuntu-24.04 (x86_64)")
+say(lx["runs-on"] == "ubuntu-24.04" and lx.get("container") == "ubuntu:25.10",
+    "the linux job runs in ubuntu:25.10 (libadwaita 1.7) on an x86_64 runner")
+say(d.get("permissions") == {"contents": "read"}, "the workflow's token can only read")
 r = "\n".join(runs("linux"))
 for want in ["bash scripts/linux/build.sh", "bash scripts/linux/dock-test.sh vendor/ghostty",
              "dock-build.sh vendor/ghostty test -Dtest-filter=dock", "bash tests/hook-test.sh",

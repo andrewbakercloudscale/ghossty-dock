@@ -125,7 +125,9 @@ check "it runs ghostty-dock focus --next" "$(gsettings get $KB.custom-keybinding
 
 # ---- again: nothing doubled ----
 bash "$DOCK_ROOT/install.sh" --skip-app >/dev/null 2>&1
-check "a second install adds no hooks" "$(jq '[.hooks[][] | .hooks[] | select(.command | test("ghostty-dock"))] | length' "$S")" 10
+# 12: the 9 events' hook, the context, the screen gate twice (Bash, and
+# the browser tools) and the repo guard.
+check "a second install adds no hooks" "$(jq '[.hooks[][] | .hooks[] | select(.command | test("ghostty-dock"))] | length' "$S")" 12
 check "a second install adds no keybinding" "$(gsettings get $KB custom-keybindings | grep -o ghostty-dock | wc -l)" 1
 
 # ---- off GNOME: quietly no keybinding ----
@@ -235,7 +237,8 @@ check "the app is gone" "$(ls -d "$APP"* 2>/dev/null | wc -l)" 0
 check "the scripts are gone" "$(ls "$HOME/.local/bin" 2>/dev/null | grep -c ghostty-dock)" 0
 check "the launcher, icons and services are gone" \
     "$(find "$HOME/.local/share" -name '*ghosttydock*' 2>/dev/null | wc -l)" 0
-check "settings.json is as it was (the theme aside)" "$(jq -cS 'del(.theme)' "$S")" "$(jq -cS . <<<"$ORIGINAL")"
+# The theme and tui "default" (Claude's classic view) stay, as on the Mac.
+check "settings.json is as it was (the theme and tui aside)" "$(jq -cS 'del(.theme, .tui)' "$S")" "$(jq -cS . <<<"$ORIGINAL")"
 check "the keybinding is gone, the user's own kept" "$(gsettings get $KB custom-keybindings)" \
     "['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/']"
 check "its keys are reset" "$(gsettings get $KB.custom-keybinding:$KBP binding)" "''"

@@ -50,7 +50,9 @@ function run_one() {
     log="$LOG_DIR/$base.log"
     start=$SECONDS
     # --kill-after: a test that ignores TERM (or its app) still goes.
-    setsid timeout --kill-after=20 "$LIMIT" bash "$f" </dev/null >"$log" 2>&1 &
+    # GNU's timeout where there is one: Ubuntu 25.10's default (uutils
+    # 0.2) exits 125, not 124, when --kill-after's time runs out.
+    setsid "$(command -v gnutimeout || echo timeout)" --kill-after=20 "$LIMIT" bash "$f" </dev/null >"$log" 2>&1 &
     leader=$!
     wait "$leader"
     rc=$?

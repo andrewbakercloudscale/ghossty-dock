@@ -318,7 +318,8 @@ environment:
 
 dependencies: curl tar jq sha256sum (and git with --git), plus the build's:
     sudo apt install jq python3 git curl tar xz-utils pkg-config gettext libxml2-utils build-essential \\
-        python3-gi python3-venv gir1.2-gtk-4.0 gir1.2-adw-1 libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev
+        python3-gi python3-venv gir1.2-gtk-4.0 gir1.2-adw-1 libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev \\
+        libgtk4-layer-shell-dev libfontconfig-dev   (Ubuntu 25.04 or newer: Ghostty 1.4 needs libadwaita 1.7)
 
 EOM
     exit 1
@@ -329,6 +330,7 @@ function linux_verify_checksum() {
     local name="$1" file="$2" want got
     if [ -n "${GHOSTTY_DOCK_ZIP_URL:-}" ]; then
         if ! curl -fsSL --proto '=https' --tlsv1.2 -o "$file.sum" "$GHOSTTY_DOCK_ZIP_URL.sha256"; then
+            [ "${GHOSTTY_DOCK_INSECURE:-}" = 1 ] || die "no checksum beside $GHOSTTY_DOCK_ZIP_URL (GHOSTTY_DOCK_INSECURE=1 installs it unchecked)"
             warn "no checksum beside $GHOSTTY_DOCK_ZIP_URL; not verified"
             return 0
         fi

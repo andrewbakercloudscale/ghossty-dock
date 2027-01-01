@@ -26,6 +26,7 @@ for cmd in jq xdotool import script setsid; do
 done
 [ -x "$DOCK_BIN" ] || { echo "no app at $DOCK_BIN: run scripts/linux/dock-build.sh <tree>" >&2; exit 1; }
 
+DOCK_BYPASS=1 # the resumes below keep --dangerously-skip-permissions
 dock_sandbox
 unset GHOSTTY_DOCK_SURFACE CLAUDECODE
 export GHOSTTY_DOCK_DEBUG_SURFACES="$DOCK_TMP/surfaces.tsv"

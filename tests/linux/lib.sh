@@ -44,6 +44,12 @@ function dock_sandbox() {
     # A relaunch reopens the last run's tabs from layout.json (restore);
     # only the tests of that set DOCK_RESTORE=1.
     [ -n "${DOCK_RESTORE:-}" ] || export GHOSTTY_DOCK_NO_RESTORE=1
+    # Permissions skipped is off by default; a test of the flags it adds
+    # sets DOCK_BYPASS=1 to turn it on, as a user would in Settings.
+    if [ -n "${DOCK_BYPASS:-}" ]; then
+        mkdir -p "$XDG_CONFIG_HOME/claude-panel" &&
+            printf 'CLAUDE_PANEL_BYPASS_PERMISSIONS=true\n' >"$XDG_CONFIG_HOME/claude-panel/options"
+    fi
     trap 'dock_cleanup' EXIT
 }
 

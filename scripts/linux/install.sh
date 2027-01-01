@@ -49,7 +49,7 @@ NEEDS=(jq python3)
 BUILD_NEEDS=(git curl tar xz python3 pkg-config msgfmt xmllint cc)
 APT_LINE="sudo apt install jq python3 git curl tar xz-utils pkg-config gettext libxml2-utils build-essential \
 python3-gi python3-venv gir1.2-gtk-4.0 gir1.2-adw-1 libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev \
-libglib2.0-bin xdg-utils"
+libgtk4-layer-shell-dev libfontconfig-dev libglib2.0-bin xdg-utils"
 
 function linux_usage() {
     cat <<EOM
@@ -208,7 +208,10 @@ function install_app_tree() {
     # @APP@: scripts/release.sh).
     local f
     while IFS= read -r f; do
-        sed -i -e "s|$(sed_escape "$tree/")|$(sed_escape "$APP_DIR/")|g" -e "s|@APP@/|$(sed_escape "$APP_DIR/")|g" "$f"
+        # Ghostty 1.4 writes a bare "ghostty" (found on PATH: maybe a stock
+        # Ghostty, maybe none): this install's, by its full path.
+        sed -i -E -e "s|$(sed_escape "$tree/")|$(sed_escape "$APP_DIR/")|g" -e "s|@APP@/|$(sed_escape "$APP_DIR/")|g" \
+            -e "s#^(Exec|ExecStart)=ghostty( |\$)#\\1=$(sed_escape "$APP_DIR")/bin/ghostty\\2#" "$f"
     done < <(find "$stage/share/applications" "$stage/share/dbus-1" "$stage/share/systemd" -type f 2>/dev/null)
     if [ -f "$tree/version.env" ]; then
         cp "$tree/version.env" "$stage/version.env"

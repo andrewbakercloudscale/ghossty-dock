@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 
 # Prepares vendor/ for the Linux (GTK) build of Ghostty Dock:
-#   vendor/zig                 Zig 0.15.2 for this machine
-#   vendor/blueprint           blueprint-compiler >= 0.16 in a venv (apt has 0.12)
+#   vendor/zig                 Zig (ZIG_VERSION in scripts/build-terminal.sh)
+#   vendor/blueprint           blueprint-compiler 0.20 in a venv (Ghostty 1.4 needs it)
 #   vendor/bin                 blueprint-compiler on PATH for the build
-#   vendor/ghostty             Ghostty v1.3.1 with patches/ghostty-dock.patch,
+#   vendor/ghostty             Ghostty (GHOSTTY_TAG) with patches/ghostty-dock.patch,
 #                              committed as "base" (branch dock-base; a tag on
 #                              HEAD would make Ghostty's build call it a release), then
 #                              patches/ghostty-dock-gtk.patch on top (branch main)
@@ -18,7 +18,7 @@ VENDOR="$ROOT/vendor"
 SRC="$VENDOR/ghostty"
 GHOSTTY_TAG=$(sed -nE 's/^GHOSTTY_TAG="(.*)"/\1/p' "$ROOT/scripts/build-terminal.sh")
 ZIG_VERSION=$(sed -nE 's/^ZIG_VERSION="(.*)"/\1/p' "$ROOT/scripts/build-terminal.sh")
-BLUEPRINT_VERSION="v0.16.0"
+BLUEPRINT_VERSION="v0.20.0"
 PATCH="$ROOT/patches/ghostty-dock.patch"
 GTK_PATCH="$ROOT/patches/ghostty-dock-gtk.patch"
 NEED_GB=6
@@ -54,7 +54,9 @@ function check_host() {
         command -v "$cmd" >/dev/null 2>&1 || die "$cmd is missing: run the apt line in README (Linux section)"
     done
     pkg-config --atleast-version=4.14 gtk4 || die "GTK 4.14 or newer is needed (libgtk-4-dev)"
-    pkg-config --atleast-version=1.5 libadwaita-1 || die "libadwaita 1.5 or newer is needed (libadwaita-1-dev)"
+    # Ghostty 1.4 compiles its UI files against libadwaita 1.7: Ubuntu 25.04
+    # or newer (24.04 has 1.5).
+    pkg-config --atleast-version=1.7 libadwaita-1 || die "libadwaita 1.7 or newer is needed (Ubuntu 25.04+, libadwaita-1-dev)"
     mkdir -p "$VENDOR" || exit 1
     local free_kb
     free_kb=$(df -Pk "$VENDOR" | awk 'NR==2 {print $4}')
@@ -76,12 +78,13 @@ function fetch_zig() {
     mv "$VENDOR/$tarball" "$VENDOR/zig" || exit 1
 }
 
-# Ghostty 1.3.1's GTK UI is Blueprint and wants blueprint-compiler 0.16 or
-# newer; Ubuntu 24.04 has 0.12. It is pure Python on PyGObject (python3-gi),
-# so a venv that sees the system's gi is enough.
+# Ghostty 1.4's GTK UI is Blueprint and, built from git, wants
+# blueprint-compiler 0.20 or newer, which most distributions do not have
+# yet. It is pure Python on PyGObject (python3-gi), so a venv that sees the
+# system's gi is enough.
 function fetch_blueprint() {
     local bin="$VENDOR/bin/blueprint-compiler"
-    if [ -x "$bin" ] && "$bin" --version >/dev/null 2>&1; then
+    if [ -x "$bin" ] && [ "$("$bin" --version 2>/dev/null)" = "${BLUEPRINT_VERSION#v}" ]; then
         return
     fi
     echo "== blueprint-compiler $BLUEPRINT_VERSION (venv)"

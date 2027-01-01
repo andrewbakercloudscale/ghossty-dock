@@ -205,26 +205,29 @@ It is Ghostty 1.4.0 plus `patches/ghostty-dock.patch`, built as
 the disk image). A Claude Code hook (`bin/ghostty-dock-hook`)
 reports each session's status.
 
-### Linux (Ubuntu 24.04, GTK)
+### Linux (Ubuntu 25.04 or newer, GTK)
 
 Ghostty Dock also runs on Linux as a GTK 4 / libadwaita app: the same
 sidebar, statuses, Allow/Deny, Usage pane, viewer, browser, Overview,
-Agents, restore and held tabs, ported from the Mac code. It is Ghostty
-1.3.1 plus `patches/ghostty-dock.patch` plus `patches/ghostty-dock-gtk.patch`
-(the GTK port, under `src/apprt/gtk`). Built and tested on Ubuntu 24.04
-(arm64; x86_64 uses the same scripts). There is no ready-built Linux release:
-it is built from source on the machine that runs it.
+Agents, restore and held tabs, ported from the Mac code by
+[@RossDG96](https://github.com/RossDG96). It is Ghostty 1.4.0 plus
+`patches/ghostty-dock.patch` plus `patches/ghostty-dock-gtk.patch` (the GTK
+port, under `src/apprt/gtk`). Built and tested on Ubuntu 25.10 (arm64;
+x86_64 uses the same scripts). Ghostty 1.4 needs libadwaita 1.7, so Ubuntu
+24.04 LTS (libadwaita 1.5) cannot build it. There is no ready-built Linux
+release: it is built from source on the machine that runs it.
 
 <img src="docs/linux/sidebar.png" width="800" alt="Ghostty Dock on Linux: three sessions waiting, with Allow and Deny on each row, and the Usage pane">
 
 #### Packages
 
-GTK 4.14 and libadwaita 1.5 or newer (24.04 has both), WebKitGTK 6.0 for
-the viewer and browser, and the tools the build uses:
+GTK 4.14 and libadwaita 1.7 or newer (Ubuntu 25.04 and later, Fedora 42
+and later), WebKitGTK 6.0 for the viewer and browser, and the tools the
+build uses:
 
     sudo apt install jq python3 git curl tar xz-utils pkg-config gettext libxml2-utils build-essential \
       python3-gi python3-venv gir1.2-gtk-4.0 gir1.2-adw-1 libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev \
-      libglib2.0-bin xdg-utils
+      libgtk4-layer-shell-dev libfontconfig-dev libglib2.0-bin xdg-utils
 
 Optional: `systemd-coredump` (crash reports, see [When it crashes](#when-it-crashes)).
 No Claude Code yet? `curl -fsSL https://claude.ai/install.sh | bash`
@@ -236,9 +239,10 @@ From a clone that has the Linux port:
     scripts/linux/build.sh           # fetch Zig, blueprint-compiler and Ghostty, apply both patches, build
     ./install.sh                     # install the app, scripts, hooks, launcher and Ctrl+Alt+J
 
-`scripts/linux/build.sh` fetches Zig 0.15.2 into `vendor/zig`,
-blueprint-compiler 0.16 into a venv in `vendor/blueprint` (apt has 0.12,
-too old for Ghostty's UI files) and Ghostty v1.3.1 into `vendor/ghostty`,
+`scripts/linux/build.sh` fetches Zig 0.17.0 into `vendor/zig`,
+blueprint-compiler 0.20 into a venv in `vendor/blueprint` (what Ghostty
+1.4's UI files need; most distributions have an older one) and Ghostty
+v1.4.0 into `vendor/ghostty`,
 applies the Mac patch and then the GTK patch, and builds ReleaseFast into
 `vendor/ghostty/zig-out` (`scripts/linux/dock-build.sh`; about 6 GB free
 disk, a few minutes on a fast machine; `DOCK_OPTIMIZE=Debug` for a quicker
